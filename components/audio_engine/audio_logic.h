@@ -1,0 +1,63 @@
+#pragma once
+// Pure stream/analysis logic, kept free of ESP-IDF headers so it can be tested on the host
+// (test/audio_logic_test.cpp).
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include "app_config.h"
+
+namespace audio::detail {
+
+enum class Format : uint8_t { Unknown, MP3, AAC, M4A, OGG, Playlist };
+const char *format_name(Format f);
+
+// From the Content-Type header first, then the URL's file extension. Unknown means "try MP3".
+Format detect_format(std::string_view content_type, std::string_view url);
+
+// First stream URL in an .m3u or .pls playlist, or "" if none. HLS (#EXT-X-) playlists return "".
+std::string playlist_first_url(std::string_view body);
+bool is_hls(std::string_view body);
+
+// Size of an ID3v2 tag at the start of an MP3 file (header + body + footer), 0 if there is none. Byte-offset
+// seeking starts counting audio after it: a tag with cover art can hold seconds' worth of bytes.
+size_t id3v2_size(const uint8_t *p, size_t n);
+
+// "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song".
+std::string icy_stream_title(std::string_view meta);
+
+// Removes ICY metadata blocks from a Shoutcast/Icecast stream. After every `metaint` audio bytes the server
+// sends one length byte (x16) and that many bytes of metadata.
+class IcyDemux {
+public:
+    explicit IcyDemux(size_t metaint) : metaint_(metaint), audio_left_(metaint) {}
+    // Compacts the audio bytes of buf[0..n) to its front and returns their count. When a metadata block
+    // completes inside this chunk, it is stored in *meta (the last one wins) and true is returned in *got_meta.
+    size_t feed(uint8_t *buf, size_t n, std::string *meta, bool *got_meta);
+
+private:
+    size_t metaint_;
+    size_t audio_left_;
+    size_t meta_left_ = 0;
+    bool want_len_ = false;
+    std::string meta_;
+};
+
+inline constexpr size_t SPECTRUM_WINDOW = 512;  // frames analyzed per call
+
+// Analyzes the last SPECTRUM_WINDOW frames of interleaved 16-bit PCM (1 or 2 channels). 0..255 maps -60..0 dBFS.
+// Frames shorter than the window only update the VU levels. bands[] has app::SPECTRUM_BANDS entries,
+// log-spaced 50 Hz..16 kHz.
+void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, uint8_t *bands, uint8_t &vu_left,
+             uint8_t &vu_right);
+
+// Software volume: 0..100 percent -> Q15 gain on a squared curve (perceptually smoother than linear).
+inline int32_t volume_gain_q15(int percent)
+{
+    percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    return int32_t(percent) * percent * 32768 / 10000;
+}
+
+}  // namespace audio::detail

@@ -15,7 +15,7 @@ esp_http_client (HTTP/HTTPS, redirects, ICY) ─▶ PSRAM ring buffer ─▶ esp
 
 - Onboard output: I2S (MCLK on) → ES8311 codec (set up over the shared I2C bus via `esp_codec_dev`) → FM8002E amp (enable IO1, active low).
 - External output: I2S without MCLK → 2× MAX98357A or PCM5102A on IO21/IO43/IO44. Chosen at runtime by `app::AudioOutput`; one driver, two pin sets.
-- Decoding starts once `STREAM_PREBUFFER_BYTES` are buffered; if the ring buffer runs dry, the state goes to BUFFERING and the I2S channel plays silence instead of stopping.
+- Decoding starts once `STREAM_PREBUFFER_MS` of audio is buffered (from `icy-br`, capped at `STREAM_PREBUFFER_BYTES`); if the ring buffer runs dry, the state goes to BUFFERING and the I2S channel plays silence instead of stopping.
 
 ## Tasks
 

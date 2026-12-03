@@ -51,11 +51,15 @@ Builds clean; hardware check pending.
 - [ ] Verify on hardware: setup screen scan/pick/password/hidden flow, connects, reconnects after router reboot, the settings file appears on SD, brightness survives a reboot.
 
 ## Phase 5: `audio_engine`
-- [ ] HTTP/HTTPS streamer with 301/302 redirects, ICY metadata parsing
-- [ ] PSRAM ring buffer, reconnect with backoff, state machine (CONNECTING/BUFFERING/PLAYING/RECONNECTING/ERROR)
-- [ ] MP3 + AAC/AAC+ decode
-- [ ] I2S output: onboard / MAX98357A / PCM5102A, stereo vs mono downmix, software volume, amp mute GPIO
-- [ ] Spectrum (16 bands) + VU levels for the UI
+Builds clean; pure logic host-tested (`components/audio_engine/test/audio_logic_test.cpp`), ICY demux checked on a real SomaFM capture. Hardware check pending.
+- [x] HTTP/HTTPS streamer (cert bundle) with 301/302/303/307/308 redirects, .m3u/.pls playlists, ICY metadata (StreamTitle, icy-name, icy-br)
+- [x] PSRAM ring buffer, reconnect with backoff (files resume with `Range`), states Connecting/Buffering/Playing/Paused/Reconnecting/Error/Stopped
+- [x] MP3, AAC/HE-AAC (AAC+), M4A, OGG via `esp_audio_simple_dec`
+- [x] I2S output: onboard ES8311 (+FM8002E enable) or external I2S pins, rate retune per track, stereo or mono downmix, software volume, amp off when idle
+- [x] Spectrum (16 log bands, Goertzel) + VU levels
+- [x] Seek and resume positions for MP3/AAC files (byte offset from bitrate, skips ID3 tags)
+- [ ] Verify on hardware: bring-up Play button plays SomaFM through the speaker, title shows, no dropouts over 10 min, volume, external I2S pins
+- Limits (for later if needed): HLS (.m3u8) unsupported; M4A/OGG files can't seek or resume (decoder needs the stream from the start); VBR MP3 seeks are approximate; ring size change applies after reboot.
 
 ## Phase 6: `ui_winamp` (port mockup to LVGL)
 - [ ] Theme/styles from `winamp.css` tokens, title bar, status icons

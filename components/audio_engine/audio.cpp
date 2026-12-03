@@ -1,0 +1,572 @@
+// Audio engine: the `stream` task (core 0) fills a PSRAM ring buffer from HTTP; the `audio` task (core 1)
+// decodes it and writes I2S. They hand over through atomics: the stream task bumps s_session whenever it
+// resets the pipeline (new URL, seek, stop) and waits until the audio task has let go of the old session.
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <vector>
+
+#include "audio.h"
+#include "audio_logic.h"
+#include "esp_audio_dec_default.h"
+#include "esp_audio_simple_dec_default.h"
+#include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/stream_buffer.h"
+#include "freertos/task.h"
+#include "output.h"
+#include "settings.h"
+
+namespace audio {
+namespace {
+
+using namespace detail;
+const char *TAG = "audio";
+
+enum class Cmd : uint8_t { Play, Stop, Seek };
+struct Request {
+    Cmd cmd;
+    std::string url;
+    uint32_t ms;
+};
+
+std::mutex s_mutex;  // guards s_status, s_levels, s_request
+Status s_status;
+Levels s_levels;
+Request s_request;
+std::atomic<bool> s_has_request;
+TaskHandle_t s_stream_task;
+StreamBufferHandle_t s_ring;
+size_t s_ring_size;
+
+std::atomic<uint32_t> s_session;          // bumped by the stream task at every pipeline reset
+std::atomic<uint32_t> s_audio_ack;        // last session the audio task has let go of
+std::atomic<bool> s_feeding;              // this session's format is known and data is arriving
+std::atomic<bool> s_eos;                  // the producer reached the end of a file
+std::atomic<Format> s_format;
+std::atomic<size_t> s_prebuffer;
+std::atomic<uint32_t> s_base_ms;          // position of the session's first byte
+std::atomic<uint32_t> s_total;            // file size in bytes, 0 for live streams
+std::atomic<uint32_t> s_audio_start;      // bytes before the first audio frame (ID3 tag)
+std::atomic<uint32_t> s_bitrate;          // bits/s from the decoder, for byte-offset seeks
+std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitrate (0 = none)
+std::atomic<bool> s_paused;
+std::atomic<int> s_volume;
+
+template <typename F> void edit_status(F f)
+{
+    std::lock_guard lock(s_mutex);
+    f(s_status);
+}
+void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
+
+void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0)
+{
+    {
+        std::lock_guard lock(s_mutex);
+        s_request = {cmd, url, ms};
+    }
+    s_has_request = true;
+    xTaskNotifyGive(s_stream_task);
+}
+
+bool take_request(Request &r)
+{
+    std::lock_guard lock(s_mutex);
+    if (!s_has_request) return false;
+    r = std::move(s_request);
+    s_has_request = false;
+    return true;
+}
+
+bool seekable_format() { return s_format == Format::MP3 || s_format == Format::AAC; }
+
+// ---------------------------------------------------------------------------------------------- stream task
+
+void reset_pipeline()
+{
+    s_feeding = false;
+    s_eos = false;
+    const uint32_t next = s_session + 1;
+    s_session = next;
+    for (int i = 0; i < 200 && s_audio_ack != next; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    xStreamBufferReset(s_ring);  // safe: the audio task is no longer reading
+}
+
+struct Headers {
+    int metaint = 0;
+    int bitrate_kbps = 0;
+    std::string name, content_type;
+};
+
+esp_err_t on_http_event(esp_http_client_event_t *e)
+{
+    if (e->event_id != HTTP_EVENT_ON_HEADER) return ESP_OK;
+    auto *h = static_cast<Headers *>(e->user_data);
+    if (!strcasecmp(e->header_key, "icy-metaint")) h->metaint = atoi(e->header_value);
+    else if (!strcasecmp(e->header_key, "icy-br")) h->bitrate_kbps = atoi(e->header_value);
+    else if (!strcasecmp(e->header_key, "icy-name")) h->name = e->header_value;
+    else if (!strcasecmp(e->header_key, "content-type")) h->content_type = e->header_value;
+    return ESP_OK;
+}
+
+void close_client(esp_http_client_handle_t c)
+{
+    esp_http_client_close(c);
+    esp_http_client_cleanup(c);
+}
+
+// Opens url at a byte offset, following redirects and .m3u/.pls playlists (url is updated to the final one).
+// On failure returns nullptr with *error set; *permanent means retrying won't help (4xx, HLS, bad playlist).
+esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, int &code, int64_t &length,
+                                 std::string *error, bool *permanent)
+{
+    *permanent = false;
+    for (int hop = 0; hop <= app::STREAM_MAX_REDIRECTS; hop++) {
+        esp_http_client_config_t cfg = {};
+        cfg.url = url.c_str();
+        cfg.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
+        cfg.buffer_size = 4096;
+        cfg.buffer_size_tx = 1024;
+        cfg.user_agent = app::STREAM_USER_AGENT;
+        cfg.event_handler = on_http_event;
+        cfg.user_data = &h;
+        cfg.crt_bundle_attach = esp_crt_bundle_attach;
+        esp_http_client_handle_t c = esp_http_client_init(&cfg);
+        if (!c) {
+            *error = "bad URL";
+            *permanent = true;
+            return nullptr;
+        }
+        esp_http_client_set_header(c, "Icy-MetaData", "1");
+        if (offset > 0) {
+            char range[32];
+            snprintf(range, sizeof range, "bytes=%lu-", (unsigned long)offset);
+            esp_http_client_set_header(c, "Range", range);
+        }
+        h = {};
+        if (esp_http_client_open(c, 0) != ESP_OK) {
+            *error = "cannot connect";
+            esp_http_client_cleanup(c);
+            return nullptr;
+        }
+        length = esp_http_client_fetch_headers(c);
+        code = esp_http_client_get_status_code(c);
+        if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+            esp_http_client_set_redirection(c);  // resolves relative Location headers too
+            char next[512];
+            esp_http_client_get_url(c, next, sizeof next);
+            ESP_LOGI(TAG, "redirect %d -> %s", code, next);
+            url = next;
+            close_client(c);
+            continue;
+        }
+        if (code >= 400) {
+            *error = "HTTP " + std::to_string(code);
+            *permanent = code < 500 && code != 408 && code != 429;
+            close_client(c);
+            return nullptr;
+        }
+        if (detect_format(h.content_type, url) != Format::Playlist) return c;
+
+        std::string body;  // playlists are small text files
+        char buf[512];
+        for (int n; body.size() < 8192 && (n = esp_http_client_read(c, buf, sizeof buf)) > 0;) body.append(buf, n);
+        close_client(c);
+        const std::string next = playlist_first_url(body);
+        if (next.empty()) {
+            *error = is_hls(body) ? "HLS streams are not supported" : "empty playlist";
+            *permanent = true;
+            return nullptr;
+        }
+        ESP_LOGI(TAG, "playlist -> %s", next.c_str());
+        url = next;
+    }
+    *error = "too many redirects";
+    *permanent = true;
+    return nullptr;
+}
+
+// Feeds the ring buffer from url, starting at byte `offset` (= position base_ms). Returns when a request
+// arrives, a file has been fully downloaded, or a permanent error occurs. Live streams reconnect forever.
+void run_session(std::string url, uint32_t offset, uint32_t base_ms)
+{
+    reset_pipeline();
+    s_paused = false;
+    s_base_ms = base_ms;
+    edit_status([&](Status &s) {
+        if (s.url != url) {  // a new item rather than a seek within the current one
+            s = Status{};
+            s.url = url;
+        }
+        s.state = State::Connecting;
+        s.error.clear();
+        s.ended = false;
+        s.position_ms = base_ms;
+    });
+
+    static uint8_t buf[4096];
+    int backoff = app::STREAM_RECONNECT_MIN_MS;
+    bool started = false;
+    for (;;) {
+        Headers h;
+        int code = 0;
+        int64_t length = 0;
+        std::string error;
+        bool permanent;
+        esp_http_client_handle_t c = connect(url, offset, h, code, length, &error, &permanent);
+        if (s_has_request) {
+            if (c) close_client(c);
+            return;
+        }
+        if (!c && permanent) {
+            ESP_LOGE(TAG, "%s: %s", url.c_str(), error.c_str());
+            edit_status([&](Status &s) {
+                s.state = State::Error;
+                s.error = error;
+            });
+            return;
+        }
+        if (c) {
+            // A server that ignores Range sends the whole file again: skip up to where we were.
+            uint32_t skip = (offset > 0 && code == 200) ? offset : 0;
+            if (!started) {
+                started = true;
+                Format f = detect_format(h.content_type, url);
+                s_format = f == Format::Unknown ? Format::MP3 : f;  // most untyped radio streams are MP3
+                const size_t two_s = size_t(h.bitrate_kbps) * 125 * app::STREAM_PREBUFFER_MS / 1000;
+                s_prebuffer = std::min({h.bitrate_kbps ? std::max<size_t>(two_s, 8192) : app::STREAM_PREBUFFER_BYTES,
+                                        app::STREAM_PREBUFFER_BYTES, s_ring_size / 2});
+                s_total = length > 0 ? uint32_t(code == 206 ? offset + length : length) : 0;
+                if (offset == 0) s_audio_start = 0;
+                edit_status([&](Status &s) {
+                    if (!h.name.empty()) s.station = h.name;
+                    s.codec = format_name(s_format);
+                    if (h.bitrate_kbps) s.bitrate_kbps = h.bitrate_kbps;
+                    s.seekable = s_total > 0 && seekable_format();
+                });
+                ESP_LOGI(TAG, "%s %s, %lu bytes, metaint %d", format_name(s_format), h.content_type.c_str(),
+                         (unsigned long)s_total, h.metaint);
+                s_feeding = true;
+            }
+            IcyDemux demux(h.metaint);
+            for (;;) {
+                const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof buf);
+                if (n <= 0 || s_has_request) break;
+                std::string meta;
+                bool got_meta;
+                size_t len = demux.feed(buf, size_t(n), &meta, &got_meta);
+                if (got_meta) {
+                    std::string title = icy_stream_title(meta);
+                    edit_status([&](Status &s) { s.title = std::move(title); });
+                }
+                const uint8_t *data = buf;
+                if (skip) {
+                    const size_t drop = std::min<size_t>(skip, len);
+                    skip -= drop, data += drop, len -= drop, offset += drop;
+                }
+                if (offset == 0 && len > 0 && s_total > 0) s_audio_start = id3v2_size(data, len);
+                for (size_t sent = 0; sent < len && !s_has_request;)
+                    sent += xStreamBufferSend(s_ring, data + sent, len - sent, pdMS_TO_TICKS(100));
+                offset += len;
+                backoff = app::STREAM_RECONNECT_MIN_MS;
+            }
+            close_client(c);
+            if (s_has_request) return;
+            if (s_total > 0 && offset >= s_total) {
+                s_eos = true;  // the audio task drains the buffer and reports the end
+                return;
+            }
+            error = "connection lost";
+        }
+        ESP_LOGW(TAG, "%s, retry in %d ms", error.c_str(), backoff);
+        set_state(State::Reconnecting);
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoff));
+        if (s_has_request) return;
+        backoff = std::min(backoff * 2, app::STREAM_RECONNECT_MAX_MS);
+    }
+}
+
+void stream_task(void *)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        Request r;
+        while (take_request(r)) {  // a request arriving during a session ends it and is handled here
+            if (r.cmd == Cmd::Play) {
+                s_resume_ms = r.ms;
+                run_session(r.url, 0, 0);
+            } else if (r.cmd == Cmd::Stop) {
+                reset_pipeline();
+                s_paused = false;
+                s_resume_ms = 0;
+                edit_status([](Status &s) {
+                    if (s.state != State::Error) s.state = State::Stopped;
+                    s.position_ms = 0;
+                });
+            } else if (r.cmd == Cmd::Seek) {
+                const Status st = status();
+                if (!st.seekable || s_bitrate == 0) continue;
+                const uint32_t ms = st.duration_ms ? std::min(r.ms, st.duration_ms) : r.ms;
+                const uint64_t bytes = s_audio_start + uint64_t(ms) * s_bitrate / 8000;
+                if (bytes >= s_total) continue;
+                run_session(st.url, uint32_t(bytes), ms);
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------------------------- audio task
+
+bool wait_prebuffer(uint32_t session)
+{
+    edit_status([](Status &s) {  // keep showing Connecting/Reconnecting while the stream task is on it
+        if (s.state == State::Playing) s.state = State::Buffering;
+    });
+    while (s_session == session && !s_eos && xStreamBufferBytesAvailable(s_ring) < s_prebuffer) vTaskDelay(pdMS_TO_TICKS(20));
+    return s_session == session;
+}
+
+esp_audio_simple_dec_type_t decoder_type(Format f)
+{
+    switch (f) {
+    case Format::AAC: return ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
+    case Format::M4A: return ESP_AUDIO_SIMPLE_DEC_TYPE_M4A;
+    case Format::OGG: return ESP_AUDIO_SIMPLE_DEC_TYPE_OGG;
+    default: return ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
+    }
+}
+
+void fail(uint32_t session, const char *why)
+{
+    ESP_LOGE(TAG, "%s", why);
+    edit_status([why](Status &s) {
+        s.state = State::Error;
+        s.error = why;
+    });
+    while (s_session == session) vTaskDelay(pdMS_TO_TICKS(20));  // until stop/play resets the pipeline
+}
+
+// Decoded PCM (1 or 2 channels) -> stereo with downmix and volume applied.
+void to_stereo(const int16_t *in, size_t frames, int channels, bool downmix, std::vector<int16_t> &out)
+{
+    out.resize(frames * 2);
+    const int32_t gain = volume_gain_q15(s_volume);
+    for (size_t i = 0; i < frames; i++) {
+        int32_t l = in[i * channels];
+        int32_t r = channels > 1 ? in[i * channels + 1] : l;
+        if (downmix) l = r = (l + r) / 2;
+        out[2 * i] = int16_t(l * gain >> 15);
+        out[2 * i + 1] = int16_t(r * gain >> 15);
+    }
+}
+
+void play_session(uint32_t session, uint8_t *in, size_t in_size)
+{
+    if (!wait_prebuffer(session)) return;
+    esp_aac_dec_cfg_t aac = {};
+    aac.aac_plus_enable = true;  // HE-AAC (AAC+) is common on low-bitrate radio
+    esp_audio_simple_dec_cfg_t cfg = {};
+    cfg.dec_type = decoder_type(s_format);
+    if (s_format == Format::AAC) {
+        cfg.dec_cfg = &aac;
+        cfg.cfg_size = sizeof aac;
+    }
+    esp_audio_simple_dec_handle_t dec = nullptr;
+    if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) return fail(session, "decoder unavailable");
+
+    const settings::Settings conf = settings::get();
+    const bool downmix = conf.channel_mode == app::ChannelMode::MonoDownmix;
+    std::vector<uint8_t> pcm(8192);
+    std::vector<int16_t> stereo;
+    esp_audio_simple_dec_info_t info = {};
+    bool have_info = false;
+    uint64_t frames_played = 0;
+    int bad = 0;
+    bool muted = false;  // a resume seek is pending: the session is about to restart elsewhere
+
+    while (s_session == session) {
+        if (s_paused) {
+            output::idle();
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        const size_t n = xStreamBufferReceive(s_ring, in, in_size, pdMS_TO_TICKS(20));
+        if (n == 0) {
+            if (s_eos) {  // a file played to its end
+                edit_status([](Status &s) {
+                    s.state = State::Stopped;
+                    s.ended = true;
+                });
+                while (s_session == session) vTaskDelay(pdMS_TO_TICKS(20));
+                break;
+            }
+            output::idle();
+            if (!wait_prebuffer(session)) break;  // underrun: rebuffer before playing on
+            continue;
+        }
+        esp_audio_simple_dec_raw_t raw = {};
+        raw.buffer = in;
+        raw.len = n;
+        while (raw.len > 0 && s_session == session) {
+            esp_audio_simple_dec_out_t out = {};
+            out.buffer = pcm.data();
+            out.len = pcm.size();
+            const esp_audio_err_t ret = esp_audio_simple_dec_process(dec, &raw, &out);
+            if (ret == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH) {
+                pcm.resize(out.needed_size);
+                continue;
+            }
+            if (ret != ESP_AUDIO_ERR_OK) {
+                if (++bad > 100) {  // a stream of garbage, not one corrupt frame
+                    esp_audio_simple_dec_close(dec);
+                    return fail(session, "cannot decode this stream");
+                }
+                break;  // drop the rest of this chunk; the parser resyncs on the next frame header
+            }
+            raw.buffer += raw.consumed;
+            raw.len -= raw.consumed;
+            if (out.decoded_size == 0) {
+                if (raw.consumed == 0) break;
+                continue;
+            }
+            bad = 0;
+            if (!have_info) {
+                esp_audio_simple_dec_get_info(dec, &info);
+                if (info.bits_per_sample != 16 || info.channel == 0) {
+                    esp_audio_simple_dec_close(dec);
+                    return fail(session, "unsupported sample format");
+                }
+                if (output::start(conf.audio_output, info.sample_rate) != ESP_OK) {
+                    esp_audio_simple_dec_close(dec);
+                    return fail(session, "audio output failed");
+                }
+                have_info = true;
+                s_bitrate = info.bitrate;
+                const uint32_t total = s_total, start = s_audio_start;
+                edit_status([&](Status &s) {
+                    s.sample_rate = int(info.sample_rate);
+                    s.channels = info.channel;
+                    if (info.bitrate) s.bitrate_kbps = int(info.bitrate / 1000);
+                    if (total > start && info.bitrate && seekable_format())
+                        s.duration_ms = uint32_t(uint64_t(total - start) * 8000 / info.bitrate);
+                });
+                ESP_LOGI(TAG, "%lu Hz, %d ch, %lu kbps", (unsigned long)info.sample_rate, info.channel,
+                         (unsigned long)(info.bitrate / 1000));
+                if (const uint32_t resume = s_resume_ms.exchange(0); resume > 0) {
+                    if (status().seekable && info.bitrate) {
+                        request(Cmd::Seek, {}, resume);  // restarts the session at the right byte offset
+                        muted = true;
+                    }
+                    ESP_LOGW(TAG, "can't resume at %lu ms: not seekable", (unsigned long)resume);
+                }
+            }
+            if (muted) continue;
+            const size_t frames = out.decoded_size / (2 * info.channel);
+            const auto *samples = reinterpret_cast<const int16_t *>(pcm.data());
+            Levels lv;
+            {
+                std::lock_guard lock(s_mutex);
+                lv = s_levels;
+            }
+            analyze(samples, frames, info.channel, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);
+            to_stereo(samples, frames, info.channel, downmix, stereo);
+            output::write(stereo.data(), frames);
+            frames_played += frames;
+            const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
+            std::lock_guard lock(s_mutex);
+            s_levels = lv;
+            s_status.position_ms = pos;
+            if (s_status.state != State::Playing && !s_paused) s_status.state = State::Playing;
+        }
+    }
+    esp_audio_simple_dec_close(dec);
+}
+
+void audio_task(void *)
+{
+    static uint8_t in[2048];
+    for (;;) {
+        const uint32_t session = s_session;
+        s_audio_ack = session;
+        output::idle();
+        {
+            std::lock_guard lock(s_mutex);
+            s_levels = {};
+        }
+        while (s_session == session && !s_feeding) vTaskDelay(pdMS_TO_TICKS(10));
+        if (s_session == session) play_session(session, in, sizeof in);
+    }
+}
+
+}  // namespace
+
+// ------------------------------------------------------------------------------------------------ public API
+
+esp_err_t init()
+{
+    const settings::Settings conf = settings::get();
+    s_volume = conf.volume;
+    s_ring_size = size_t(conf.ring_buffer_kb) * 1024;  // ponytail: size fixed at boot; a change applies after reboot
+    s_ring = xStreamBufferCreateWithCaps(s_ring_size, 1, MALLOC_CAP_SPIRAM);
+    if (!s_ring) return ESP_ERR_NO_MEM;
+    esp_audio_dec_register_default();
+    esp_audio_simple_dec_register_default();
+    const auto &st = app::TASK_STREAM, &au = app::TASK_AUDIO;
+    if (xTaskCreatePinnedToCore(stream_task, st.name, st.stack, nullptr, st.prio, &s_stream_task, st.core) != pdPASS ||
+        xTaskCreatePinnedToCore(audio_task, au.name, au.stack, nullptr, au.prio, nullptr, au.core) != pdPASS)
+        return ESP_ERR_NO_MEM;
+    ESP_LOGI(TAG, "ready: %u KB ring buffer in PSRAM", unsigned(s_ring_size / 1024));
+    return ESP_OK;
+}
+
+void play(const std::string &url, uint32_t start_ms) { request(Cmd::Play, url, start_ms); }
+void stop() { request(Cmd::Stop); }
+void seek(uint32_t position_ms) { request(Cmd::Seek, {}, position_ms); }
+
+void pause()
+{
+    const Status st = status();
+    if (st.state != State::Playing && st.state != State::Buffering) return;
+    if (!st.seekable) return stop();
+    s_paused = true;
+    set_state(State::Paused);
+}
+
+void resume()
+{
+    if (s_paused.exchange(false)) return set_state(State::Playing);
+    const Status st = status();
+    if (st.state == State::Stopped || st.state == State::Error) {
+        if (!st.url.empty()) play(st.url, st.ended ? 0 : st.position_ms);
+    }
+}
+
+void set_volume(int percent)
+{
+    percent = std::clamp(percent, 0, app::MAX_VOLUME);
+    s_volume = percent;
+    settings::update([percent](settings::Settings &s) { s.volume = percent; });
+}
+
+int volume() { return s_volume; }
+
+Status status()
+{
+    std::lock_guard lock(s_mutex);
+    Status st = s_status;
+    if (s_ring) st.buffer_percent = int(xStreamBufferBytesAvailable(s_ring) * 100 / s_ring_size);
+    return st;
+}
+
+Levels levels()
+{
+    std::lock_guard lock(s_mutex);
+    return s_levels;
+}
+
+}  // namespace audio

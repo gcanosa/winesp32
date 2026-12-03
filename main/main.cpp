@@ -1,6 +1,7 @@
 // Boot sequence + bring-up diagnostics screen (verify each peripheral by eye).
 // The real UI (ui_winamp) replaces this screen in Phase 6.
 #include "app_config.h"
+#include "audio.h"
 #include "board_config.h"
 #include "bsp.h"
 #include "esp_heap_caps.h"
@@ -42,7 +43,8 @@ void build_bringup_screen()
     }
 
     s_info = lv_label_create(scr);
-    lv_obj_align(s_info, LV_ALIGN_LEFT_MID, 24, 0);
+    lv_obj_set_width(s_info, 336);
+    lv_obj_align(s_info, LV_ALIGN_LEFT_MID, 16, 0);
 
     // Encoder: rotate adjusts this slider (brightness) because the group is in edit mode; touch can drag it too.
     lv_obj_t *slider = lv_slider_create(scr);
@@ -55,10 +57,21 @@ void build_bringup_screen()
         bsp::set_brightness(v);
         settings::update([v](settings::Settings &s) { s.brightness = v; });  // saved ~2 s after the last change
     }, LV_EVENT_VALUE_CHANGED, nullptr);
-    lv_obj_t *wifi_btn = lv_button_create(scr);  // touch only, so the encoder keeps driving the slider
-    lv_obj_align(wifi_btn, LV_ALIGN_TOP_MID, 0, 8);
+    // Right column, touch only (the encoder keeps driving the slider).
+    lv_obj_t *wifi_btn = lv_button_create(scr);
+    lv_obj_set_width(wifi_btn, 100);
+    lv_obj_align(wifi_btn, LV_ALIGN_RIGHT_MID, -10, -30);
     lv_label_set_text(lv_label_create(wifi_btn), LV_SYMBOL_WIFI " Wi-Fi");
     lv_obj_add_event_cb(wifi_btn, [](lv_event_t *) { ui::open_wifi_setup(); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *play_btn = lv_button_create(scr);
+    lv_obj_set_width(play_btn, 100);
+    lv_obj_align(play_btn, LV_ALIGN_RIGHT_MID, -10, 20);
+    lv_label_set_text(lv_label_create(play_btn), LV_SYMBOL_PLAY " / " LV_SYMBOL_STOP);
+    lv_obj_add_event_cb(play_btn, [](lv_event_t *) {
+        const audio::State st = audio::status().state;
+        if (st == audio::State::Stopped || st == audio::State::Error) audio::play(app::TEST_STREAM_URL);
+        else audio::stop();
+    }, LV_EVENT_CLICKED, nullptr);
 
     lv_group_t *g = lv_group_create();
     lv_group_add_obj(g, slider);
@@ -72,9 +85,15 @@ void build_bringup_screen()
         const bool pressed = bsp::encoder() && lv_indev_get_state(bsp::encoder()) == LV_INDEV_STATE_PRESSED;
         const wifi::Status w = wifi::status();
         const char *wstate = w.state == wifi::State::Connected ? "connected" : w.state == wifi::State::SetupAP ? "setup AP" : "connecting";
+        static const char *const states[] = {"stopped", "connecting", "buffering", "playing", "paused", "reconnecting", "ERROR"};
+        const audio::Status a = audio::status();
+        const audio::Levels lv = audio::levels();
         lv_label_set_text_fmt(s_info,
+                              "AUDIO   %s %s %dk %d Hz  buf %d%%  VU %d/%d\n        %s\n"
                               "WIFI    %s %s  %s  %d dBm\nTOUCH   %d, %d\nENCODER %s  (brightness %d%%)\nSD      %s\n"
                               "POWER   %s, BAT pin %.2f V\nHEAP    %u KB int, %u KB PSRAM",
+                              states[int(a.state)], a.codec, a.bitrate_kbps, a.sample_rate, a.buffer_percent, lv.vu_left,
+                              lv.vu_right, a.state == audio::State::Error ? a.error.c_str() : a.title.c_str(),
                               wstate, w.ssid.c_str(), w.ip.c_str(), w.rssi,
                               int(p.x), int(p.y), pressed ? "PRESSED" : "released", bsp::brightness(),
                               bsp::sd_mounted() ? "mounted at /sdcard" : "not mounted",
@@ -114,6 +133,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
     settings::init();               // after SD mount
     ESP_ERROR_CHECK(wifi::init());
+    ESP_ERROR_CHECK(audio::init());
     if (bsp::lock()) {
         build_bringup_screen();
         if (!wifi::has_saved_network()) ui::open_wifi_setup();  // first boot: pick a network on screen
