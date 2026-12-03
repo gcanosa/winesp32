@@ -106,5 +106,7 @@ Builds clean; page tested in a browser against a mock of the API (every tab, no 
 - [ ] Verify on hardware: console over Wi-Fi, OTA upload and rollback, concurrent device + browser control
 
 ## Phase 10: Hardening and docs
-- [ ] Bring-up guide (build, flash, OTA test, hardware checks)
-- [ ] Long-run stability test (heap/PSRAM watermarks, stream reconnects)
+- [x] Bring-up guide (`README.md`: build, flash, first boot, hardware check table for the VERIFY values, OTA and rollback test)
+- [x] `tools/host_tests.sh` runs every host test
+- [x] Health log every minute (heap, min, largest block, PSRAM, audio state) for the long-run test; rollback, core dump to flash and task watchdog confirmed on in sdkconfig
+- [ ] Long-run stability test on hardware (overnight stream, router unplug, watch `health` trend)

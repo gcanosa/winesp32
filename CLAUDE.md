@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Spec: `plan/IMPLEMENTATION.md` (Winamp 2.x-style ESP32-S3 internet radio, podcast player, weather dashboard and web console). Progress: `plan/TODO.md`; tick items there as they land. Task/core/memory plan: `plan/ARCHITECTURE.md`.
 
-Done so far (not yet verified on hardware): the HTML mockup (`web/mockup.html` + `web/winamp.css`), `board_bsp`, `app_core`, `audio_engine` and `ui_winamp`. Components under `components/` are created as each phase starts. While `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y` (default) the device boots into the Diagnostics screen; Exit goes to the Player.
+All 10 phases are written and build clean, none yet verified on hardware: the bring-up order is in `README.md`, open items are the "Verify on hardware" lines in `plan/TODO.md`. Components under `components/`: `board_bsp`, `app_core`, `audio_engine`, `media_dir`, `weather_service`, `ui_winamp`, `web_server`. While `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y` (default) the device boots into the Diagnostics screen; Exit goes to the Player.
 
 The mockup is the visual reference for the LVGL port. Its JS holds logic meant to be ported as-is: `seg7()` (7-segment digits drawn as rects), `sprite()`/`ICONS` (16×16 pixel-art weather icons from layers), `wmo()` (WMO code → label/icon), encoder focus/edit behavior (mirrors LVGL groups). Navigation is a 2D tileview: horizontal swipe switches cards (Player ↔ Weather), vertical swipe switches city inside Weather. Test the mockup by serving `web/` (`python3 -m http.server`) and opening `mockup.html`.
 
@@ -32,7 +32,7 @@ idf.py menuconfig               # persist intended changes in sdkconfig.defaults
 idf.py partition-table          # print the parsed partition table
 ```
 
-Host tests: pure logic is kept free of ESP-IDF headers so it can be tested on the Mac. The build command is in the header comment of each test file, e.g. `components/app_core/test/settings_json_test.cpp`. Run them after changing that logic.
+Host tests: pure logic is kept free of ESP-IDF headers so it can be tested on the Mac. `tools/host_tests.sh` builds and runs them all (a new test goes in that script too). Run it after changing parser, JSON or HLS logic.
 
 For bring-up, set the first-boot Wi-Fi network in `idf.py menuconfig` → "Winamp ESP32". It's saved in `sdkconfig`, which is not committed.
 
@@ -46,7 +46,7 @@ After editing `sdkconfig.defaults`, delete `sdkconfig` (or run `idf.py fullclean
 
 Dependencies (e.g. `espressif/cjson`, LVGL) come from the IDF Component Manager via `idf_component.yml`, not vendored copies. Use only ESP-IDF v6.x driver APIs (`driver/i2s_std.h`, `esp_lcd`, `gptimer`/`pcnt`, etc.); legacy drivers were removed.
 
-## Architecture (planned; see plan/ARCHITECTURE.md)
+## Architecture (see plan/ARCHITECTURE.md)
 
 ESP-IDF components, each isolated:
 
@@ -57,14 +57,14 @@ ESP-IDF components, each isolated:
 - `components/media_dir/`: iTunes / Podcast Index / Fyyd clients, RSS parser, persistence of stations, favorites and resume positions.
 - `components/weather_service/`: IP geolocation, Open-Meteo geocoding and forecast, 4-city cache.
 - `components/ui_winamp/`: all LVGL screens, idle screensaver, encoder binding. Navigation is an `lv_tileview` grid: columns are cards (Player, Weather, later News), rows are pages within a card (cities).
-- `components/web_server/`: `esp_http_server` REST API, Web Console frontend, `POST /api/ota`.
+- `components/web_server/`: `esp_http_server` REST API, `POST /api/ota`. The Web Console (`web/console.html`, `console.js`, `winamp.css`) is embedded in the firmware (`EMBED_FILES`), so an OTA update ships the matching page; status is polled, slow calls answer from the net task via async requests.
 
 Cross-cutting rules:
 
 - **All** GPIOs, buses, audio settings, API endpoints and tunables live in `include/board_config.h` (namespace `board`) and `include/app_config.h` (namespace `app`), as `inline constexpr` values. The top-level `CMakeLists.txt` puts `include/` on every component's include path. Never hard-code a pin or a URL in component code.
 - Core pinning: Core 0 runs Wi-Fi, HTTP, web and weather; Core 1 runs audio decode, I2S and LVGL. Large buffers (audio ring, RSS/JSON, weather cache, web buffers, LVGL assets) go in PSRAM; keep internal SRAM for DMA and the real-time audio path.
 - Persistence: MicroSD JSON is primary, NVS is the fallback when no card is present. Wi-Fi credentials live only in esp_wifi's NVS storage (never in the JSON on the removable card).
-- OTA: stop audio and suspend non-essential tasks before writing flash. Partition table is 16 MB with two 4.5 MB OTA slots, `nvs`, `otadata` and a ~4 MB LittleFS `storage` partition (web assets plus fallback config).
+- OTA: stop audio and suspend non-essential tasks before writing flash. Partition table is 16 MB with two 4.5 MB OTA slots, `nvs`, `otadata` and a ~4 MB LittleFS `storage` partition (data files when there is no SD card).
 - ESP32-S3 has no Bluetooth Classic, so A2DP is out of scope.
 
 ## Visual design rules (LVGL and Web Console)

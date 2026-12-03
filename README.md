@@ -1,0 +1,70 @@
+# Winamp ESP32
+
+A Winamp 2.x-style internet radio, podcast player and weather dashboard for the LCDwiki ES3C40P
+(ESP32-S3-N16R8, 4.0" 480 × 320 ST7796S, FT6336 touch, ES8311 codec), with a rotary encoder and a browser Web Console.
+
+- Radio: MP3 / AAC / AAC+ / OGG streams, `.m3u` / `.pls` playlists, HLS (`.m3u8`, packed AAC or MPEG-TS), ICY titles, favorites.
+- Podcasts: search iTunes, Podcast Index (free key) or Fyyd, or paste an RSS URL. Subscriptions, resume positions, history.
+- Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities. Also the idle screensaver.
+- Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, settings, Wi-Fi, OTA.
+
+The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
+
+## Build and flash
+
+```sh
+. ../toolchain/activate.sh        # ESP-IDF v6.1.1
+idf.py set-target esp32s3         # once per fresh checkout
+idf.py build
+idf.py -p /dev/cu.usbmodem* flash monitor
+tools/host_tests.sh               # pure-logic tests on the Mac (parsers, JSON, HLS, pixel art)
+```
+
+The console runs on USB Serial/JTAG, so use the board's native USB port.
+
+## First boot
+
+1. The device boots into **Diagnostics** (`CONFIG_WINAMP_BOOT_DIAGNOSTICS`, on by default). Work through the checks below, then
+   press Exit to reach the Player.
+2. With no saved network, the **Wi-Fi setup** opens: pick a scanned network, or type a hidden one, and enter the password.
+   For bench work you can also set a first-boot network in `idf.py menuconfig` → *Winamp ESP32* (it is saved in `sdkconfig`,
+   which is not committed).
+3. Once connected, the title bar shows the IP. Open `http://<ip>/` for the Web Console.
+
+Data lives on the microSD card under `/sdcard/winamp/` (`settings.json`, `stations.json`, `podcasts.json`, `resume.json`).
+With no card it falls back to LittleFS (`storage` partition) and NVS. Wi-Fi credentials are only ever stored in NVS.
+
+## Hardware checks
+
+Values marked `VERIFY` in `include/board_config.h` are guesses from the pin table. Check them in this order and fix the constant
+if one is wrong:
+
+| Check | If wrong |
+|---|---|
+| Image upright, not mirrored | `LCD_SWAP_XY`, `LCD_MIRROR_X/Y` |
+| Colors correct: readouts phosphor green, not magenta; chassis grey-blue | `LCD_INVERT_COLOR`, `LCD_BGR_ORDER` |
+| Tapping the TL/TR/BL/BR corner marks shows matching TOUCH coordinates in Diagnostics | `TOUCH_SWAP_XY`, `TOUCH_MIRROR_X/Y` |
+| One encoder detent = one step | `ENCODER_STEPS_PER_DETENT` (4 or 2) |
+| Diagnostics SD line says "mounted at /sdcard" | `SD_D0_PIN`..`SD_D3_PIN` order |
+| No ES8311 error in the boot log | `ES8311_I2C_ADDR` (0x18 or 0x19) |
+| Diagnostics Play (`TEST_STREAM_URL`) is heard from the speaker and AUDIO shows `playing` | amp enable (IO1, active low), I2S pins |
+| BAT pin voltage matches a meter (only with a battery fitted) | `BATTERY_DIVIDER_RATIO`, `BATTERY_FITTED` |
+
+After that, run the "Verify on hardware" items for each phase in `plan/TODO.md`.
+
+## OTA
+
+Build, then upload `build/winesp32.bin` from Web Console → System → Firmware. Playback stops, the image goes to the other slot,
+and the device reboots. The new firmware stays only once Wi-Fi comes up within `OTA_VALIDATE_TIMEOUT_S` (60 s). A crash or a
+timeout boots the previous slot again.
+
+To test rollback, flash a build that never connects (for example, one with a wrong first-boot network after
+`idf.py erase-flash`), or one that aborts in `app_main` before `validate_ota()`. Then confirm the device comes back on the
+old slot. The System tab shows the running slot.
+
+## Stability
+
+Every minute the log prints one `health` line: internal heap free, its minimum and largest block, PSRAM free and minimum,
+audio state, buffer level and uptime. For a long-run test, play a stream overnight with `idf.py monitor | tee run.log`, then
+look at the trend. Steady `min` and `largest` values mean no leak and no fragmentation. Pull the router's plug once to
+check that the stream reconnects. Core dumps are written to flash, and `idf.py coredump-info` reads them after a crash.

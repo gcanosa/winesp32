@@ -2,7 +2,9 @@
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 #include "esp_ota_ops.h"
 #include "media.h"
@@ -35,6 +37,16 @@ void validate_ota()
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
 }
+// One line a minute for the long-run stability test: a falling min or largest block means a leak or fragmentation.
+void log_health(void *)
+{
+    const audio::Status st = audio::status();
+    ESP_LOGI("health", "heap %u (min %u, largest %u) psram %u (min %u) audio %d buf %d%% up %lld min",
+             unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+             unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+             unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)), int(st.state), st.buffer_percent,
+             esp_timer_get_time() / 60000000);
+}
 }  // namespace
 
 extern "C" void app_main()
@@ -66,4 +78,9 @@ extern "C" void app_main()
     }
     bsp::set_brightness(settings::get().brightness);  // backlight on only once there is something to show
     validate_ota();
+    esp_timer_create_args_t health = {};
+    health.callback = log_health;
+    health.name = "health";
+    esp_timer_handle_t timer;
+    if (esp_timer_create(&health, &timer) == ESP_OK) esp_timer_start_periodic(timer, 60 * 1000000);
 }
