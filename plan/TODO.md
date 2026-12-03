@@ -90,9 +90,12 @@ Builds clean; pure logic host-tested (`components/media_dir/test/media_logic_tes
 - [ ] Verify on hardware: search + play an episode, resume after reboot, 5 MB feed loads (truncated at 2 MB, newest kept), redirect chains (podtrac/spotify, 5 hops) play
 
 ## Phase 8: `weather_service`
-- [ ] IP geolocation (ipwho.is / ip-api.com)
-- [ ] Open-Meteo geocoding search
-- [ ] Forecast fetch + PSRAM cache, 30–60 min refresh, 4-city manager
+Builds clean; parsing host-tested (`components/weather_service/test/weather_logic_test.cpp`) on the shape of live Open-Meteo, geocoding, ipwho.is and ip-api answers.
+- [x] IP geolocation (ipwho.is, ip-api.com fallback), once per boot in AUTO-IP mode or on "Locate now"
+- [x] Open-Meteo geocoding search (CFG → Weather → Add city, on-screen keyboard)
+- [x] Forecast fetch (current + 4 days from tomorrow) as net jobs, refresh every 30/60 min, Home + 3 cities from `settings.cities`
+- [x] Weather card rebuilds when new data arrives (`weather::revision()`); `ui::set_weather()` is gone
+- [ ] Verify on hardware: first fetch after Wi-Fi connects, auto-IP home, add/remove a city, °C/°F
 
 ## Phase 9: `web_server`
 - [ ] Static Web Console from LittleFS (reuses `winamp.css`)

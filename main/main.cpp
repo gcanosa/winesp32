@@ -10,6 +10,7 @@
 #include "nvs_flash.h"
 #include "settings.h"
 #include "storage.h"
+#include "weather.h"
 #include "ui.h"
 #include "wifi.h"
 #include "wifi_setup.h"
@@ -52,6 +53,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(wifi::init());
     ESP_ERROR_CHECK(audio::init());
     media::init();                  // stations, podcasts, resume positions
+    weather::init();                // background refresh once Wi-Fi is up
     if (bsp::lock()) {
         ui::start();
 #if CONFIG_WINAMP_BOOT_DIAGNOSTICS

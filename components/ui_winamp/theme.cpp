@@ -497,6 +497,38 @@ void style_textarea(lv_obj_t *ta)
     lv_obj_set_style_border_color(ta, rgb(GREEN), LV_PART_CURSOR);
 }
 
+void defer(void (*fn)())
+{
+    lv_async_call([](void *p) { reinterpret_cast<void (*)()>(p)(); }, reinterpret_cast<void *>(fn));
+}
+
+void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text))
+{
+    static void (*s_done)(const std::string *);
+    static std::string s_text;
+    s_done = done;
+    lv_obj_update_layout(parent);
+    lv_obj_set_pos(label(parent, prompt, GREEN), 2, 2);
+    lv_obj_t *ta = lv_textarea_create(parent);
+    style_textarea(ta);
+    lv_textarea_set_one_line(ta, true);
+    lv_textarea_set_text(ta, initial);
+    lv_obj_set_width(ta, lv_obj_get_width(parent) - 4);
+    lv_obj_set_pos(ta, 0, 20);
+    lv_obj_t *kb = lv_keyboard_create(parent);
+    style_keyboard(kb);
+    lv_obj_set_size(kb, lv_obj_get_width(parent), std::max(120, int(lv_obj_get_height(parent)) - 52));
+    lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_keyboard_set_textarea(kb, ta);
+    if (lv_group_get_default()) lv_group_focus_obj(kb);
+    // The keyboard forwards OK / close to the textarea as READY / CANCEL.
+    lv_obj_add_event_cb(ta, [](lv_event_t *e) {
+        s_text = lv_textarea_get_text(lv_event_get_target_obj(e));
+        defer([] { s_done(&s_text); });
+    }, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(ta, [](lv_event_t *) { defer([] { s_done(nullptr); }); }, LV_EVENT_CANCEL, nullptr);
+}
+
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h)
 {
     lv_obj_t *l = panel(parent, x, y, w, h, Bevel::Sunken);

@@ -10,7 +10,9 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "net.h"
 #include "settings.h"
+#include "weather.h"
 #include "ui_internal.h"
 #include "wifi.h"
 #include "wifi_setup.h"
@@ -24,10 +26,13 @@ const char *const TAB_NAMES[TAB_COUNT] = {"Wi-Fi", "Audio", "Display", "Weather"
 lv_obj_t *s_body, *s_tabs[TAB_COUNT];
 lv_group_t *s_group;
 Tab s_tab = WIFI;
+uint32_t s_gen;    // bumped on tab change and close: late net results for an old view are dropped
+std::vector<weather::Place> s_places;
 void (*s_live)();  // refreshes the current tab's readouts once a second
 lv_obj_t *s_live_labels[6];
 
 void show_tab(Tab t);
+void city_search();
 
 // One row: fixed-width label, then the controls (returned container).
 lv_obj_t *row(const char *name)
@@ -154,10 +159,30 @@ void tab_weather(const settings::Settings &s)
     });
     seg(row("REFRESH"), {"30 MIN", "60 MIN"}, s.weather_refresh_min >= 60,
         [](int i) { set([i](settings::Settings &s) { s.weather_refresh_min = i ? 60 : 30; }); });
-    seg(row("HOME"), {"AUTO-IP", "MANUAL"}, !s.home_auto_ip, [](int i) { set([i](settings::Settings &s) { s.home_auto_ip = i == 0; }); });
-    lv_obj_t *cities = row("CITIES");
-    if (s.cities.empty()) label(cities, "none yet", LABEL, FONT_SMALL);
-    for (const settings::City &c : s.cities) lv_label_set_text(pill(cities, nullptr), c.name.c_str());
+    lv_obj_t *home = row("HOME");
+    seg(home, {"AUTO-IP", "MANUAL"}, !s.home_auto_ip, [](int i) {
+        set([i](settings::Settings &s) { s.home_auto_ip = i == 0; });
+        if (i == 0) weather::locate_home();
+        defer([] { show_tab(WEATHER); });
+    });
+    if (s.home_auto_ip)
+        lv_obj_add_event_cb(button(home, "Locate now", 76, 20, FONT_SMALL), [](lv_event_t *) { weather::locate_home(); },
+                            LV_EVENT_CLICKED, nullptr);
+    for (int i = 0; i < int(s.cities.size()); i++) {
+        const settings::City &c = s.cities[i];
+        char name[16];
+        snprintf(name, sizeof name, i == 0 ? "HOME CITY" : "CITY %d", i + 1);
+        lv_obj_t *r = row(name);
+        lv_label_set_text(pill(r, nullptr), (c.name + (c.country.empty() ? "" : ", " + c.country)).c_str());
+        if (i == 0 && s.home_auto_ip) continue;  // replaced by the IP lookup, not removable
+        lv_obj_add_event_cb(button(r, LV_SYMBOL_TRASH, 30, 20, FONT_SMALL), [](lv_event_t *e) {
+            weather::remove_city(int(uintptr_t(lv_event_get_user_data(e))));
+            defer([] { show_tab(WEATHER); });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
+    if (int(s.cities.size()) < app::MAX_CITIES)
+        lv_obj_add_event_cb(button(row(s.cities.empty() ? "CITIES" : ""), LV_SYMBOL_PLUS " Add city...", 100, 20, FONT_SMALL),
+                            [](lv_event_t *) { defer(city_search); }, LV_EVENT_CLICKED, nullptr);
     static const int minutes[] = {0, 1, 5, 10, 30};
     int cur = 2;
     for (int i = 0; i < 5; i++)
@@ -201,8 +226,59 @@ void tab_system(const settings::Settings &)
     };
 }
 
+// Full-body view for picking a city: keyboard, then geocoding results.
+lv_obj_t *body_view()
+{
+    s_gen++;
+    s_live = nullptr;
+    lv_obj_clean(s_body);
+    lv_obj_t *v = box(s_body, 0, 0, 458, 214);
+    lv_group_set_default(s_group);
+    return v;
+}
+
+void show_places(const std::string &error)
+{
+    lv_obj_t *v = body_view();
+    lv_obj_t *head = hbox(v, 6);
+    lv_obj_add_event_cb(button(head, LV_SYMBOL_LEFT " Back", 60, 20, FONT_SMALL), [](lv_event_t *) { defer([] { show_tab(WEATHER); }); },
+                        LV_EVENT_CLICKED, nullptr);
+    label(head, error.empty() ? "Pick a city" : error.c_str(), error.empty() ? GREEN : AMBER, FONT_SMALL);
+    lv_obj_t *l = list(v, 0, 26, 458, 188);
+    for (int i = 0; i < int(s_places.size()); i++) {
+        const weather::Place &p = s_places[i];
+        lv_obj_t *r = list_row(l, i + 1, (p.name + (p.region.empty() ? "" : ", " + p.region)).c_str(), p.country.c_str(), false);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            weather::add_city(s_places[uintptr_t(lv_event_get_user_data(e))]);
+            defer([] { show_tab(WEATHER); });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
+    lv_group_set_default(nullptr);
+}
+
+void city_search()
+{
+    text_entry(body_view(), "City name", "", [](const std::string *text) {
+        if (!text || text->empty()) return show_tab(WEATHER);
+        lv_obj_center(label(body_view(), ("Searching \"" + *text + "\"...").c_str(), GREEN));
+        lv_group_set_default(nullptr);
+        net::post([gen = s_gen, q = *text] {
+            std::string error;
+            std::vector<weather::Place> found = weather::search(q, &error);
+            if (!bsp::lock()) return;
+            if (gen == s_gen) {
+                s_places = std::move(found);
+                show_places(error);
+            }
+            bsp::unlock();
+        });
+    });
+    lv_group_set_default(nullptr);
+}
+
 void show_tab(Tab t)
 {
+    s_gen++;
     s_tab = t;
     for (int i = 0; i < TAB_COUNT; i++) lv_obj_set_state(s_tabs[i], LV_STATE_CHECKED, i == t);
     s_live = nullptr;
@@ -245,13 +321,14 @@ lv_obj_t *cfg_open()
     lv_obj_set_pos(player, 5, 287);
     lv_obj_add_event_cb(player, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *store = pill(scr, "STORE");
-    lv_label_set_text(store, bsp::sd_mounted() ? "SD CARD" : "NVS");
+    lv_label_set_text(store, bsp::sd_mounted() ? "SD CARD" : "FLASH");
     lv_obj_align(lv_obj_get_parent(store), LV_ALIGN_BOTTOM_RIGHT, -5, -10);
 
     lv_timer_t *live = lv_timer_create([](lv_timer_t *) { if (s_live) s_live(); }, 1000, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *e) {
         lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e)));
         s_live = nullptr;
+        s_gen++;
     }, LV_EVENT_DELETE, live);
     show_tab(s_tab);  // reopens on the last tab used
     submenu_opened(scr, s_group);

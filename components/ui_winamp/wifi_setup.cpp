@@ -30,7 +30,6 @@ uint32_t s_connect_start;
 std::string s_entry;
 void (*s_on_entry)(const std::string &);
 
-void defer(void (*fn)()) { lv_async_call([](void *p) { reinterpret_cast<void (*)()>(p)(); }, reinterpret_cast<void *>(fn)); }
 
 void set_status(const std::string &text, uint32_t color = GREEN)
 {

@@ -6,24 +6,17 @@
 
 #include "bsp.h"
 #include "settings.h"
-#include "ui.h"
 #include "ui_internal.h"
+#include "weather.h"
 
 namespace ui {
 namespace {
 
-std::vector<CityWeather> s_cities;
+using weather::Report;
+std::vector<Report> s_cities;
+uint32_t s_shown_rev = ~0u;
 lv_obj_t *s_column, *s_inner;
 int s_city;
-
-CityWeather city(const std::string &name, const std::string &country, bool home)
-{
-    CityWeather c;
-    c.name = name;
-    c.country = country;
-    c.home = home;
-    return c;
-}
 
 float to_unit(float c, bool f) { return f ? c * 9 / 5 + 32 : c; }
 
@@ -33,7 +26,7 @@ void dot(lv_obj_t *parent, int x, int y, bool on)
     lv_obj_set_style_bg_color(d, rgb(on ? GREEN : UNLIT), 0);
 }
 
-void build_city(lv_obj_t *tile, const CityWeather &c, int index, bool f)
+void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
 {
     std::string upper = c.name;
     for (char &ch : upper) ch = char(toupper(uint8_t(ch)));
@@ -75,7 +68,7 @@ void build_city(lv_obj_t *tile, const CityWeather &c, int index, bool f)
 
     for (int d = 0; d < 4; d++) {
         lv_obj_t *col = panel(tile, 5 + d * 119, 185, 113, 130, Bevel::Raised);
-        const DayForecast &day = c.days[d];
+        const weather::Day &day = c.days[d];
         lv_obj_t *dow = label(col, c.valid ? day.dow : "---", LABEL, FONT_UI);
         lv_obj_set_style_text_letter_space(dow, 2, 0);
         lv_obj_align(dow, LV_ALIGN_TOP_MID, 0, 10);
@@ -94,7 +87,13 @@ void build_city(lv_obj_t *tile, const CityWeather &c, int index, bool f)
 void rebuild()
 {
     if (s_inner) lv_obj_delete(s_inner);
-    if (s_cities.empty()) s_cities.push_back(city("Home", "", true));
+    s_shown_rev = weather::revision();
+    s_cities = weather::reports();
+    if (s_cities.empty()) {  // nothing configured yet: one placeholder card
+        s_cities.emplace_back();
+        s_cities[0].name = settings::get().home_auto_ip ? "Locating..." : "Add a city in CFG";
+        s_cities[0].home = true;
+    }
     const bool f = settings::get().fahrenheit;
     s_inner = lv_tileview_create(s_column);
     lv_obj_remove_style_all(s_inner);
@@ -117,9 +116,10 @@ void rebuild()
 void weather_build(lv_obj_t *column)
 {
     s_column = column;
-    for (const settings::City &c : settings::get().cities) s_cities.push_back(city(c.name, c.country, false));
-    if (!s_cities.empty() && settings::get().home_auto_ip == false) s_cities[0].home = true;
     rebuild();
+    lv_timer_create([](lv_timer_t *) {
+        if (weather::revision() != s_shown_rev) rebuild();
+    }, 1000, nullptr);
 }
 
 void weather_rebuild() { rebuild(); }
@@ -137,14 +137,6 @@ void weather_encoder(int steps, bool click, bool long_press)
     const int n = int(s_cities.size());
     if (steps) weather_show_city(((s_city + steps) % n + n) % n, true);  // the knob wraps, swipes don't
     if (click || long_press) show_tile(0);
-}
-
-void set_weather(const std::vector<CityWeather> &cities)
-{
-    if (!bsp::lock()) return;
-    s_cities = cities;
-    if (s_column) rebuild();
-    bsp::unlock();
 }
 
 }  // namespace ui

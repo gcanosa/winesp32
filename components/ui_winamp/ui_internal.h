@@ -42,6 +42,10 @@ void sprite_set(lv_obj_t *obj, art::Icon icon);
 lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h);  // fed from audio::levels()
 void style_keyboard(lv_obj_t *kb);
 void style_textarea(lv_obj_t *ta);
+// Prompt, one-line text field and keyboard laid out in `parent` (470 x 230 or more). done() runs deferred, after the
+// keyboard is gone: with the text on OK, with nullptr on cancel.
+void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text));
+void defer(void (*fn)());  // run fn after the current event (it may delete the widget that fired it)
 
 // Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
