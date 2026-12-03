@@ -12,7 +12,7 @@ Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add n
 - [ ] SD data-line order D0..D3 (IO39/41/48/47 listed without mapping); fall back to 1-bit if 4-bit fails.
 - [ ] ES8311 I2C address (0x18 assumed) and battery divider ratio (2.0 assumed).
 - [ ] LCD orientation/mirror/inversion/BGR flags; touch axis flags.
-- [ ] 7-segment and UI fonts for LVGL (generate with `lv_font_conv` from a 7-seg TTF, or draw segments like the mockup does).
+- [x] 7-segment and UI fonts for LVGL: segments drawn as rects (`ui::seg7`), Montserrat + Unscii built-in fonts.
 
 ## Phase 1: Visual prototype (`web/`)
 - [x] Shared Winamp theme `web/winamp.css` (tokens, bevels, buttons, sliders, lists, pills), reused later by the Web Console
