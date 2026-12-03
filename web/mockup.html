@@ -87,6 +87,22 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 .wdicon { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; }
 .wtemps { font: bold 14px var(--mono); }
 
+/* news tile + story (news_card.cpp) */
+#nw-list { position: absolute; left: 5px; top: 29px; width: 470px; height: 260px; padding: 2px; }
+#nw-list .row { height: 46px; display: block; position: relative; padding: 3px 4px; white-space: normal; }
+.nmeta { display: block; height: 12px; font: 9px var(--mono); color: var(--label); }
+.ntitle { font: 12px/14px var(--font); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nbadge { position: absolute; right: 4px; top: 3px; background: var(--green); color: var(--lcd); font: bold 9px var(--mono); padding: 0 3px; }
+.nempty { text-align: center; padding-top: 80px; } .nempty div { margin-top: 8px; color: var(--label); }
+#nw-foot { position: absolute; left: 5px; top: 294px; width: 470px; display: flex; gap: 4px; align-items: center; }
+#nw-foot .btn { margin-left: auto; height: 20px; width: 76px; }
+#st-text { position: absolute; left: 5px; top: 29px; width: 305px; height: 252px; padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+#st-text .sth { font: bold 13px/16px var(--font); color: #FFF; }
+#st-text .sts { font: 12px/16px var(--font); color: var(--label); }
+#st-side { position: absolute; left: 315px; top: 29px; width: 160px; height: 252px; display: flex; flex-direction: column; align-items: center; padding-top: 6px; gap: 6px; }
+#st-side .host { width: 140px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); }
+#st-bar .btn { min-width: 70px; }
+
 #toast { position: absolute; right: 8px; bottom: 8px; z-index: 25; height: 20px; color: var(--amber); }
 
 /* simulator panel (not part of the device) */
@@ -134,6 +150,12 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
    </div>
    <!-- tile 1: weather card; one row per city, filled by renderWeather() -->
    <div class="tile" id="wcol"><div id="vtrack"></div></div>
+   <!-- tile 2: news card, filled by renderNews() -->
+   <div class="tile chassis" id="tile-news">
+    <header class="titlebar"><span class="ico wico"></span><span class="title">Winamp News</span><button class="btn" data-act="tile" data-to="0">Player</button></header>
+    <div id="nw-list" class="list sunken"></div>
+    <div id="nw-foot"></div>
+   </div>
   </div>
 
   <!-- PL -->
@@ -173,6 +195,19 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
     <button class="btn" data-act="close">◄ Player</button>
     <button class="btn" data-act="save">Save</button>
     <span class="pill"><b>STORE</b>SD CARD</span>
+   </div>
+  </div>
+
+  <!-- STORY (news) -->
+  <div class="screen chassis" id="scr-story" hidden>
+   <header class="titlebar" data-title="News" data-active="news" id="st-title"></header>
+   <div id="st-text" class="sunken bev2"></div>
+   <div id="st-side" class="raised"></div>
+   <div class="bbar" id="st-bar">
+    <button class="btn" data-act="close">◄ News</button>
+    <button class="btn" data-act="story" data-d="-1">▲ Prev</button>
+    <button class="btn focus" data-act="story" data-d="1">▼ Next</button>
+    <span class="pill" id="st-pos"></span>
    </div>
   </div>
 
@@ -246,12 +281,24 @@ const CITIES = [
     fc: [['TUE', 0, 29, 19], ['WED', 2, 27, 18], ['THU', 95, 24, 17], ['FRI', 1, 26, 18]] },
 ];
 
+// Headlines as news_service leaves them: merged from all feeds, newest first, plain text (accents and typographic quotes kept).
+const NEWS = [
+  ['Orbit Weekly', 'orbitweekly.test/launch', 240, 1, 'Reusable booster lands for the 30th time — a record for the fleet', 'The first stage touched down on the drone ship eight minutes after lift-off, the 30th flight for the same booster.'],
+  ['Noticias Hoy', 'noticiashoy.test/cafe', 1500, 1, 'El precio del café sube un 12 % en España por la sequía en Brasil', 'Los tostadores avisan de nuevas subidas en enero. «No hay alternativa», dice la asociación del sector.'],
+  ['Maker Blog', 'makerblog.test/esp32', 3600 * 2, 1, 'ESP32-S3 internet radio in a Winamp skin: “it really whips”', 'A weekend build with a 4" display, an ES8311 codec and a rotary knob. Firmware and enclosure files are on the project page.'],
+  ['Nordic Byte', 'nordicbyte.test/oresund', 3600 * 5, 0, 'Øresund bridge reopens after storm; Malmö–København trains resume', 'Wind speeds peaked at 32 m/s overnight. Traffic returned to normal by noon.'],
+  ['Le Petit Écho', 'petitecho.test/noel', 3600 * 9, 0, 'Marché de Noël : 200 exposants attendus à Strasbourg dès vendredi', ''],
+  ['Orbit Weekly', 'orbitweekly.test/telescope', 86400 * 1.2, 0, 'New telescope mirror passes its final cold test', 'Engineers cooled the 6.5 m segment to −240 °C without measurable distortion.'],
+  ['Maker Blog', 'makerblog.test/lvgl', 86400 * 2, 0, 'LVGL 9.6 tips: fallback fonts for accented text at almost no cost', 'Chain a small Latin font behind the built-ins and every label gains ñ, ü, ø and € for about 40 KB of flash.'],
+  ['Noticias Hoy', 'noticiashoy.test/liga', 86400 * 3, 0, 'Crónica: el Atlético remonta en el último minuto y sigue líder', ''],
+].map(([source, link, ago, fresh, title, summary]) => ({ source, link: 'https://' + link, ago, fresh: !!fresh, title, summary }));
+
 const WIFI = [['HomeNet', -58, 1], ['Office-2G', -67, 1], ['Neighbor_5', -79, 1], ['Guest', -84, 0]];
 
 /* ------------------------------------------------------------------ state */
 const S = {
   play: 'stop', stream: 'IDLE', mode: 'RADIO', elapsed: 0, vol: 72, bri: 85, cur: 0, sel: 0, ep: [0, 1],
-  tile: 0, city: 0, screen: null, fi: -1, edit: null,
+  tile: 0, city: 0, screen: null, nSel: 0, story: 0, marks: true, fi: -1, edit: null,
   plTab: 'fav', plSel: 0, pod: { view: 'shows', show: 0, sel: 0, q: '', src: 'ITUNES' },
   cfgTab: 'wifi', wifiSel: 0, wifi: '4', power: '5V',
   units: 'C', refresh: 30, homeMode: 'AUTO-IP', ssMin: 5, ssPlay: false, ssCycle: true,
@@ -365,9 +412,9 @@ function titlebars() {
   $$('header.titlebar[data-title]').forEach(h => {
     const a = h.dataset.active;
     h.innerHTML = `${wifiIcon()}${powerIcon()}<span class="title">${h.dataset.title}</span>` +
-      ['pl', 'pod', 'wth', 'cfg'].map(k => `<button class="btn ${a === k ? 'on' : ''}" data-act="nav" data-to="${k}">${k.toUpperCase()}</button>`).join('');
+      ['pl', 'pod', 'wth', 'news', 'cfg'].map(k => `<button class="btn ${a === k ? 'on' : ''}" data-act="nav" data-to="${k}">${k.toUpperCase()}</button>`).join('');
   });
-  $$('.wtile .ico').forEach(e => { e.innerHTML = wifiIcon() + powerIcon(); });
+  $$('.wtile .ico, #tile-news .ico').forEach(e => { e.innerHTML = wifiIcon() + powerIcon(); });
 }
 
 const curEp = () => PODS[S.ep[0]].eps[S.ep[1]];
@@ -506,8 +553,45 @@ function renderWeather() {
   goCity(Math.min(S.city, CITIES.length - 1));
 }
 
+const nAge = s => s < 60 ? 'now' : s < 3600 ? `${s / 60 | 0}m` : s < 86400 ? `${s / 3600 | 0}h` : `${s / 86400 | 0}d`;
+const nMeta = n => `<span class="amber">${n.source.toUpperCase()}</span>&nbsp; ${nAge(n.ago)}`;
+const nBadge = n => S.marks && n.fresh ? '<span class="nbadge">NEW</span>' : '';
+function renderNews() {
+  $('#nw-list').innerHTML = NEWS.length ? NEWS.map((n, i) => `<div class="row ${i === S.nSel ? 'sel' : ''}" data-act="nopen" data-i="${i}">
+      <span class="nmeta">${nMeta(n)}</span><div class="ntitle">${n.title}</div>${nBadge(n)}</div>`).join('')
+    : '<div class="nempty"><b class="amber" style="font:bold 16px var(--mono)">NO FEEDS YET</b><div>Add RSS or Atom feeds in CFG &gt; News, or from the Web Console.</div></div>';
+  $('#nw-foot').innerHTML = pill('HEADLINES', NEWS.length) + pill('FEEDS', new Set(NEWS.map(n => n.source)).size) +
+    (S.marks ? pill('NEW', NEWS.filter(n => n.fresh).length) : '') + '<button class="btn" data-act="nrefresh">⟳ Refresh</button>';
+  scrollSel($('#nw-list'));
+}
+// Placeholder QR (finder squares + hashed modules): looks like the lv_qrcode one, doesn't scan.
+function fakeQR(str) {
+  let h = 2166136261; for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const N = 25, m = 4, q = 4, rnd = () => ((h = Math.imul(h ^ h >>> 15, 2246822507) ^ 0x9E3779B9) >>> 0) / 2 ** 32;
+  const fin = (x, y) => { const X = x < 7 ? x : x - 18, Y = y < 7 ? y : y - 18; return Math.max(Math.abs(X - 3), Math.abs(Y - 3)); };
+  let r = '';
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const inF = (x < 8 || x > 16) && (y < 8 || y > 16) && !(x > 16 && y > 16);
+    const on = inF ? (x < 7 || x > 17) && (y < 7 || y > 17) && fin(x, y) !== 2 : x === 6 || y === 6 ? (x + y) % 2 === 0 : rnd() < .5;
+    if (on) r += `<rect x="${(x + q) * m}" y="${(y + q) * m}" width="${m}" height="${m}"/>`;
+  }
+  const W = (N + 2 * q) * m;
+  return `<svg width="136" height="136" viewBox="0 0 ${W} ${W}" shape-rendering="crispEdges" style="background:#fff">${r}</svg>`;
+}
+function renderStory() {
+  const n = NEWS[S.story];
+  $('#st-title').dataset.title = 'News // ' + n.source.toUpperCase(); titlebars();
+  $('#st-text').innerHTML = `<div class="nmeta">${nMeta(n)} ${nBadge(n).replace('nbadge', 'nbadge" style="position:static')}</div>
+    <div class="sth">${n.title}</div>${n.summary ? `<div class="sts">${n.summary}</div>` : ''}`;
+  $('#st-side').innerHTML = `${fakeQR(n.link)}<span class="amber" style="letter-spacing:1px;font-weight:bold">SCAN TO READ</span>
+    <span class="host green">${n.link.split('/')[2]}</span>`;
+  $('#st-pos').textContent = `${S.story + 1} / ${NEWS.length}`;
+}
+function storyStep(d) { S.story = S.nSel = Math.max(0, Math.min(NEWS.length - 1, S.story + d)); renderStory(); renderNews(); }
+
 function render() {
   renderPlayer();
+  if (S.screen === 'story') renderStory();
   if (S.screen === 'pl') renderPL();
   if (S.screen === 'pod') renderPOD();
   if (S.screen === 'cfg') renderCFG();
@@ -515,12 +599,15 @@ function render() {
 }
 
 /* ------------------------------------------------------------------ navigation */
-function goTile(i) { S.tile = i; $('#track').style.transform = `translateX(${-i * 480}px)`; }
+function goTile(i) {
+  if (S.tile === 2 && i !== 2 && S.screen !== 'story') { NEWS.forEach(n => { n.fresh = false; }); renderNews(); } // leaving the card clears NEW
+  S.tile = i; $('#track').style.transform = `translateX(${-i * 480}px)`; }
 function goCity(i) { S.city = i; $('#vtrack').style.transform = `translateY(${-i * 320}px)`; }
 function openScreen(n) { S.screen = n; S.fi = -1; S.edit = null; hideKbd(); $$('.screen').forEach(e => { e.hidden = e.id !== 'scr-' + n; }); render(); }
-function closeScreen() { S.screen = null; S.edit = null; hideKbd(); $$('.screen').forEach(e => { e.hidden = true; }); goTile(0); render(); }
+function closeScreen() { const t = S.screen === 'story' ? 2 : 0; S.screen = null; S.edit = null; hideKbd(); $$('.screen').forEach(e => { e.hidden = true; }); goTile(t); render(); }
 function nav(to) {
   if (to === 'wth') { closeScreen(); goTile(1); return; }
+  if (to === 'news') { closeScreen(); goTile(2); return; }
   S.screen === to ? closeScreen() : openScreen(to);
 }
 function back() {
@@ -528,7 +615,7 @@ function back() {
   if (S.screen === 'pod' && S.pod.view === 'eps') { S.pod.view = 'shows'; S.pod.sel = 0; return render(); }
   closeScreen();
 }
-const curScreen = () => S.screen || (S.tile ? 'weather' : 'player');
+const curScreen = () => S.screen || ['player', 'weather', 'news'][S.tile];
 
 /* ------------------------------------------------------------------ playback (simulated) */
 let tmr;
@@ -602,6 +689,9 @@ const ACT = {
       fc: [['TUE', 1, 20, 12], ['WED', 3, 19, 11], ['THU', 63, 16, 10], ['FRI', 0, 21, 12]] });
     renderWeather(); render(); toast('CITY ADDED'); }),
   delcity: d => { CITIES.splice(+d.i, 1); renderWeather(); render(); },
+  nopen: d => { S.nSel = S.story = +d.i; openScreen('story'); },
+  story: d => storyStep(+d.d),
+  nrefresh: () => toast('REFRESHING FEEDS'),
   save: () => toast('SAVED TO SD'), toast: d => toast(d.m),
 };
 
@@ -639,6 +729,11 @@ function enc(kind) {
   S.last = Date.now();
   if (S.ss) return wake();
   const scr = curScreen(), d = kind === 'cw' ? 1 : -1, rot = kind === 'cw' || kind === 'ccw';
+  if (scr === 'news') {
+    if (rot) { S.nSel = Math.max(0, Math.min(NEWS.length - 1, S.nSel + d)); return renderNews(); }
+    return kind === 'press' ? ACT.nopen({ i: S.nSel }) : goTile(0);
+  }
+  if (scr === 'story') return kind === 'long' ? back() : storyStep(rot ? d : 1);
   if (scr === 'weather') return rot ? goCity((S.city + d + CITIES.length) % CITIES.length) : goTile(0);
   if (scr === 'player') {
     if (kind === 'long') return openScreen('pl');
@@ -679,7 +774,7 @@ dev.addEventListener('pointerup', e => {
   if (px === null || S.screen) return;
   const dx = e.clientX - px, dy = e.clientY - py; px = null;
   if (Math.max(Math.abs(dx), Math.abs(dy)) < 40) return;
-  if (Math.abs(dx) >= Math.abs(dy)) return goTile(dx < 0 ? 1 : 0);            // horizontal: switch card
+  if (Math.abs(dx) >= Math.abs(dy)) return goTile(Math.max(0, Math.min(2, S.tile + (dx < 0 ? 1 : -1)))); // horizontal: switch card
   if (S.tile === 1) goCity(Math.max(0, Math.min(CITIES.length - 1, S.city + (dy < 0 ? 1 : -1)))); // vertical: city, no wrap
 });
 addEventListener('keydown', e => {
@@ -734,7 +829,7 @@ $('#sim-stream').onchange = e => { if (S.play === 'play') { S.stream = e.target.
 $('#sim-ss').onclick = startSS;
 $('#sim-fast').onchange = e => { S.fast = e.target.checked; S.last = Date.now(); };
 
-renderWeather();
+renderWeather(); renderNews();
 render();
 </script>
 </body>
