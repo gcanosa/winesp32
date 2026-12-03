@@ -17,8 +17,9 @@ inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 
 // Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts. Each is a copy of the LVGL
-// built-in with a `fallback` font (fonts/font_latin_*.c) for accented letters and typographic punctuation, so headlines
-// and stream titles in any Latin-script language render. init_fonts() fills them; call it before building any screen.
+// built-in with a `fallback` font for accented letters and typographic punctuation (fonts/font_latin_*.c; the pixel
+// readouts get font_unscii_latin_*.c, drawn on the same grid), so headlines and stream titles in any Latin-script
+// language render. init_fonts() fills them; call it before building any screen.
 extern lv_font_t font_ui, font_small, font_mono, font_big;
 inline const lv_font_t *const FONT_UI = &font_ui;
 inline const lv_font_t *const FONT_SMALL = &font_small;

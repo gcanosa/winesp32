@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 12 px
  * Bpp: 4
- * Opts: --font fonts/Montserrat-Medium.ttf -r 0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x2039-0x203A,0x20AC,0x2122 --size 12 --bpp 4 --no-compress --format lvgl --lv-include lvgl.h --lv-font-name font_latin_12 -o components/ui_winamp/fonts/font_latin_12.c
+ * Opts: --format lvgl --lv-include lvgl.h --no-compress --font fonts/Montserrat-Medium.ttf -r 0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122,0x2039-0x203A --size 12 --bpp 4 --lv-font-name font_latin_12 -o components/ui_winamp/fonts/font_latin_12.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

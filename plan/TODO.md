@@ -117,5 +117,5 @@ Builds clean; parsing, dates, link normalization and merge host-tested (`compone
 - [x] Dedupe like botIAask's RSS fetcher (normalized link, or guid / title within a feed); sorted by publication date only; undated items keep their first-seen time; future dates capped; new feeds don't flood NEW marks
 - [x] NEW marks (on by default, toggle in CFG / Web Console), cleared when leaving the card
 - [x] News card (third tileview column), story view with summary and QR code of the link, Prev / Next; CFG > News tab; `NEWS` titlebar button
-- [x] Accented Latin text: `font_latin_*` fallback fonts (Latin-1, Latin Extended-A, typographic punctuation, euro) from `tools/gen_fonts.sh`; shared `app_core/xml` helpers with HTML named entities
+- [x] Accented Latin text: `font_latin_*` (Montserrat) and `font_unscii_latin_*` (pixel readouts, same grid as LVGL's Unscii) fallback fonts from `tools/gen_fonts.sh`; shared `app_core/xml` helpers with HTML named entities
 - [ ] Verify on hardware: add a feed from CFG (keyboard) and from the console, headlines and ages after SNTP, QR scans on a phone, accents render, knob scrolling, memory (`health` log) with 8 feeds x 50 headlines

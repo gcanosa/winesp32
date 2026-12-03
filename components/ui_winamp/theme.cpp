@@ -13,6 +13,8 @@ extern "C" {
 LV_FONT_DECLARE(font_latin_10)  // fonts/font_latin_*.c, made by tools/gen_fonts.sh
 LV_FONT_DECLARE(font_latin_12)
 LV_FONT_DECLARE(font_latin_16)
+LV_FONT_DECLARE(font_unscii_latin_8)
+LV_FONT_DECLARE(font_unscii_latin_16)
 }
 
 namespace ui {
@@ -295,8 +297,8 @@ void init_fonts()
     };
     with(font_ui, lv_font_montserrat_12, font_latin_12);
     with(font_small, lv_font_montserrat_10, font_latin_10);
-    with(font_mono, lv_font_unscii_8, font_latin_10);  // ponytail: smooth glyphs inside a pixel font; an Unscii TTF build would match
-    with(font_big, lv_font_unscii_16, font_latin_16);
+    with(font_mono, lv_font_unscii_8, font_unscii_latin_8);  // pixel accents on the same grid (then font_latin_10)
+    with(font_big, lv_font_unscii_16, font_unscii_latin_16);
 }
 
 lv_obj_t *screen()
