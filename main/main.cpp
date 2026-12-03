@@ -11,6 +11,7 @@
 #include "settings.h"
 #include "storage.h"
 #include "weather.h"
+#include "web.h"
 #include "ui.h"
 #include "wifi.h"
 #include "wifi_setup.h"
@@ -54,6 +55,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(audio::init());
     media::init();                  // stations, podcasts, resume positions
     weather::init();                // background refresh once Wi-Fi is up
+    if (web::start() != ESP_OK) ESP_LOGE(TAG, "Web Console failed to start");
     if (bsp::lock()) {
         ui::start();
 #if CONFIG_WINAMP_BOOT_DIAGNOSTICS

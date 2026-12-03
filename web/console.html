@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Winamp ESP32 Web Console</title>
+<link rel="stylesheet" href="winamp.css">
+<style>
+  body { margin: 0; background: #101018; display: flex; justify-content: center; }
+  .wa.console { width: 100%; max-width: 760px; min-height: 100vh; font-size: 11px; }
+  .console .titlebar { position: sticky; top: 0; z-index: 2; }
+  .console section { display: none; padding: 6px; }
+  .console section.show { display: block; }
+  .box { padding: 6px; margin-bottom: 6px; }
+  .rowf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+  .rowf > .k { width: 120px; flex: none; }
+  .grow { flex: 1; min-width: 80px; }
+  input[type=text], input[type=password], input[type=url], select {
+    height: 20px; padding: 0 4px; color: var(--green); background: var(--lcd); font: 11px var(--font);
+    border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); outline: none;
+  }
+  .list { max-height: 340px; }
+  .list .row .btn { height: 16px; font-size: 9px; padding: 0 4px; }
+  .lcd { padding: 6px 8px; }
+  .time { font: bold 26px var(--mono); color: var(--green); }
+  .gauge { width: 100%; height: 8px; }
+  .gauge i { display: block; height: 100%; background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid)); }
+  .msg { min-height: 14px; }
+  .wx { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .wx .city { padding: 6px; }
+  .wx .t { font: bold 20px var(--mono); color: var(--green); }
+  .tabs { padding: 6px 6px 0; }
+  .muted { color: var(--label); opacity: .7; }
+  td input[type=text] { width: 100%; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 1px 2px; }
+  progress { width: 200px; height: 10px; }
+</style>
+</head>
+<body>
+<div class="wa console chassis">
+  <div class="titlebar">
+    <span class="mini" id="wifiMini">WIFI</span>
+    <span class="title">Winamp // ESP32-S3 Web Console</span>
+    <span class="mini" id="verMini"></span>
+  </div>
+  <div class="tabs" id="tabs">
+    <button class="btn on" data-tab="player">Player</button>
+    <button class="btn" data-tab="stations">Stations</button>
+    <button class="btn" data-tab="podcasts">Podcasts</button>
+    <button class="btn" data-tab="weather">Weather</button>
+    <button class="btn" data-tab="system">System</button>
+  </div>
+
+  <section id="player" class="show">
+    <div class="sunken bev2 lcd box">
+      <div class="rowf"><span id="glyph" class="green">&#9632;</span><span class="time" id="time">00:00</span>
+        <span class="grow"></span><span id="state" class="label">STOPPED</span></div>
+      <div class="marquee sunken"><span id="marquee">-</span></div>
+      <div class="rowf"><span class="amber" id="sub"></span><span class="grow"></span><span id="dur" class="muted"></span></div>
+      <div class="rowf"><span class="pill" id="kbps">--- kbps</span><span class="pill" id="khz">-- kHz</span>
+        <span class="pill" id="chan">-----</span><span class="pill amber" id="codec">---</span>
+        <span class="grow"></span><b class="label">BUFFER</b><span class="sunken gauge" style="width:120px"><i id="buf" style="width:0"></i></span></div>
+    </div>
+    <div class="raised box">
+      <div class="rowf">
+        <button class="btn" data-cmd="prev">|&lt;</button><button class="btn" data-cmd="play_pause">&#9654; / &#10074;&#10074;</button>
+        <button class="btn" data-cmd="stop">&#9632;</button><button class="btn" data-cmd="next">&gt;|</button>
+        <button class="btn seek" data-skip="-15">&lt;&lt;15</button><button class="btn seek" data-skip="30">30&gt;&gt;</button>
+        <button class="btn" id="fav" data-cmd="favorite">FAV &#9733;</button><span class="grow"></span><span class="pill amber" id="mode">RADIO</span>
+      </div>
+      <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range grow" id="vol" min="0" max="100">
+        <span class="pill" id="volv">0</span></div>
+      <div class="rowf"><span class="k">PLAY URL</span><input type="url" id="playUrl" class="grow" placeholder="http://... (.mp3 .aac .m3u .pls .m3u8)">
+        <button class="btn" id="playUrlBtn">Play</button></div>
+    </div>
+    <div class="raised box"><div class="label">QUICK PLAYLIST</div><div class="sunken list" id="quick"></div></div>
+  </section>
+
+  <section id="stations">
+    <div class="raised box">
+      <div class="rowf"><button class="btn" id="stSave">Save list</button><button class="btn" id="stAdd">+ Add</button>
+        <span class="grow msg green" id="stMsg"></span>
+        <a class="btn" href="/api/stations?format=m3u">Export M3U</a><a class="btn" href="/api/stations?format=json">Export JSON</a>
+        <label class="btn">Import<input type="file" id="stImport" accept=".m3u,.m3u8,.json,.txt" hidden></label></div>
+      <div class="sunken" style="max-height:480px;overflow:auto"><table id="stTable"></table></div>
+    </div>
+  </section>
+
+  <section id="podcasts">
+    <div class="raised box">
+      <div class="rowf"><input type="text" id="podQ" class="grow" placeholder="Search podcasts">
+        <select id="podDir"><option value="itunes">iTunes</option><option value="podcastindex">Podcast Index</option><option value="fyyd">Fyyd</option></select>
+        <button class="btn" id="podSearch">Search</button></div>
+      <div class="rowf"><input type="url" id="podFeed" class="grow" placeholder="Or a feed URL: https://.../rss"><button class="btn" id="podOpen">Open feed</button></div>
+      <div class="msg green" id="podMsg"></div>
+    </div>
+    <div class="raised box"><div class="label" id="podListTitle">SUBSCRIPTIONS</div><div class="sunken list" id="podList"></div></div>
+    <div class="raised box" id="epBox" style="display:none">
+      <div class="rowf"><span class="amber grow" id="epTitle"></span><button class="btn" id="epSub">Subscribe</button></div>
+      <div class="sunken list" id="epList"></div>
+    </div>
+    <div class="raised box"><div class="label">HISTORY</div><div class="sunken list" id="histList" style="max-height:160px"></div></div>
+  </section>
+
+  <section id="weather">
+    <div class="raised box">
+      <div class="rowf"><span class="k">UNITS</span><span class="seg"><button class="btn" data-f="0">&deg;C</button><button class="btn" data-f="1">&deg;F</button></span>
+        <span class="k" style="width:auto">REFRESH</span><select id="wxRefresh"><option>30</option><option>60</option></select> min
+        <span class="grow"></span><button class="btn" id="wxRefreshNow">Refresh now</button></div>
+      <div class="rowf"><span class="k">HOME</span><span class="seg"><button class="btn" data-auto="1">Auto-IP</button><button class="btn" data-auto="0">Manual</button></span>
+        <button class="btn" id="wxLocate">Locate now</button></div>
+      <div class="rowf"><span class="k">ADD CITY</span><input type="text" id="wxQ" class="grow" placeholder="City name"><button class="btn" id="wxSearch">Search</button></div>
+      <div class="sunken list" id="wxResults" style="max-height:150px"></div>
+      <div class="msg green" id="wxMsg"></div>
+    </div>
+    <div class="wx" id="wxCities"></div>
+  </section>
+
+  <section id="system">
+    <div class="raised box">
+      <div class="label">WI-FI</div>
+      <div class="rowf"><span class="pill" id="wSsid"></span><span class="pill" id="wIp"></span><span class="pill" id="wRssi"></span>
+        <span class="grow"></span><button class="btn" id="wScan">Scan</button></div>
+      <div class="sunken list" id="wList" style="max-height:180px"></div>
+      <div class="rowf"><input type="text" id="wName" placeholder="SSID (hidden networks too)"><input type="password" id="wPass" placeholder="Password">
+        <button class="btn" id="wJoin">Connect</button><span class="msg green" id="wMsg"></span></div>
+    </div>
+    <div class="raised box" id="settingsBox">
+      <div class="label">SETTINGS (saved on change)</div>
+      <div class="rowf"><span class="k">BRIGHTNESS</span><input type="range" class="wa-range grow" min="5" max="100" data-set="brightness"></div>
+      <div class="rowf"><span class="k">AUDIO OUTPUT</span><select data-set="audio_output"><option value="onboard">Onboard speaker</option><option value="external">External I2S</option></select></div>
+      <div class="rowf"><span class="k">CHANNELS</span><select data-set="channel_mode"><option value="stereo">Stereo</option><option value="mono">Mono downmix</option></select></div>
+      <div class="rowf"><span class="k">RING BUFFER</span><select data-set="ring_buffer_kb" data-num><option>256</option><option>512</option><option>1024</option></select> KB (after reboot)</div>
+      <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
+      <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_min" data-num><option value="0">Off</option><option>1</option><option>5</option><option>10</option><option>30</option></select> min
+        <label><input type="checkbox" data-set="screensaver_during_playback"> during playback</label>
+        <label><input type="checkbox" data-set="screensaver_cycle"> cycle cities</label></div>
+      <div class="rowf"><span class="k">PODCAST INDEX</span><input type="text" data-set="podcast_index_key" placeholder="API key" class="grow">
+        <input type="password" data-set="podcast_index_secret" placeholder="API secret" class="grow"></div>
+    </div>
+    <div class="raised box">
+      <div class="label">SYSTEM</div>
+      <div class="rowf"><span class="pill"><b>VER</b><span id="sVer"></span></span><span class="pill"><b>SLOT</b><span id="sSlot"></span></span>
+        <span class="pill"><b>HEAP</b><span id="sHeap"></span></span><span class="pill"><b>PSRAM</b><span id="sPsram"></span></span>
+        <span class="pill"><b>UP</b><span id="sUp"></span></span><span class="pill"><b>SD</b><span id="sSd"></span></span><span class="pill"><b>PWR</b><span id="sPwr"></span></span></div>
+      <div class="rowf"><span class="k">FIRMWARE (.bin)</span><input type="file" id="otaFile" accept=".bin"><button class="btn" id="otaGo">Upload &amp; reboot</button>
+        <progress id="otaProg" max="100" value="0"></progress><span class="msg green" id="otaMsg"></span></div>
+      <div class="rowf"><button class="btn" id="reboot">Reboot</button></div>
+    </div>
+  </section>
+</div>
+<script src="console.js"></script>
+</body>
+</html>

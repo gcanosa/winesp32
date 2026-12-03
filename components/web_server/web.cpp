@@ -1,0 +1,653 @@
+// Web Console backend: static assets embedded in the firmware (so OTA updates them too), a JSON REST API over
+// the same functions the device UI uses, and POST /api/ota. Slow calls (podcast search, RSS, geocoding, Wi-Fi
+// scan) run as net jobs on async requests, so status polling stays responsive meanwhile.
+#include "web.h"
+
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "app_config.h"
+#include "audio.h"
+#include "bsp.h"
+#include "cJSON.h"
+#include "esp_app_desc.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "media.h"
+#include "net.h"
+#include "settings.h"
+#include "weather.h"
+#include "wifi.h"
+
+extern const uint8_t console_html_start[] asm("_binary_console_html_start");
+extern const uint8_t console_html_end[] asm("_binary_console_html_end");
+extern const uint8_t console_js_start[] asm("_binary_console_js_start");
+extern const uint8_t console_js_end[] asm("_binary_console_js_end");
+extern const uint8_t winamp_css_start[] asm("_binary_winamp_css_start");
+extern const uint8_t winamp_css_end[] asm("_binary_winamp_css_end");
+
+namespace web {
+namespace {
+
+const char *TAG = "web";
+constexpr size_t MAX_BODY = 96 * 1024;  // JSON bodies (station lists, episode lists); OTA streams instead
+constexpr char SECRET_MASK[] = "********";
+
+// ------------------------------------------------------------------------------------------------ helpers
+
+using Json = std::unique_ptr<cJSON, void (*)(cJSON *)>;
+Json obj() { return Json(cJSON_CreateObject(), cJSON_Delete); }
+
+std::string print(const cJSON *j)
+{
+    char *text = cJSON_PrintUnformatted(j);
+    std::string out = text ? text : "null";
+    cJSON_free(text);
+    return out;
+}
+
+esp_err_t send(httpd_req_t *req, const std::string &body, const char *type = "application/json")
+{
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_send(req, body.data(), ssize_t(body.size()));
+}
+
+esp_err_t send(httpd_req_t *req, const Json &j) { return send(req, print(j.get())); }
+
+esp_err_t fail(httpd_req_t *req, const char *status, const std::string &message)
+{
+    Json j = obj();
+    cJSON_AddStringToObject(j.get(), "error", message.c_str());
+    httpd_resp_set_status(req, status);
+    return send(req, j);
+}
+
+esp_err_t ok(httpd_req_t *req)
+{
+    Json j = obj();
+    cJSON_AddBoolToObject(j.get(), "ok", true);
+    return send(req, j);
+}
+
+bool read_body(httpd_req_t *req, std::string &body)
+{
+    if (req->content_len > MAX_BODY) return false;
+    body.resize(req->content_len);
+    for (size_t got = 0; got < body.size();) {
+        const int n = httpd_req_recv(req, body.data() + got, body.size() - got);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n <= 0) return false;
+        got += size_t(n);
+    }
+    return true;
+}
+
+// Parsed JSON body, or nullptr (after sending 400).
+Json json_body(httpd_req_t *req)
+{
+    std::string body;
+    Json j(read_body(req, body) ? cJSON_Parse(body.c_str()) : nullptr, cJSON_Delete);
+    if (!j) fail(req, "400 Bad Request", "expected a JSON body");
+    return j;
+}
+
+std::string query(httpd_req_t *req, const char *key)
+{
+    const size_t len = httpd_req_get_url_query_len(req);
+    if (!len) return {};
+    std::string q(len + 1, '\0');
+    httpd_req_get_url_query_str(req, q.data(), q.size());
+    std::string value(len + 1, '\0');
+    if (httpd_query_key_value(q.c_str(), key, value.data(), value.size()) != ESP_OK) return {};
+    value.resize(strlen(value.c_str()));
+    // URL-decode (+ and %XX)
+    std::string out;
+    for (size_t i = 0; i < value.size(); i++) {
+        if (value[i] == '+') out += ' ';
+        else if (value[i] == '%' && i + 2 < value.size()) out += char(strtol(value.substr(i + 1, 2).c_str(), nullptr, 16)), i += 2;
+        else out += value[i];
+    }
+    return out;
+}
+
+std::string str(const cJSON *o, const char *key)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : "";
+}
+
+int num(const cJSON *o, const char *key, int fallback = 0)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? v->valueint : fallback;
+}
+
+// Runs work() on the net task and sends its JSON there; the request stays open meanwhile.
+esp_err_t async_json(httpd_req_t *req, std::function<Json()> work)
+{
+    httpd_req_t *copy = nullptr;
+    if (httpd_req_async_handler_begin(req, &copy) != ESP_OK) return fail(req, "500 Internal Server Error", "busy");
+    net::post([copy, work = std::move(work)] {
+        const Json j = work();
+        send(copy, j);
+        httpd_req_async_handler_complete(copy);
+    });
+    return ESP_OK;
+}
+
+cJSON *podcast_json(const media::Podcast &p)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "title", p.title.c_str());
+    cJSON_AddStringToObject(o, "author", p.author.c_str());
+    cJSON_AddStringToObject(o, "feed_url", p.feed_url.c_str());
+    cJSON_AddStringToObject(o, "image", p.image.c_str());
+    return o;
+}
+
+media::Podcast podcast_from(const cJSON *o) { return {str(o, "title"), str(o, "author"), str(o, "feed_url"), str(o, "image")}; }
+
+cJSON *episode_json(const media::Episode &e)
+{
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddStringToObject(o, "title", e.title.c_str());
+    cJSON_AddStringToObject(o, "url", e.url.c_str());
+    cJSON_AddStringToObject(o, "date", e.date.c_str());
+    cJSON_AddStringToObject(o, "guid", e.guid.c_str());
+    cJSON_AddNumberToObject(o, "duration_s", e.duration_s);
+    cJSON_AddNumberToObject(o, "resume_ms", media::resume_ms(e.url));
+    return o;
+}
+
+media::Episode episode_from(const cJSON *o)
+{
+    return {str(o, "title"), str(o, "url"), str(o, "date"), str(o, "guid"), uint32_t(num(o, "duration_s"))};
+}
+
+// ------------------------------------------------------------------------------------------- static files
+
+esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, const char *type)
+{
+    httpd_resp_set_type(req, type);
+    httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+    return httpd_resp_send(req, reinterpret_cast<const char *>(start), end - start);
+}
+
+esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8"); }
+esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript"); }
+esp_err_t get_css(httpd_req_t *req) { return asset(req, winamp_css_start, winamp_css_end, "text/css"); }
+
+// ------------------------------------------------------------------------------------------------- status
+
+esp_err_t get_status(httpd_req_t *req)
+{
+    static const char *const states[] = {"stopped", "connecting", "buffering", "playing", "paused", "reconnecting", "error"};
+    const audio::Status st = audio::status();
+    const media::Now now = media::now();
+    const wifi::Status w = wifi::status();
+    Json j = obj();
+    cJSON *a = cJSON_AddObjectToObject(j.get(), "audio");
+    cJSON_AddStringToObject(a, "state", states[int(st.state)]);
+    cJSON_AddStringToObject(a, "url", st.url.c_str());
+    cJSON_AddStringToObject(a, "station", st.station.c_str());
+    cJSON_AddStringToObject(a, "title", st.title.c_str());
+    cJSON_AddStringToObject(a, "error", st.error.c_str());
+    cJSON_AddStringToObject(a, "codec", st.codec);
+    cJSON_AddNumberToObject(a, "bitrate_kbps", st.bitrate_kbps);
+    cJSON_AddNumberToObject(a, "sample_rate", st.sample_rate);
+    cJSON_AddNumberToObject(a, "channels", st.channels);
+    cJSON_AddNumberToObject(a, "buffer_percent", st.buffer_percent);
+    cJSON_AddNumberToObject(a, "position_ms", st.position_ms);
+    cJSON_AddNumberToObject(a, "duration_ms", st.duration_ms);
+    cJSON_AddBoolToObject(a, "seekable", st.seekable);
+    cJSON_AddNumberToObject(a, "volume", audio::volume());
+    cJSON *n = cJSON_AddObjectToObject(j.get(), "now");
+    cJSON_AddStringToObject(n, "mode", now.mode == media::Mode::Radio ? "radio" : "podcast");
+    cJSON_AddNumberToObject(n, "station", now.station);
+    cJSON_AddNumberToObject(n, "episode_index", now.episode_index);
+    cJSON_AddStringToObject(n, "title", now.title.c_str());
+    cJSON_AddStringToObject(n, "subtitle", now.subtitle.c_str());
+    cJSON_AddBoolToObject(n, "favorite", now.favorite);
+    cJSON_AddNumberToObject(n, "revision", media::revision());
+    cJSON *wj = cJSON_AddObjectToObject(j.get(), "wifi");
+    cJSON_AddStringToObject(wj, "state", w.state == wifi::State::Connected ? "connected" : w.state == wifi::State::SetupAP ? "setup_ap" : "connecting");
+    cJSON_AddStringToObject(wj, "ssid", w.ssid.c_str());
+    cJSON_AddStringToObject(wj, "ip", w.ip.c_str());
+    cJSON_AddNumberToObject(wj, "rssi", w.rssi);
+    cJSON *sys = cJSON_AddObjectToObject(j.get(), "system");
+    cJSON_AddStringToObject(sys, "version", esp_app_get_description()->version);
+    cJSON_AddStringToObject(sys, "slot", esp_ota_get_running_partition()->label);
+    cJSON_AddNumberToObject(sys, "heap", double(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
+    cJSON_AddNumberToObject(sys, "heap_min", double(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
+    cJSON_AddNumberToObject(sys, "psram", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+    cJSON_AddNumberToObject(sys, "uptime_s", double(esp_timer_get_time() / 1000000));
+    cJSON_AddBoolToObject(sys, "sd", bsp::sd_mounted());
+    cJSON_AddNumberToObject(sys, "brightness", bsp::brightness());
+    const bsp::PowerStatus p = bsp::power_status();
+    cJSON_AddStringToObject(sys, "power", p.source == bsp::PowerSource::Battery ? "battery" : "5v");
+    cJSON_AddNumberToObject(sys, "battery_percent", p.battery_percent);
+    return send(req, j);
+}
+
+// POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" |
+//                   "favorite", "value": n, "url": "..."}
+esp_err_t post_player(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    const int value = num(j.get(), "value");
+    if (cmd == "play_pause") media::play_pause();
+    else if (cmd == "stop") media::stop();
+    else if (cmd == "next") media::next();
+    else if (cmd == "prev") media::prev();
+    else if (cmd == "seek") audio::seek(uint32_t(std::max(0, value)));
+    else if (cmd == "skip") audio::seek(uint32_t(std::max<int64_t>(0, int64_t(audio::status().position_ms) + int64_t(value) * 1000)));
+    else if (cmd == "volume") audio::set_volume(value);
+    else if (cmd == "station") media::play_station(value);
+    else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
+    else if (cmd == "favorite") media::toggle_favorite();
+    else return fail(req, "400 Bad Request", "unknown cmd");
+    return ok(req);
+}
+
+// ----------------------------------------------------------------------------------------------- stations
+
+esp_err_t get_stations(httpd_req_t *req)
+{
+    const std::string format = query(req, "format");
+    if (format == "m3u") {
+        httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"stations.m3u\"");
+        return send(req, media::export_m3u(), "audio/x-mpegurl");
+    }
+    if (format == "json") httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"stations.json\"");
+    return send(req, media::export_json());
+}
+
+// PUT /api/stations {"stations": [...]}: the whole edited list (add / edit / delete / reorder / favorites).
+esp_err_t put_stations(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    std::vector<media::Station> list;
+    const cJSON *o;
+    cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(j.get(), "stations"))
+    {
+        media::Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
+                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0};
+        if (s.url.empty()) continue;
+        if (s.name.empty()) s.name = s.url;
+        list.push_back(std::move(s));
+    }
+    media::set_stations(std::move(list));
+    return ok(req);
+}
+
+// POST /api/stations/import: raw .m3u or stations.json text; appends stations whose URL is new.
+esp_err_t post_import(httpd_req_t *req)
+{
+    std::string body;
+    if (!read_body(req, body)) return fail(req, "400 Bad Request", "body too large");
+    const size_t first = body.find_first_not_of(" \t\r\n");
+    const int added = first != std::string::npos && (body[first] == '{' || body[first] == '[') ? media::import_json(body)
+                                                                                                : media::import_m3u(body);
+    Json j = obj();
+    cJSON_AddNumberToObject(j.get(), "added", added);
+    return send(req, j);
+}
+
+// ----------------------------------------------------------------------------------------------- podcasts
+
+esp_err_t get_podcasts(httpd_req_t *req)
+{
+    Json j = obj();
+    cJSON *subs = cJSON_AddArrayToObject(j.get(), "subscriptions");
+    for (const media::Podcast &p : media::subscriptions()) cJSON_AddItemToArray(subs, podcast_json(p));
+    cJSON *hist = cJSON_AddArrayToObject(j.get(), "history");
+    for (const media::HistoryItem &h : media::history()) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "title", h.title.c_str());
+        cJSON_AddStringToObject(o, "podcast", h.podcast.c_str());
+        cJSON_AddStringToObject(o, "url", h.url.c_str());
+        cJSON_AddNumberToObject(o, "at", double(h.at));
+        cJSON_AddNumberToObject(o, "resume_ms", media::resume_ms(h.url));
+        cJSON_AddItemToArray(hist, o);
+    }
+    const media::Now now = media::now();
+    if (now.mode == media::Mode::Podcast) {  // the list the current episode came from
+        cJSON_AddItemToObject(j.get(), "playing_podcast", podcast_json(now.podcast));
+        cJSON *eps = cJSON_AddArrayToObject(j.get(), "playing_episodes");
+        for (const media::Episode &e : media::episodes()) cJSON_AddItemToArray(eps, episode_json(e));
+    }
+    return send(req, j);
+}
+
+esp_err_t get_search(httpd_req_t *req)
+{
+    const std::string q = query(req, "q"), dir = query(req, "dir");
+    const media::Directory d = dir == "podcastindex" ? media::Directory::PodcastIndex
+                               : dir == "fyyd"       ? media::Directory::Fyyd
+                                                     : media::Directory::ITunes;
+    if (q.empty()) return fail(req, "400 Bad Request", "missing q");
+    return async_json(req, [q, d] {
+        std::string error;
+        const std::vector<media::Podcast> found = media::search(q, d, &error);
+        Json j = obj();
+        cJSON *arr = cJSON_AddArrayToObject(j.get(), "results");
+        for (const media::Podcast &p : found) {
+            cJSON *o = podcast_json(p);
+            cJSON_AddBoolToObject(o, "subscribed", media::subscribed(p.feed_url));
+            cJSON_AddItemToArray(arr, o);
+        }
+        if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
+        return j;
+    });
+}
+
+esp_err_t get_feed(httpd_req_t *req)
+{
+    const std::string url = query(req, "url");
+    if (url.empty()) return fail(req, "400 Bad Request", "missing url");
+    return async_json(req, [url] {
+        media::Feed feed;
+        std::string error;
+        Json j = obj();
+        if (!media::fetch_feed(url, feed, &error)) {
+            cJSON_AddStringToObject(j.get(), "error", error.c_str());
+            return j;
+        }
+        cJSON_AddItemToObject(j.get(), "podcast", podcast_json({feed.title, feed.author, url, ""}));
+        cJSON_AddBoolToObject(j.get(), "subscribed", media::subscribed(url));
+        cJSON *eps = cJSON_AddArrayToObject(j.get(), "episodes");
+        for (const media::Episode &e : feed.episodes) cJSON_AddItemToArray(eps, episode_json(e));
+        return j;
+    });
+}
+
+// POST /api/podcasts {"cmd": "subscribe" | "unsubscribe" | "play", "podcast": {...}, "episodes": [...], "index": n}
+esp_err_t post_podcasts(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    const media::Podcast p = podcast_from(cJSON_GetObjectItemCaseSensitive(j.get(), "podcast"));
+    if (p.feed_url.empty()) return fail(req, "400 Bad Request", "missing podcast.feed_url");
+    if (cmd == "subscribe") media::subscribe(p);
+    else if (cmd == "unsubscribe") media::unsubscribe(p.feed_url);
+    else if (cmd == "play") {
+        std::vector<media::Episode> eps;
+        const cJSON *o;
+        cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(j.get(), "episodes")) eps.push_back(episode_from(o));
+        media::play_episode(p, eps, num(j.get(), "index"));
+    } else {
+        return fail(req, "400 Bad Request", "unknown cmd");
+    }
+    return ok(req);
+}
+
+// ------------------------------------------------------------------------------------------------ weather
+
+esp_err_t get_weather(httpd_req_t *req)
+{
+    const settings::Settings conf = settings::get();
+    Json j = obj();
+    cJSON_AddBoolToObject(j.get(), "fahrenheit", conf.fahrenheit);
+    cJSON_AddBoolToObject(j.get(), "home_auto_ip", conf.home_auto_ip);
+    cJSON_AddNumberToObject(j.get(), "refresh_min", conf.weather_refresh_min);
+    cJSON *arr = cJSON_AddArrayToObject(j.get(), "cities");
+    for (const weather::Report &r : weather::reports()) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", r.name.c_str());
+        cJSON_AddStringToObject(o, "country", r.country.c_str());
+        cJSON_AddBoolToObject(o, "home", r.home);
+        cJSON_AddBoolToObject(o, "valid", r.valid);
+        cJSON_AddNumberToObject(o, "temp_c", r.temp_c);
+        cJSON_AddNumberToObject(o, "feels_c", r.feels_c);
+        cJSON_AddNumberToObject(o, "humidity", r.humidity);
+        cJSON_AddNumberToObject(o, "wind_kmh", r.wind_kmh);
+        cJSON_AddNumberToObject(o, "code", r.code);
+        cJSON_AddBoolToObject(o, "day", r.day);
+        cJSON_AddStringToObject(o, "updated", r.updated.c_str());
+        cJSON *days = cJSON_AddArrayToObject(o, "days");
+        for (const weather::Day &d : r.days) {
+            cJSON *dj = cJSON_CreateObject();
+            cJSON_AddStringToObject(dj, "dow", d.dow);
+            cJSON_AddNumberToObject(dj, "code", d.code);
+            cJSON_AddNumberToObject(dj, "hi_c", d.hi_c);
+            cJSON_AddNumberToObject(dj, "lo_c", d.lo_c);
+            cJSON_AddItemToArray(days, dj);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return send(req, j);
+}
+
+esp_err_t get_places(httpd_req_t *req)
+{
+    const std::string q = query(req, "q");
+    if (q.empty()) return fail(req, "400 Bad Request", "missing q");
+    return async_json(req, [q] {
+        std::string error;
+        const std::vector<weather::Place> found = weather::search(q, &error);
+        Json j = obj();
+        cJSON *arr = cJSON_AddArrayToObject(j.get(), "results");
+        for (const weather::Place &p : found) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", p.name.c_str());
+            cJSON_AddStringToObject(o, "country", p.country.c_str());
+            cJSON_AddStringToObject(o, "region", p.region.c_str());
+            cJSON_AddNumberToObject(o, "lat", p.lat);
+            cJSON_AddNumberToObject(o, "lon", p.lon);
+            cJSON_AddItemToArray(arr, o);
+        }
+        if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
+        return j;
+    });
+}
+
+// POST /api/weather {"cmd": "refresh" | "locate" | "add" | "remove", "place": {...}, "index": n}
+esp_err_t post_weather(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    if (cmd == "refresh") weather::refresh();
+    else if (cmd == "locate") weather::locate_home();
+    else if (cmd == "remove") weather::remove_city(num(j.get(), "index", -1));
+    else if (cmd == "add") {
+        const cJSON *p = cJSON_GetObjectItemCaseSensitive(j.get(), "place");
+        const cJSON *lat = cJSON_GetObjectItemCaseSensitive(p, "lat"), *lon = cJSON_GetObjectItemCaseSensitive(p, "lon");
+        if (str(p, "name").empty() || !cJSON_IsNumber(lat) || !cJSON_IsNumber(lon)) return fail(req, "400 Bad Request", "bad place");
+        if (!weather::add_city({str(p, "name"), str(p, "country"), str(p, "region"), lat->valuedouble, lon->valuedouble}))
+            return fail(req, "409 Conflict", "already 4 cities");
+    } else {
+        return fail(req, "400 Bad Request", "unknown cmd");
+    }
+    return ok(req);
+}
+
+// ----------------------------------------------------------------------------------------------- settings
+
+esp_err_t get_settings(httpd_req_t *req)
+{
+    Json j(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
+    if (cJSON *secret = cJSON_GetObjectItemCaseSensitive(j.get(), "podcast_index_secret"); cJSON_IsString(secret) && *secret->valuestring)
+        cJSON_SetValuestring(secret, SECRET_MASK);  // write-only from the browser's point of view
+    return send(req, j);
+}
+
+// POST /api/settings {any subset of the settings keys}: merged into the current settings, then applied.
+esp_err_t post_settings(httpd_req_t *req)
+{
+    const Json patch = json_body(req);
+    if (!patch) return ESP_OK;
+    Json merged(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
+    for (cJSON *item = patch->child; item; item = item->next) {
+        if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
+        if (!strcmp(item->string, "cities")) continue;  // edited through /api/weather
+        cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, cJSON_Duplicate(item, true));
+    }
+    const settings::Settings next = settings::from_json(print(merged.get()).c_str());
+    const settings::Settings before = settings::get();
+    settings::update([&](settings::Settings &s) {
+        const std::vector<settings::City> cities = s.cities;
+        s = next;
+        s.cities = cities;
+    });
+    if (next.brightness != before.brightness) bsp::set_brightness(next.brightness);
+    if (next.volume != before.volume) audio::set_volume(next.volume);
+    if (next.home_auto_ip && !before.home_auto_ip) weather::locate_home();
+    if (next.fahrenheit != before.fahrenheit || next.weather_refresh_min != before.weather_refresh_min) weather::refresh();
+    return get_settings(req);
+}
+
+// ------------------------------------------------------------------------------------------- Wi-Fi, system
+
+esp_err_t get_scan(httpd_req_t *req)
+{
+    return async_json(req, [] {
+        Json j = obj();
+        cJSON *arr = cJSON_AddArrayToObject(j.get(), "networks");
+        for (const wifi::Network &n : wifi::scan()) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "ssid", n.ssid.c_str());
+            cJSON_AddNumberToObject(o, "rssi", n.rssi);
+            cJSON_AddBoolToObject(o, "secure", n.secure);
+            cJSON_AddItemToArray(arr, o);
+        }
+        return j;
+    });
+}
+
+esp_err_t post_wifi(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    if (wifi::connect(str(j.get(), "ssid"), str(j.get(), "password")) != ESP_OK)
+        return fail(req, "400 Bad Request", "name or password too long");
+    return ok(req);
+}
+
+void restart_soon()
+{
+    xTaskCreate([](void *) {
+        vTaskDelay(pdMS_TO_TICKS(1000));  // let the response reach the browser
+        esp_restart();
+    }, "restart", 2048, nullptr, 1, nullptr);
+}
+
+esp_err_t post_reboot(httpd_req_t *req)
+{
+    media::stop();
+    settings::flush();
+    ok(req);
+    restart_soon();
+    return ESP_OK;
+}
+
+// POST /api/ota: the raw .bin as the body. Playback stops first so the flash writes don't starve audio, and the
+// image is checked by esp_ota_end() before the boot slot changes. The new firmware must then confirm itself
+// (main.cpp validate_ota) or the bootloader rolls back.
+esp_err_t post_ota(httpd_req_t *req)
+{
+    const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
+    if (!slot) return fail(req, "500 Internal Server Error", "no OTA slot");
+    if (req->content_len == 0 || req->content_len > slot->size) return fail(req, "400 Bad Request", "image size does not fit the OTA slot");
+    ESP_LOGI(TAG, "OTA: %u bytes -> %s", unsigned(req->content_len), slot->label);
+    media::stop();
+    settings::flush();
+    vTaskDelay(pdMS_TO_TICKS(200));
+
+    esp_ota_handle_t ota = 0;
+    esp_err_t err = esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &ota);
+    if (err != ESP_OK) return fail(req, "500 Internal Server Error", std::string("ota begin: ") + esp_err_to_name(err));
+    std::unique_ptr<char[]> buf(new char[app::OTA_CHUNK_BYTES]);
+    size_t left = req->content_len;
+    int timeouts = 0;
+    while (left > 0) {
+        const int n = httpd_req_recv(req, buf.get(), std::min(left, app::OTA_CHUNK_BYTES));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) continue;
+        if (n <= 0) {
+            esp_ota_abort(ota);
+            return fail(req, "400 Bad Request", "upload interrupted");
+        }
+        timeouts = 0;
+        if ((err = esp_ota_write(ota, buf.get(), size_t(n))) != ESP_OK) {
+            esp_ota_abort(ota);
+            return fail(req, "500 Internal Server Error", std::string("ota write: ") + esp_err_to_name(err));
+        }
+        left -= size_t(n);
+    }
+    if ((err = esp_ota_end(ota)) != ESP_OK) return fail(req, "400 Bad Request", std::string("image rejected: ") + esp_err_to_name(err));
+    if ((err = esp_ota_set_boot_partition(slot)) != ESP_OK)
+        return fail(req, "500 Internal Server Error", std::string("set boot: ") + esp_err_to_name(err));
+    ESP_LOGI(TAG, "OTA written, rebooting into %s", slot->label);
+    ok(req);
+    restart_soon();
+    return ESP_OK;
+}
+
+}  // namespace
+
+esp_err_t start()
+{
+    httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
+    cfg.server_port = app::HTTP_PORT;
+    cfg.max_uri_handlers = 32;
+    cfg.stack_size = 8192;
+    cfg.core_id = 0;
+    cfg.lru_purge_enable = true;
+    cfg.max_open_sockets = 7;
+    cfg.uri_match_fn = httpd_uri_match_wildcard;
+    httpd_handle_t server = nullptr;
+    esp_err_t err = httpd_start(&server, &cfg);
+    if (err != ESP_OK) return err;
+    struct Route {
+        const char *uri;
+        httpd_method_t method;
+        esp_err_t (*handler)(httpd_req_t *);
+    };
+    static const Route routes[] = {
+        {"/", HTTP_GET, get_index},
+        {"/console.js", HTTP_GET, get_js},
+        {"/winamp.css", HTTP_GET, get_css},
+        {"/api/status", HTTP_GET, get_status},
+        {"/api/player", HTTP_POST, post_player},
+        {"/api/stations", HTTP_GET, get_stations},
+        {"/api/stations", HTTP_PUT, put_stations},
+        {"/api/stations/import", HTTP_POST, post_import},
+        {"/api/podcasts", HTTP_GET, get_podcasts},
+        {"/api/podcasts", HTTP_POST, post_podcasts},
+        {"/api/podcasts/search", HTTP_GET, get_search},
+        {"/api/podcasts/feed", HTTP_GET, get_feed},
+        {"/api/weather", HTTP_GET, get_weather},
+        {"/api/weather", HTTP_POST, post_weather},
+        {"/api/weather/search", HTTP_GET, get_places},
+        {"/api/settings", HTTP_GET, get_settings},
+        {"/api/settings", HTTP_POST, post_settings},
+        {"/api/wifi/scan", HTTP_GET, get_scan},
+        {"/api/wifi", HTTP_POST, post_wifi},
+        {"/api/reboot", HTTP_POST, post_reboot},
+        {"/api/ota", HTTP_POST, post_ota},
+    };
+    for (const Route &r : routes) {
+        httpd_uri_t u = {};
+        u.uri = r.uri;
+        u.method = r.method;
+        u.handler = r.handler;
+        httpd_register_uri_handler(server, &u);
+    }
+    ESP_LOGI(TAG, "Web Console on port %d", app::HTTP_PORT);
+    return ESP_OK;
+}
+
+}  // namespace web

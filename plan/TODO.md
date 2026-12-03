@@ -98,10 +98,12 @@ Builds clean; parsing host-tested (`components/weather_service/test/weather_logi
 - [ ] Verify on hardware: first fetch after Wi-Fi connects, auto-IP home, add/remove a city, °C/°F
 
 ## Phase 9: `web_server`
-- [ ] Static Web Console from LittleFS (reuses `winamp.css`)
-- [ ] REST API: player, stations (incl. JSON/M3U import/export), podcasts, weather, system, Wi-Fi
-- [ ] Status push (WebSocket or polling)
-- [ ] `POST /api/ota` streaming upload (stop audio, suspend tasks, reboot)
+Builds clean; page tested in a browser against a mock of the API (every tab, no JS errors).
+- [x] Web Console (`web/console.html` + `console.js` + `winamp.css`), embedded in the firmware rather than LittleFS, so OTA updates it too
+- [x] REST API: status, player, stations (PUT whole list, JSON/M3U import/export), podcasts (search, feed, subscribe, play, history), weather (cities, search, refresh, locate), settings (merged patch, Podcast Index secret write-only), Wi-Fi scan/connect, reboot
+- [x] Status by polling `/api/status` every 1 s (no WebSocket needed); slow calls run as net jobs on async requests
+- [x] `POST /api/ota`: raw .bin upload, stops playback, flushes settings, `esp_ota_end` checks the image, reboots; rollback via `validate_ota`
+- [ ] Verify on hardware: console over Wi-Fi, OTA upload and rollback, concurrent device + browser control
 
 ## Phase 10: Hardening and docs
 - [ ] Bring-up guide (build, flash, OTA test, hardware checks)
