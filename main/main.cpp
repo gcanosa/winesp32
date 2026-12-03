@@ -9,6 +9,7 @@
 #include "nvs_flash.h"
 #include "settings.h"
 #include "wifi.h"
+#include "wifi_setup.h"
 
 static const char *TAG = "main";
 
@@ -54,6 +55,11 @@ void build_bringup_screen()
         bsp::set_brightness(v);
         settings::update([v](settings::Settings &s) { s.brightness = v; });  // saved ~2 s after the last change
     }, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_t *wifi_btn = lv_button_create(scr);  // touch only, so the encoder keeps driving the slider
+    lv_obj_align(wifi_btn, LV_ALIGN_TOP_MID, 0, 8);
+    lv_label_set_text(lv_label_create(wifi_btn), LV_SYMBOL_WIFI " Wi-Fi");
+    lv_obj_add_event_cb(wifi_btn, [](lv_event_t *) { ui::open_wifi_setup(); }, LV_EVENT_CLICKED, nullptr);
+
     lv_group_t *g = lv_group_create();
     lv_group_add_obj(g, slider);
     lv_group_set_editing(g, true);
@@ -110,6 +116,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(wifi::init());
     if (bsp::lock()) {
         build_bringup_screen();
+        if (!wifi::has_saved_network()) ui::open_wifi_setup();  // first boot: pick a network on screen
         bsp::unlock();
     }
     bsp::set_brightness(settings::get().brightness);  // backlight on only once there is something to show

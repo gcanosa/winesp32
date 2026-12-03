@@ -1,6 +1,7 @@
 #include "wifi.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
 
@@ -28,6 +29,8 @@ std::string s_ip;
 EventGroupHandle_t s_events;
 esp_timer_handle_t s_retry_timer;
 int s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
+std::atomic<int> s_last_reason;
+std::atomic<bool> s_scanning;  // a station can't scan while a connect attempt runs, so retries wait for the scan
 
 void set_state(State st, std::string ip = {})
 {
@@ -59,9 +62,10 @@ void on_event(void *, esp_event_base_t base, int32_t id, void *data)
         xEventGroupClearBits(s_events, CONNECTED_BIT);
         if (status().state != State::SetupAP) set_state(State::Connecting);
         const auto *ev = static_cast<const wifi_event_sta_disconnected_t *>(data);
-        ESP_LOGW(TAG, "disconnected (reason %d), retry in %d ms", ev->reason, s_backoff_ms);
+        if (ev->reason != WIFI_REASON_ASSOC_LEAVE) s_last_reason = ev->reason;  // ASSOC_LEAVE = our own disconnect()
+        ESP_LOGW(TAG, "disconnected (%s), retry in %d ms", reason_text(ev->reason), s_backoff_ms);
         esp_timer_stop(s_retry_timer);
-        esp_timer_start_once(s_retry_timer, uint64_t(s_backoff_ms) * 1000);
+        if (!s_scanning) esp_timer_start_once(s_retry_timer, uint64_t(s_backoff_ms) * 1000);
         s_backoff_ms = std::min(s_backoff_ms * 2, app::WIFI_RECONNECT_MAX_MS);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const auto *ev = static_cast<const ip_event_got_ip_t *>(data);
@@ -69,6 +73,7 @@ void on_event(void *, esp_event_base_t base, int32_t id, void *data)
         esp_ip4addr_ntoa(&ev->ip_info.ip, ip, sizeof ip);
         ESP_LOGI(TAG, "connected, IP %s", ip);
         s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
+        s_last_reason = 0;
         wifi_mode_t mode;
         if (esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA) esp_wifi_set_mode(WIFI_MODE_STA);  // setup done
         set_state(State::Connected, ip);
@@ -133,7 +138,7 @@ Status status()
     Status st;
     {
         std::lock_guard lock(s_mutex);
-        st = {s_state, {}, s_ip, 0};
+        st = {s_state, {}, s_ip, 0, s_last_reason};
     }
     st.ssid = st.state == State::SetupAP ? app::FALLBACK_AP_SSID : saved_ssid();
     if (st.state == State::Connected) esp_wifi_sta_get_rssi(&st.rssi);
@@ -145,22 +150,50 @@ bool wait_connected(int timeout_ms)
     return xEventGroupWaitBits(s_events, CONNECTED_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(timeout_ms)) & CONNECTED_BIT;
 }
 
+bool has_saved_network() { return !saved_ssid().empty(); }
+
+const char *reason_text(int reason)
+{
+    switch (reason) {
+    case 0: return "ok";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return "wrong password";
+    case WIFI_REASON_NO_AP_FOUND: return "network not found";
+    case WIFI_REASON_BEACON_TIMEOUT: return "signal lost";
+    default: return "connection failed";
+    }
+}
+
 std::vector<Network> scan()
 {
-    std::vector<Network> out;
-    esp_err_t err = esp_wifi_scan_start(nullptr, true);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "scan failed: %s", esp_err_to_name(err));  // e.g. while a connect attempt is in progress
-        return out;
+    const bool connected = xEventGroupGetBits(s_events) & CONNECTED_BIT;
+    s_scanning = true;
+    if (!connected) {  // abort a pending/ongoing connect attempt so the radio is free to scan
+        esp_timer_stop(s_retry_timer);
+        esp_wifi_disconnect();
     }
-    uint16_t n = 0;
-    esp_wifi_scan_get_ap_num(&n);
-    std::vector<wifi_ap_record_t> recs(n);
-    esp_wifi_scan_get_ap_records(&n, recs.data());
-    for (uint16_t i = 0; i < n; i++) {
-        std::string ssid(reinterpret_cast<const char *>(recs[i].ssid));
+    std::vector<wifi_ap_record_t> recs;
+    esp_err_t err = esp_wifi_scan_start(nullptr, true);
+    if (err == ESP_OK) {
+        uint16_t n = 0;
+        esp_wifi_scan_get_ap_num(&n);
+        recs.resize(n);
+        esp_wifi_scan_get_ap_records(&n, recs.data());
+        recs.resize(n);
+    } else {
+        ESP_LOGW(TAG, "scan failed: %s", esp_err_to_name(err));
+    }
+    s_scanning = false;
+    if (!connected && has_saved_network()) esp_timer_start_once(s_retry_timer, 500 * 1000);  // resume reconnecting
+
+    std::sort(recs.begin(), recs.end(), [](const auto &a, const auto &b) { return a.rssi > b.rssi; });
+    std::vector<Network> out;
+    for (const wifi_ap_record_t &r : recs) {
+        std::string ssid(reinterpret_cast<const char *>(r.ssid));
+        // Skip hidden networks and repeats (mesh/repeaters broadcast one SSID many times; keep the strongest).
         if (ssid.empty() || std::any_of(out.begin(), out.end(), [&](const Network &x) { return x.ssid == ssid; })) continue;
-        out.push_back({ssid, recs[i].rssi, recs[i].authmode != WIFI_AUTH_OPEN});  // records come sorted by signal
+        out.push_back({std::move(ssid), r.rssi, r.authmode != WIFI_AUTH_OPEN});
     }
     return out;
 }
@@ -174,6 +207,7 @@ esp_err_t connect(const std::string &ssid, const std::string &password)
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "STA config");
     if (status().state != State::SetupAP) set_state(State::Connecting);
     s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
+    s_last_reason = 0;
     esp_timer_stop(s_retry_timer);
     // Connected: drop the link and let the DISCONNECTED handler reconnect with the new config.
     // Not connected: no disconnect event will come, so connect directly.

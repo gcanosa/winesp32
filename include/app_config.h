@@ -76,5 +76,7 @@ inline constexpr TaskCfg TASK_LVGL   {"lvgl",   8192,  4, 1};
 inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer
 inline constexpr TaskCfg TASK_NET    {"net",    8192,  3, 0};  // weather, podcasts, geo: one job queue
 inline constexpr TaskCfg TASK_SETTINGS{"settings", 6144, 1, 0}; // debounced JSON save (FAT + cJSON)
+inline constexpr TaskCfg TASK_WIFI_SCAN{"wifi_scan", 4096, 2, 0}; // one-shot, started by the Wi-Fi setup screen
+inline constexpr int WIFI_CONNECT_TIMEOUT_MS = 20000;                // setup screen gives up waiting after this
 
 }  // namespace app

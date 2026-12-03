@@ -47,7 +47,8 @@ Builds clean; hardware check pending.
 - [x] Wi-Fi manager: STA with exponential-backoff reconnect, scan, hostname `winamp`, SNTP. Open setup AP `WINAMP-SETUP` when no network is saved. First-boot credentials come from menuconfig ("Winamp ESP32" menu).
 - [x] Settings: one struct ↔ JSON (`/sdcard/winamp/settings.json`), with an NVS copy as fallback. Saves are debounced 2 s in their own task. Wi-Fi credentials stay in esp_wifi's own NVS storage, not in the JSON. Host test: `components/app_core/test/settings_json_test.cpp` (passing).
 - [x] OTA rollback validation in `app_main`: keep the new image only if Wi-Fi connects within 60 s (or the setup AP is up); otherwise roll back.
-- [ ] Verify on hardware: connects, reconnects after router reboot, the settings file appears on SD, brightness survives a reboot.
+- [x] On-device Wi-Fi setup screen (`components/ui_winamp/wifi_setup.cpp`): scan list sorted by signal, password on the on-screen keyboard, "Hidden network..." for typed SSIDs, clear failure messages (wrong password / not found / no answer). Opens automatically on first boot; Wi-Fi button on the bring-up screen. Phase 6 restyles it into CFG → Wi-Fi.
+- [ ] Verify on hardware: setup screen scan/pick/password/hidden flow, connects, reconnects after router reboot, the settings file appears on SD, brightness survives a reboot.
 
 ## Phase 5: `audio_engine`
 - [ ] HTTP/HTTPS streamer with 301/302 redirects, ICY metadata parsing
