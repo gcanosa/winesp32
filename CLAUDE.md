@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Spec: `plan/IMPLEMENTATION.md` (Winamp 2.x-style ESP32-S3 internet radio, podcast player, weather dashboard and web console). Progress: `plan/TODO.md`; tick items there as they land. Task/core/memory plan: `plan/ARCHITECTURE.md`.
 
-Done so far: the HTML mockup (`web/mockup.html` + shared theme `web/winamp.css`) and the IDF skeleton (`main/main.cpp` only boots). Components under `components/` are created as each phase starts.
+Done so far (not yet verified on hardware): the HTML mockup (`web/mockup.html` + `web/winamp.css`), `board_bsp`, `app_core`, `audio_engine` and `ui_winamp`. Components under `components/` are created as each phase starts. While `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y` (default) the device boots into the Diagnostics screen; Exit goes to the Player.
 
 The mockup is the visual reference for the LVGL port. Its JS holds logic meant to be ported as-is: `seg7()` (7-segment digits drawn as rects), `sprite()`/`ICONS` (16×16 pixel-art weather icons from layers), `wmo()` (WMO code → label/icon), encoder focus/edit behavior (mirrors LVGL groups). Navigation is a 2D tileview: horizontal swipe switches cards (Player ↔ Weather), vertical swipe switches city inside Weather. Test the mockup by serving `web/` (`python3 -m http.server`) and opening `mockup.html`.
 
