@@ -1,0 +1,37 @@
+#pragma once
+// Board support for the ES3C40P: display + LVGL, touch, backlight, rotary encoder, MicroSD, power telemetry.
+// Pins come from board_config.h; nothing here is board-specific beyond that.
+
+#include "driver/i2c_master.h"
+#include "esp_err.h"
+#include "lvgl.h"
+
+namespace bsp {
+
+enum class PowerSource { External5V, Battery };
+struct PowerStatus {
+    PowerSource source;
+    bool is_charging;      // always false on this board: the charger status pin is not wired
+    int battery_percent;   // -1 when running on external 5 V
+    float battery_voltage; // measured at the BAT pin (through the divider), for diagnostics
+};
+
+// Brings up I2C, LCD, LVGL (task on core 1), touch, backlight and encoder; mounts SD (a missing card is not an error).
+esp_err_t init();
+
+i2c_master_bus_handle_t i2c_bus();  // shared with the audio codec
+lv_display_t *display();
+lv_indev_t *touch();
+lv_indev_t *encoder();               // LV_INDEV_TYPE_ENCODER: attach a group with lv_indev_set_group()
+
+void set_brightness(int percent);    // 0..100
+int brightness();
+
+bool sd_mounted();
+PowerStatus power_status();
+
+// LVGL is not thread-safe. Any task other than the LVGL task must hold this lock while touching LVGL objects.
+bool lock(uint32_t timeout_ms = 0);  // 0 = wait forever
+void unlock();
+
+}  // namespace bsp

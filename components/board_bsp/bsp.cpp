@@ -1,0 +1,180 @@
+#include "bsp.h"
+
+#include "app_config.h"
+#include "board_config.h"
+#include "driver/ledc.h"
+#include "driver/spi_master.h"
+#include "esp_check.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_st7796.h"
+#include "esp_lcd_touch_ft5x06.h"
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+#include "internal.h"
+
+namespace bsp {
+namespace {
+
+const char *TAG = "bsp";
+i2c_master_bus_handle_t s_i2c;
+lv_display_t *s_disp;
+lv_indev_t *s_touch;
+lv_indev_t *s_encoder;
+int s_brightness;
+
+constexpr ledc_mode_t BL_MODE = LEDC_LOW_SPEED_MODE;
+constexpr ledc_channel_t BL_CHANNEL = LEDC_CHANNEL_0;
+constexpr int BL_MAX_DUTY = (1 << 10) - 1;
+
+esp_err_t i2c_init()
+{
+    i2c_master_bus_config_t cfg = {};
+    cfg.i2c_port = board::I2C_PORT;
+    cfg.sda_io_num = board::I2C_SDA_PIN;
+    cfg.scl_io_num = board::I2C_SCL_PIN;
+    cfg.clk_source = I2C_CLK_SRC_DEFAULT;
+    cfg.glitch_ignore_cnt = 7;
+    cfg.flags.enable_internal_pullup = 1;
+    return i2c_new_master_bus(&cfg, &s_i2c);
+}
+
+esp_err_t backlight_init()
+{
+    ledc_timer_config_t t = {};
+    t.speed_mode = BL_MODE;
+    t.duty_resolution = LEDC_TIMER_10_BIT;
+    t.timer_num = LEDC_TIMER_0;
+    t.freq_hz = 20000;  // above audible range, no coil whine
+    t.clk_cfg = LEDC_AUTO_CLK;
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&t), TAG, "backlight timer");
+
+    ledc_channel_config_t c = {};
+    c.gpio_num = board::LCD_BL_PIN;
+    c.speed_mode = BL_MODE;
+    c.channel = BL_CHANNEL;
+    c.timer_sel = LEDC_TIMER_0;
+    c.duty = 0;  // dark until the first frame is drawn
+    c.flags.output_invert = board::LCD_BL_ACTIVE_HIGH ? 0 : 1;
+    return ledc_channel_config(&c);
+}
+
+esp_err_t display_init()
+{
+    spi_bus_config_t bus = {};
+    bus.sclk_io_num = board::LCD_SCLK_PIN;
+    bus.mosi_io_num = board::LCD_MOSI_PIN;
+    bus.miso_io_num = board::LCD_MISO_PIN;
+    bus.quadwp_io_num = -1;
+    bus.quadhd_io_num = -1;
+    bus.max_transfer_sz = board::LCD_H_RES * app::LVGL_DRAW_BUF_LINES * 2;
+    ESP_RETURN_ON_ERROR(spi_bus_initialize(board::LCD_SPI_HOST, &bus, SPI_DMA_CH_AUTO), TAG, "LCD SPI bus");
+
+    esp_lcd_panel_io_handle_t io;
+    esp_lcd_panel_io_spi_config_t io_cfg = {};
+    io_cfg.cs_gpio_num = board::LCD_CS_PIN;
+    io_cfg.dc_gpio_num = board::LCD_DC_PIN;
+    io_cfg.spi_mode = 0;
+    io_cfg.pclk_hz = board::LCD_SPI_CLOCK_HZ;
+    io_cfg.trans_queue_depth = 10;
+    io_cfg.lcd_cmd_bits = 8;
+    io_cfg.lcd_param_bits = 8;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi(static_cast<esp_lcd_spi_bus_handle_t>(board::LCD_SPI_HOST), &io_cfg, &io),
+                        TAG, "LCD panel IO");
+
+    esp_lcd_panel_handle_t panel;
+    esp_lcd_panel_dev_config_t panel_cfg = {};
+    panel_cfg.reset_gpio_num = board::LCD_RST_PIN;  // NC: driver falls back to a software reset command
+    panel_cfg.rgb_ele_order = board::LCD_BGR_ORDER ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB;
+    panel_cfg.bits_per_pixel = 16;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7796(io, &panel_cfg, &panel), TAG, "ST7796 panel");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "panel reset");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_init(panel), TAG, "panel init");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(panel, board::LCD_INVERT_COLOR), TAG, "panel invert");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), TAG, "panel on");
+
+    lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    port_cfg.task_priority = app::TASK_LVGL.prio;
+    port_cfg.task_stack = app::TASK_LVGL.stack;
+    port_cfg.task_affinity = app::TASK_LVGL.core;
+    ESP_RETURN_ON_ERROR(lvgl_port_init(&port_cfg), TAG, "LVGL port");
+
+    lvgl_port_display_cfg_t disp_cfg = {};
+    disp_cfg.io_handle = io;
+    disp_cfg.panel_handle = panel;
+    disp_cfg.buffer_size = board::LCD_H_RES * app::LVGL_DRAW_BUF_LINES;
+    disp_cfg.double_buffer = true;
+    disp_cfg.hres = board::LCD_H_RES;
+    disp_cfg.vres = board::LCD_V_RES;
+    disp_cfg.rotation = {board::LCD_SWAP_XY, board::LCD_MIRROR_X, board::LCD_MIRROR_Y};
+    disp_cfg.color_format = LV_COLOR_FORMAT_RGB565;
+    disp_cfg.flags.buff_dma = 1;
+    disp_cfg.flags.swap_bytes = 1;  // SPI panels expect big-endian RGB565
+    s_disp = lvgl_port_add_disp(&disp_cfg);
+    return s_disp ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t touch_init()
+{
+    esp_lcd_panel_io_handle_t io;
+    esp_lcd_panel_io_i2c_config_t io_cfg = {};  // same as ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(), which isn't C++-clean
+    io_cfg.dev_addr = board::TOUCH_I2C_ADDR;
+    io_cfg.scl_speed_hz = board::I2C_CLOCK_HZ;
+    io_cfg.control_phase_bytes = 1;
+    io_cfg.lcd_cmd_bits = 8;
+    io_cfg.flags.disable_control_phase = 1;
+    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(s_i2c, &io_cfg, &io), TAG, "touch IO");
+
+    esp_lcd_touch_config_t cfg = {};
+    cfg.x_max = board::LCD_V_RES;  // controller reports in the panel's native portrait frame (320 x 480)
+    cfg.y_max = board::LCD_H_RES;
+    cfg.rst_gpio_num = board::TOUCH_RST_PIN;
+    cfg.int_gpio_num = board::TOUCH_INT_PIN;
+    cfg.flags.swap_xy = board::TOUCH_SWAP_XY;
+    cfg.flags.mirror_x = board::TOUCH_MIRROR_X;
+    cfg.flags.mirror_y = board::TOUCH_MIRROR_Y;
+    esp_lcd_touch_handle_t tp;
+    ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_ft5x06(io, &cfg, &tp), TAG, "FT6336 touch");
+
+    lvgl_port_touch_cfg_t touch_cfg = {};
+    touch_cfg.disp = s_disp;
+    touch_cfg.handle = tp;
+    s_touch = lvgl_port_add_touch(&touch_cfg);
+    return s_touch ? ESP_OK : ESP_FAIL;
+}
+
+}  // namespace
+
+esp_err_t init()
+{
+    ESP_RETURN_ON_ERROR(i2c_init(), TAG, "I2C bus");
+    ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
+    ESP_RETURN_ON_ERROR(display_init(), TAG, "display");
+    // Touch and encoder failures are logged but don't stop the boot: the other input still works.
+    if (esp_err_t e = touch_init(); e != ESP_OK) ESP_LOGE(TAG, "touch init failed: %s", esp_err_to_name(e));
+    lvgl_port_lock(0);  // the LVGL task is already running; creating an indev must not race it
+    esp_err_t enc_err = detail::encoder_init(s_disp, &s_encoder);
+    lvgl_port_unlock();
+    if (enc_err != ESP_OK) ESP_LOGE(TAG, "encoder init failed: %s", esp_err_to_name(enc_err));
+    if (esp_err_t e = detail::power_init(); e != ESP_OK) ESP_LOGE(TAG, "battery ADC init failed: %s", esp_err_to_name(e));
+    detail::sd_init();
+    return ESP_OK;
+}
+
+i2c_master_bus_handle_t i2c_bus() { return s_i2c; }
+lv_display_t *display() { return s_disp; }
+lv_indev_t *touch() { return s_touch; }
+lv_indev_t *encoder() { return s_encoder; }
+
+void set_brightness(int percent)
+{
+    s_brightness = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+    ledc_set_duty(BL_MODE, BL_CHANNEL, s_brightness * BL_MAX_DUTY / 100);
+    ledc_update_duty(BL_MODE, BL_CHANNEL);
+}
+int brightness() { return s_brightness; }
+
+bool lock(uint32_t timeout_ms) { return lvgl_port_lock(timeout_ms); }
+void unlock() { lvgl_port_unlock(); }
+
+}  // namespace bsp

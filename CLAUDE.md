@@ -32,6 +32,12 @@ idf.py menuconfig               # persist intended changes in sdkconfig.defaults
 idf.py partition-table          # print the parsed partition table
 ```
 
+Build gotchas:
+- After adding a new component directory, run `idf.py reconfigure` once, or its headers won't be found.
+- IDF builds with `-Werror=missing-field-initializers`. Some vendor `*_CONFIG()` macros (e.g. `ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG`) don't compile in C++; zero-init the struct (`= {}`) and set the fields instead.
+- In LVGL 9.6 the public headers are under `managed_components/lvgl__lvgl/include/lvgl/`, not `src/`.
+- Editor clangd errors about `-mlongcalls` or missing `sys/features.h` come from host clang reading xtensa flags. Only `idf.py build` output counts.
+
 After editing `sdkconfig.defaults`, delete `sdkconfig` (or run `idf.py fullclean`) so the defaults are applied, then confirm each line appears in the regenerated `sdkconfig`; misspelled options are dropped without any warning. `dependencies.lock` pins the managed component versions; `sdkconfig`, `build/` and `managed_components/` are generated.
 
 Dependencies (e.g. `espressif/cjson`, LVGL) come from the IDF Component Manager via `idf_component.yml`, not vendored copies. Use only ESP-IDF v6.x driver APIs (`driver/i2s_std.h`, `esp_lcd`, `gptimer`/`pcnt`, etc.); legacy drivers were removed.

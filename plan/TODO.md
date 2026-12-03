@@ -34,12 +34,13 @@ Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add n
 - [x] Skeleton builds clean with `idf.py build` (all managed components compile on IDF 6.1.1). Component dirs get created as each phase starts.
 
 ## Phase 3: `board_bsp` bring-up
-- [ ] SPI LCD via `esp_lcd` + LVGL display driver (draw buffers, DMA)
-- [ ] FT6336G touch + LVGL input device
-- [ ] LEDC backlight 0–100 %
-- [ ] Rotary encoder (pcnt or GPIO ISR, debounce, short/long press) + LVGL encoder indev
-- [ ] MicroSD mount (FATFS)
-- [ ] `PowerStatus` (External5V now; ADC/charge-sense GPIO optional for later)
+Code written and builds clean; each item still needs checking on the board with the bring-up screen in `main.cpp`.
+- [ ] SPI LCD (ST7796S) via `esp_lcd` + `esp_lvgl_port` (2 × 40-line DMA buffers): check corner labels TL/TR/BL/BR and R/G/B swatches
+- [ ] FT6336 touch + LVGL pointer: tapped coordinates must match the finger position
+- [ ] LEDC backlight 0–100 % (20 kHz PWM): slider changes brightness
+- [ ] Rotary encoder (PCNT 4x quadrature + debounced switch) + LVGL encoder indev: rotating moves the slider one step per click
+- [ ] MicroSD (SDMMC 4-bit, auto-fallback to 1-bit): "mounted at /sdcard" with a card inserted
+- [ ] `PowerStatus`: shows EXT 5V; BAT pin voltage is logged for later divider calibration
 
 ## Phase 4: Core services
 - [ ] Wi-Fi manager (STA, reconnect, scan, provisioning fallback AP)

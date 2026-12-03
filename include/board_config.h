@@ -86,12 +86,15 @@ inline constexpr gpio_num_t ENCODER_DT_PIN  = GPIO_NUM_3;   // strapping pin (JT
 inline constexpr gpio_num_t ENCODER_SW_PIN  = GPIO_NUM_14;  // to GND when pressed
 inline constexpr bool ENCODER_USE_INTERNAL_PULLUPS = true;
 inline constexpr bool ENCODER_REVERSE = false;              // flip if clockwise turns the wrong way
+inline constexpr int ENCODER_STEPS_PER_DETENT = 4;         // quadrature edges per click; some modules give 2 (VERIFY)
 
 // ---------------------------------------------------------------- power
 inline constexpr gpio_num_t BATTERY_ADC_PIN = GPIO_NUM_9;   // ADC1 channel 8
 // Divider ratio between battery and ADC pin. Not documented; 2.0 is the usual 100k/100k. VERIFY with a meter.
 inline constexpr float BATTERY_DIVIDER_RATIO = 2.0f;
 inline constexpr gpio_num_t CHARGE_STATUS_PIN = GPIO_NUM_NC; // TP4054 CHRG is not routed to a GPIO on this board
+// No LiPo yet: always report External 5V (an unconnected BAT pin reads noise). Set true once the cell is fitted.
+inline constexpr bool BATTERY_FITTED = false;
 
 // ---------------------------------------------------------------- misc
 inline constexpr gpio_num_t RGB_LED_PIN  = GPIO_NUM_42;  // WS2812B, single wire

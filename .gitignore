@@ -4,3 +4,4 @@ sdkconfig
 sdkconfig.old
 .playwright-mcp/
 plan/IMPLEMENTATION.md
+.cache/
