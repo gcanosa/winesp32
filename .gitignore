@@ -5,3 +5,4 @@ sdkconfig.old
 .playwright-mcp/
 plan/IMPLEMENTATION.md
 .cache/
+.codegraph/
