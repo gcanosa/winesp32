@@ -1,0 +1,113 @@
+// Settings <-> JSON. No ESP-IDF dependencies so it can be tested on the host (test/settings_json_test.cpp).
+#include <algorithm>
+#include <memory>
+
+#include "cJSON.h"
+#include "settings.h"
+
+namespace settings {
+namespace {
+
+using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
+
+int get_int(const cJSON *o, const char *key, int def, int lo, int hi)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? std::clamp(v->valueint, lo, hi) : def;
+}
+double get_num(const cJSON *o, const char *key, double def, double lo, double hi)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsNumber(v) ? std::clamp(v->valuedouble, lo, hi) : def;
+}
+bool get_bool(const cJSON *o, const char *key, bool def)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsBool(v) ? cJSON_IsTrue(v) : def;
+}
+std::string get_str(const cJSON *o, const char *key, const std::string &def)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    return cJSON_IsString(v) ? v->valuestring : def;
+}
+// Enums are stored as names so the file stays readable; an unknown name keeps the default.
+template <typename E, size_t N>
+E get_enum(const cJSON *o, const char *key, E def, const char *const (&names)[N])
+{
+    const std::string s = get_str(o, key, "");
+    for (size_t i = 0; i < N; i++)
+        if (s == names[i]) return E(i);
+    return def;
+}
+
+constexpr const char *OUTPUT_NAMES[] = {"onboard", "external"};  // order = app::AudioOutput
+constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app::ChannelMode
+constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
+
+}  // namespace
+
+std::string to_json(const Settings &s)
+{
+    Json root(cJSON_CreateObject(), cJSON_Delete);
+    cJSON *r = root.get();
+    cJSON_AddNumberToObject(r, "volume", s.volume);
+    cJSON_AddStringToObject(r, "audio_output", OUTPUT_NAMES[int(s.audio_output)]);
+    cJSON_AddStringToObject(r, "channel_mode", CHANNEL_NAMES[int(s.channel_mode)]);
+    cJSON_AddNumberToObject(r, "ring_buffer_kb", s.ring_buffer_kb);
+    cJSON_AddNumberToObject(r, "brightness", s.brightness);
+    cJSON_AddStringToObject(r, "encoder_dial", DIAL_NAMES[int(s.encoder_dial)]);
+    cJSON_AddBoolToObject(r, "fahrenheit", s.fahrenheit);
+    cJSON_AddNumberToObject(r, "weather_refresh_min", s.weather_refresh_min);
+    cJSON_AddBoolToObject(r, "home_auto_ip", s.home_auto_ip);
+    cJSON *cities = cJSON_AddArrayToObject(r, "cities");
+    for (const City &c : s.cities) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", c.name.c_str());
+        cJSON_AddStringToObject(o, "country", c.country.c_str());
+        cJSON_AddNumberToObject(o, "lat", c.lat);
+        cJSON_AddNumberToObject(o, "lon", c.lon);
+        cJSON_AddItemToArray(cities, o);
+    }
+    cJSON_AddNumberToObject(r, "screensaver_min", s.screensaver_min);
+    cJSON_AddBoolToObject(r, "screensaver_during_playback", s.screensaver_during_playback);
+    cJSON_AddBoolToObject(r, "screensaver_cycle", s.screensaver_cycle);
+    cJSON_AddStringToObject(r, "podcast_index_key", s.podcast_index_key.c_str());
+    cJSON_AddStringToObject(r, "podcast_index_secret", s.podcast_index_secret.c_str());
+
+    std::unique_ptr<char, decltype(&cJSON_free)> text(cJSON_Print(r), cJSON_free);
+    return text ? text.get() : "{}";
+}
+
+Settings from_json(const char *json)
+{
+    const Settings d;
+    Json root(json ? cJSON_Parse(json) : nullptr, cJSON_Delete);
+    const cJSON *r = root.get();
+    if (!cJSON_IsObject(r)) return d;
+
+    Settings s;
+    s.volume = get_int(r, "volume", d.volume, 0, app::MAX_VOLUME);
+    s.audio_output = get_enum(r, "audio_output", d.audio_output, OUTPUT_NAMES);
+    s.channel_mode = get_enum(r, "channel_mode", d.channel_mode, CHANNEL_NAMES);
+    s.ring_buffer_kb = get_int(r, "ring_buffer_kb", d.ring_buffer_kb, 256, 1024);
+    s.brightness = get_int(r, "brightness", d.brightness, 5, 100);
+    s.encoder_dial = get_enum(r, "encoder_dial", d.encoder_dial, DIAL_NAMES);
+    s.fahrenheit = get_bool(r, "fahrenheit", d.fahrenheit);
+    s.weather_refresh_min = get_int(r, "weather_refresh_min", d.weather_refresh_min, 30, 60);
+    s.home_auto_ip = get_bool(r, "home_auto_ip", d.home_auto_ip);
+    const cJSON *c;
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(r, "cities"))
+    {
+        if (s.cities.size() == size_t(app::MAX_CITIES)) break;
+        City city{get_str(c, "name", ""), get_str(c, "country", ""), get_num(c, "lat", 0, -90, 90), get_num(c, "lon", 0, -180, 180)};
+        if (!city.name.empty()) s.cities.push_back(std::move(city));
+    }
+    s.screensaver_min = get_int(r, "screensaver_min", d.screensaver_min, 0, 240);
+    s.screensaver_during_playback = get_bool(r, "screensaver_during_playback", d.screensaver_during_playback);
+    s.screensaver_cycle = get_bool(r, "screensaver_cycle", d.screensaver_cycle);
+    s.podcast_index_key = get_str(r, "podcast_index_key", d.podcast_index_key);
+    s.podcast_index_secret = get_str(r, "podcast_index_secret", d.podcast_index_secret);
+    return s;
+}
+
+}  // namespace settings

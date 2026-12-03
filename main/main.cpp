@@ -1,4 +1,4 @@
-// Phase 3 bring-up: init the board and show a diagnostics screen to verify each peripheral by eye.
+// Boot sequence + bring-up diagnostics screen (verify each peripheral by eye).
 // The real UI (ui_winamp) replaces this screen in Phase 6.
 #include "app_config.h"
 #include "board_config.h"
@@ -7,6 +7,8 @@
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "nvs_flash.h"
+#include "settings.h"
+#include "wifi.h"
 
 static const char *TAG = "main";
 
@@ -46,9 +48,12 @@ void build_bringup_screen()
     lv_obj_set_width(slider, 360);
     lv_obj_align(slider, LV_ALIGN_BOTTOM_MID, 0, -40);
     lv_slider_set_range(slider, 5, 100);
-    lv_slider_set_value(slider, bsp::brightness(), LV_ANIM_OFF);
-    lv_obj_add_event_cb(slider, [](lv_event_t *e) { bsp::set_brightness(lv_slider_get_value(static_cast<lv_obj_t *>(lv_event_get_target(e)))); },
-                        LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_slider_set_value(slider, settings::get().brightness, LV_ANIM_OFF);
+    lv_obj_add_event_cb(slider, [](lv_event_t *e) {
+        const int v = lv_slider_get_value(static_cast<lv_obj_t *>(lv_event_get_target(e)));
+        bsp::set_brightness(v);
+        settings::update([v](settings::Settings &s) { s.brightness = v; });  // saved ~2 s after the last change
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
     lv_group_t *g = lv_group_create();
     lv_group_add_obj(g, slider);
     lv_group_set_editing(g, true);
@@ -59,14 +64,34 @@ void build_bringup_screen()
         if (bsp::touch() && lv_indev_get_state(bsp::touch()) == LV_INDEV_STATE_PRESSED) lv_indev_get_point(bsp::touch(), &p);
         const bsp::PowerStatus pw = bsp::power_status();
         const bool pressed = bsp::encoder() && lv_indev_get_state(bsp::encoder()) == LV_INDEV_STATE_PRESSED;
+        const wifi::Status w = wifi::status();
+        const char *wstate = w.state == wifi::State::Connected ? "connected" : w.state == wifi::State::SetupAP ? "setup AP" : "connecting";
         lv_label_set_text_fmt(s_info,
-                              "TOUCH   %d, %d\nENCODER %s  (brightness %d%%)\nSD      %s\nPOWER   %s, BAT pin %.2f V\nHEAP    %u KB int, %u KB PSRAM",
+                              "WIFI    %s %s  %s  %d dBm\nTOUCH   %d, %d\nENCODER %s  (brightness %d%%)\nSD      %s\n"
+                              "POWER   %s, BAT pin %.2f V\nHEAP    %u KB int, %u KB PSRAM",
+                              wstate, w.ssid.c_str(), w.ip.c_str(), w.rssi,
                               int(p.x), int(p.y), pressed ? "PRESSED" : "released", bsp::brightness(),
                               bsp::sd_mounted() ? "mounted at /sdcard" : "not mounted",
                               pw.source == bsp::PowerSource::External5V ? "EXT 5V" : "BATTERY", double(pw.battery_voltage),
                               unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                               unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
     }, 200, nullptr);
+}
+// After an OTA update the new image boots in PENDING_VERIFY. Keep it only if the core services come up;
+// otherwise roll back to the previous slot. (A crash before this point also rolls back: the bootloader
+// treats a reboot of an unverified image as a failure.)
+void validate_ota()
+{
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK || state != ESP_OTA_IMG_PENDING_VERIFY) return;
+    const bool ok = wifi::status().state == wifi::State::SetupAP || wifi::wait_connected(app::OTA_VALIDATE_TIMEOUT_S * 1000);
+    if (ok) {
+        ESP_LOGI(TAG, "new firmware passed self-test, rollback cancelled");
+        esp_ota_mark_app_valid_cancel_rollback();
+    } else {
+        ESP_LOGE(TAG, "new firmware could not reach Wi-Fi in %d s, rolling back", app::OTA_VALIDATE_TIMEOUT_S);
+        esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
 }
 }  // namespace
 
@@ -80,10 +105,13 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(err);
     ESP_LOGI(TAG, "%s booting from %s", app::DEVICE_NAME, esp_ota_get_running_partition()->label);
 
-    ESP_ERROR_CHECK(bsp::init());
+    ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
+    settings::init();               // after SD mount
+    ESP_ERROR_CHECK(wifi::init());
     if (bsp::lock()) {
         build_bringup_screen();
         bsp::unlock();
     }
-    bsp::set_brightness(app::DEFAULT_BRIGHTNESS);
+    bsp::set_brightness(settings::get().brightness);  // backlight on only once there is something to show
+    validate_ota();
 }

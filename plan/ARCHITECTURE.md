@@ -27,6 +27,7 @@ esp_http_client (HTTP/HTTPS, redirects, ICY) ─▶ PSRAM ring buffer ─▶ esp
 | `net` | 0 | 3 | 8 KB | One job queue for weather, geocoding, IP geolocation, podcast search and RSS. One at a time, so only one TLS session's memory is in use. |
 | `audio` | 1 | 10 | 8 KB | Decode + I2S write. Highest app priority, alone on core 1 with LVGL. |
 | `lvgl` (esp_lvgl_port) | 1 | 4 | 8 KB | UI rendering; reads player/weather state snapshots under a mutex. |
+| `settings` | 0 | 1 | 6 KB | Debounced save: waits until there have been no changes for 2 s, then writes JSON to SD and NVS. |
 | main | — | — | 8 KB | Init only. Marks the OTA image valid, then returns. |
 
 No task for the encoder, touch, backlight or battery: the encoder uses PCNT plus a GPIO for the switch, touch is polled by the LVGL input device, and battery/Wi-Fi icons refresh from an LVGL timer every few seconds.

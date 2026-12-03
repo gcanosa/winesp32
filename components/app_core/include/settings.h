@@ -1,0 +1,58 @@
+#pragma once
+// User settings: one struct, saved as JSON on the SD card (editable on a PC) with a copy in NVS, so they
+// survive the card being removed. Wi-Fi credentials are not here: esp_wifi keeps them in NVS itself.
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "app_config.h"
+
+namespace settings {
+
+enum class EncoderDial : uint8_t { Volume, Station };
+
+struct City {
+    std::string name;
+    std::string country;
+    double lat = 0;
+    double lon = 0;
+    bool operator==(const City &) const = default;
+};
+
+struct Settings {
+    // audio
+    int volume = app::DEFAULT_VOLUME;
+    app::AudioOutput audio_output = app::DEFAULT_AUDIO_OUTPUT;
+    app::ChannelMode channel_mode = app::DEFAULT_CHANNEL_MODE;
+    int ring_buffer_kb = int(app::STREAM_RING_BYTES / 1024);
+    // display / input
+    int brightness = app::DEFAULT_BRIGHTNESS;
+    EncoderDial encoder_dial = EncoderDial::Volume;
+    // weather + screensaver
+    bool fahrenheit = false;
+    int weather_refresh_min = app::DEFAULT_WEATHER_REFRESH_MIN;
+    bool home_auto_ip = true;
+    std::vector<City> cities;  // [0] is home; at most app::MAX_CITIES
+    int screensaver_min = app::DEFAULT_SCREENSAVER_MIN;  // 0 = off
+    bool screensaver_during_playback = app::DEFAULT_SCREENSAVER_DURING_PLAYBACK;
+    bool screensaver_cycle = true;
+    // podcasts (Podcast Index API is free but needs a key pair)
+    std::string podcast_index_key;
+    std::string podcast_index_secret;
+
+    bool operator==(const Settings &) const = default;
+};
+
+// JSON codec. from_json starts from defaults, ignores unknown keys and clamps out-of-range values, so an old,
+// hand-edited or corrupt file always yields valid settings.
+std::string to_json(const Settings &s);
+Settings from_json(const char *json);
+
+void init();     // load SD file, else the NVS copy, else defaults. Call after bsp::init() (SD mount).
+Settings get();  // thread-safe copy
+void update(const std::function<void(Settings &)> &change);  // apply under lock, save SETTINGS_SAVE_DELAY_MS later
+void flush();    // save now (before reboot / OTA)
+
+}  // namespace settings

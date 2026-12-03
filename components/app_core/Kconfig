@@ -1,0 +1,14 @@
+menu "Winamp ESP32"
+
+    config WINAMP_WIFI_SSID
+        string "Wi-Fi SSID for first boot"
+        default ""
+        help
+            Used only while no network is saved yet. Lets bring-up connect before the Web Console exists.
+            Set it with `idf.py menuconfig`; it lives in sdkconfig, which is not committed.
+
+    config WINAMP_WIFI_PASSWORD
+        string "Wi-Fi password for first boot"
+        default ""
+
+endmenu

@@ -4,13 +4,15 @@
 
 #include <cstddef>
 #include <cstdint>
-#include "freertos/FreeRTOS.h"
 
 namespace app {
 
 // ---------------------------------------------------------------- identity
 inline constexpr char DEVICE_NAME[] = "winamp";            // mDNS: http://winamp.local
 inline constexpr char FALLBACK_AP_SSID[] = "WINAMP-SETUP";  // open AP when no Wi-Fi is configured
+inline constexpr int WIFI_RECONNECT_MIN_MS = 1000;     // backoff doubles up to the max
+inline constexpr int WIFI_RECONNECT_MAX_MS = 30000;
+inline constexpr char NTP_SERVER[] = "pool.ntp.org";
 
 // ---------------------------------------------------------------- audio
 enum class AudioOutput : uint8_t { OnboardCodec, ExternalI2S };  // see board_config.h for both pin sets
@@ -58,6 +60,9 @@ inline constexpr char SD_MOUNT[] = "/sdcard";
 inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" partition: web assets + fallback DB
 inline constexpr char LFS_PARTITION[] = "storage";
 inline constexpr char NVS_NAMESPACE[] = "winamp";      // settings when no SD card
+inline constexpr char SETTINGS_DIR[] = "/sdcard/winamp";
+inline constexpr char SETTINGS_FILE[] = "/sdcard/winamp/settings.json";  // editable on a PC
+inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (volume knob) into one flash write
 
 // ---------------------------------------------------------------- web console / OTA
 inline constexpr uint16_t HTTP_PORT = 80;
@@ -65,10 +70,11 @@ inline constexpr size_t OTA_CHUNK_BYTES = 4096;
 inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services are not up by then
 
 // ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
-struct TaskCfg { const char *name; uint32_t stack; UBaseType_t prio; BaseType_t core; };
+struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // plain ints: header stays host-compilable
 inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
 inline constexpr TaskCfg TASK_LVGL   {"lvgl",   8192,  4, 1};
 inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer
 inline constexpr TaskCfg TASK_NET    {"net",    8192,  3, 0};  // weather, podcasts, geo: one job queue
+inline constexpr TaskCfg TASK_SETTINGS{"settings", 6144, 1, 0}; // debounced JSON save (FAT + cJSON)
 
 }  // namespace app

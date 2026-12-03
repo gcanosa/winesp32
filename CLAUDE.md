@@ -32,6 +32,10 @@ idf.py menuconfig               # persist intended changes in sdkconfig.defaults
 idf.py partition-table          # print the parsed partition table
 ```
 
+Host tests: pure logic is kept free of ESP-IDF headers so it can be tested on the Mac. The build command is in the header comment of each test file, e.g. `components/app_core/test/settings_json_test.cpp`. Run them after changing that logic.
+
+For bring-up, set the first-boot Wi-Fi network in `idf.py menuconfig` → "Winamp ESP32". It's saved in `sdkconfig`, which is not committed.
+
 Build gotchas:
 - After adding a new component directory, run `idf.py reconfigure` once, or its headers won't be found.
 - IDF builds with `-Werror=missing-field-initializers`. Some vendor `*_CONFIG()` macros (e.g. `ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG`) don't compile in C++; zero-init the struct (`= {}`) and set the fields instead.
@@ -47,6 +51,7 @@ Dependencies (e.g. `espressif/cjson`, LVGL) come from the IDF Component Manager 
 ESP-IDF components, each isolated:
 
 - `main/`: `app_main`, NVS/PSRAM init, SD mount, Wi-Fi manager, LVGL loop, web server start, and the **OTA rollback validation** (`esp_ota_mark_app_valid_cancel_rollback()` only after Wi-Fi, display and core services come up).
+- `components/app_core/`: settings (JSON on SD plus an NVS copy, debounced saves; `settings::get()/update()`) and the Wi-Fi manager (`wifi::`). Not in the original spec layout: every component needs these, and components can't include `main/`.
 - `components/board_bsp/`: LCD (ST7796S over SPI, `esp_lcd`), FT6336 touch, LEDC backlight, rotary encoder, MicroSD, `PowerStatus` (External5V / Battery / charging; the board runs on 5 V only for now, so "no battery" must not show as 0%).
 - `components/audio_engine/`: HTTP(S) streamer with redirects, PSRAM ring buffer, MP3/AAC decode, I2S output, spectrum analyzer. Output is either the onboard ES8311 codec or external I2S (MAX98357A / PCM5102A), chosen by `app::AudioOutput` with two pin sets in `board_config.h`, not separate code paths.
 - `components/media_dir/`: iTunes / Podcast Index / Fyyd clients, RSS parser, persistence of stations, favorites and resume positions.
@@ -58,7 +63,7 @@ Cross-cutting rules:
 
 - **All** GPIOs, buses, audio settings, API endpoints and tunables live in `include/board_config.h` (namespace `board`) and `include/app_config.h` (namespace `app`), as `inline constexpr` values. The top-level `CMakeLists.txt` puts `include/` on every component's include path. Never hard-code a pin or a URL in component code.
 - Core pinning: Core 0 runs Wi-Fi, HTTP, web and weather; Core 1 runs audio decode, I2S and LVGL. Large buffers (audio ring, RSS/JSON, weather cache, web buffers, LVGL assets) go in PSRAM; keep internal SRAM for DMA and the real-time audio path.
-- Persistence: MicroSD JSON is primary, NVS is the fallback when no card is present.
+- Persistence: MicroSD JSON is primary, NVS is the fallback when no card is present. Wi-Fi credentials live only in esp_wifi's NVS storage (never in the JSON on the removable card).
 - OTA: stop audio and suspend non-essential tasks before writing flash. Partition table is 16 MB with two 4.5 MB OTA slots, `nvs`, `otadata` and a ~4 MB LittleFS `storage` partition (web assets plus fallback config).
 - ESP32-S3 has no Bluetooth Classic, so A2DP is out of scope.
 
