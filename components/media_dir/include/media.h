@@ -1,0 +1,89 @@
+#pragma once
+// Stations, favorites, podcast subscriptions, resume positions and history (persisted as JSON on SD, LittleFS
+// when there is no card), free podcast directories (iTunes, Podcast Index, Fyyd), RSS feeds, and "now playing":
+// what next/prev/play act on in RADIO and PODCAST mode. Thread-safe; network calls block (run them as net jobs).
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace media {
+
+struct Station {
+    std::string name, url, genre, country;
+    bool favorite = false;
+    bool operator==(const Station &) const = default;
+};
+
+struct Podcast {
+    std::string title, author, feed_url, image;
+    bool operator==(const Podcast &) const = default;
+};
+
+struct Episode {
+    std::string title, url, date, guid;
+    uint32_t duration_s = 0;
+    bool operator==(const Episode &) const = default;
+};
+
+struct Feed {
+    std::string title, author;
+    std::vector<Episode> episodes;  // newest first, at most app::RSS_MAX_EPISODES
+};
+
+struct HistoryItem {
+    std::string title, url, podcast;  // podcast is empty for radio
+    int64_t at = 0;                   // unix time
+    bool operator==(const HistoryItem &) const = default;
+};
+
+enum class Directory : uint8_t { ITunes, PodcastIndex, Fyyd };
+
+void init();  // after storage::init() and settings::init()
+uint32_t revision();  // changes whenever a list or "now playing" changes (cheap UI refresh check)
+
+// ---- stations and favorites
+std::vector<Station> stations();
+void set_stations(std::vector<Station> list);  // add / edit / delete / reorder (web console)
+void set_favorite(const std::string &url, bool on);
+std::vector<int> favorite_indexes();
+std::string export_m3u();
+int import_m3u(const std::string &text);      // appends stations not already present; returns how many
+int import_json(const std::string &text);     // same, from a stations.json export
+std::string export_json();
+
+// ---- podcasts
+std::vector<Podcast> subscriptions();
+void subscribe(const Podcast &p);
+void unsubscribe(const std::string &feed_url);
+bool subscribed(const std::string &feed_url);
+// Blocking (TLS): call from a net job.
+std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error);
+bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error);
+
+// ---- resume positions and history
+uint32_t resume_ms(const std::string &url);  // 0 = start from the beginning
+std::vector<HistoryItem> history();          // newest first
+
+// ---- now playing
+enum class Mode : uint8_t { Radio, Podcast };
+struct Now {
+    Mode mode = Mode::Radio;
+    int station = -1;            // radio: index into stations()
+    Podcast podcast;             // podcast mode
+    Episode episode;
+    int episode_index = -1;      // into the episode list it was started from
+    std::string title, subtitle; // what the UI shows: station name + genre, or episode + podcast title
+    bool favorite = false;
+};
+Now now();
+std::vector<Episode> episodes();  // the episode list the current episode was started from
+void play_station(int index);
+void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
+void next();          // next station (radio) or next older episode (podcast)
+void prev();
+void play_pause();    // starts the current item if nothing is playing
+void stop();          // saves the resume position first
+void toggle_favorite();  // current station
+
+}  // namespace media

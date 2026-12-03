@@ -7,51 +7,71 @@
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
+#include "media.h"
 #include "settings.h"
 #include "ui_internal.h"
 
 namespace ui {
 namespace {
 
-constexpr int STATION_COUNT = int(sizeof app::DEFAULT_STATIONS / sizeof *app::DEFAULT_STATIONS);
-
 lv_obj_t *s_glyph, *s_timer, *s_state, *s_output, *s_marquee, *s_station, *s_kbps, *s_khz, *s_chan, *s_codec;
-lv_obj_t *s_vol, *s_vol_val, *s_bri, *s_bri_val, *s_play, *s_pause, *s_seek[2], *s_preview;
-int s_current;   // station playing (or last played)
-int s_selected;  // highlighted in the preview (the station dial moves this)
+lv_obj_t *s_vol, *s_vol_val, *s_bri, *s_bri_val, *s_play, *s_pause, *s_seek[2], *s_preview, *s_fav, *s_mode;
+int s_selected = -1;  // highlighted preview row (the station dial moves it); -1 = follow what is playing
 
-void tune(int index)
+int preview_count()
 {
-    s_current = s_selected = (index + STATION_COUNT) % STATION_COUNT;
-    audio::play(app::DEFAULT_STATIONS[s_current].url);
+    return media::now().mode == media::Mode::Radio ? int(media::stations().size()) : int(media::episodes().size());
 }
 
-void play_pause()
+int current_index()
 {
-    const audio::Status st = audio::status();
-    switch (st.state) {
-    case audio::State::Paused: audio::resume(); break;
-    case audio::State::Stopped:
-    case audio::State::Error:
-        if (st.url.empty()) tune(s_current);
-        else audio::resume();
-        break;
-    default: audio::pause(); break;  // live streams stop, files pause
-    }
+    const media::Now n = media::now();
+    return n.mode == media::Mode::Radio ? n.station : n.episode_index;
+}
+
+void play_index(int i)
+{
+    const media::Now n = media::now();
+    s_selected = -1;
+    if (n.mode == media::Mode::Radio) media::play_station(i);
+    else media::play_episode(n.podcast, media::episodes(), i);
+}
+
+std::string clock(uint32_t ms)
+{
+    char buf[16];
+    const uint32_t s = ms / 1000;
+    if (s >= 3600) snprintf(buf, sizeof buf, "%lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
+    else snprintf(buf, sizeof buf, "%lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60));
+    return buf;
 }
 
 void fill_preview()
 {
     lv_obj_clean(s_preview);
-    for (int i = 0; i < STATION_COUNT; i++) {
-        char meta[32];
-        snprintf(meta, sizeof meta, "%s", app::DEFAULT_STATIONS[i].genre);
-        lv_obj_t *row = list_row(s_preview, i + 1, app::DEFAULT_STATIONS[i].name, meta, i == s_current, 27);
-        if (i == s_selected) lv_obj_add_state(row, LV_STATE_CHECKED);
-        lv_obj_add_event_cb(row, [](lv_event_t *e) { tune(int(uintptr_t(lv_event_get_user_data(e)))); },
-                            LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    const media::Now n = media::now();
+    const int cur = current_index(), sel = s_selected < 0 ? cur : s_selected;
+    if (n.mode == media::Mode::Radio) {
+        const std::vector<media::Station> list = media::stations();
+        for (int i = 0; i < int(list.size()); i++) {
+            const std::string meta = (list[i].favorite ? LV_SYMBOL_OK " " : "") + list[i].genre;
+            lv_obj_t *row = list_row(s_preview, i + 1, list[i].name.c_str(), meta.c_str(), i == cur, 27);
+            if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
+            lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
+                                LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        }
+    } else {
+        const std::vector<media::Episode> list = media::episodes();
+        for (int i = 0; i < int(list.size()); i++) {
+            const uint32_t resume = media::resume_ms(list[i].url);
+            const std::string meta = resume ? LV_SYMBOL_PLAY " " + clock(resume) : list[i].date;
+            lv_obj_t *row = list_row(s_preview, i + 1, list[i].title.c_str(), meta.c_str(), i == cur, 27);
+            if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
+            lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
+                                LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        }
     }
-    if (s_selected < STATION_COUNT) lv_obj_scroll_to_view(lv_obj_get_child(s_preview, s_selected), LV_ANIM_ON);
+    if (sel >= 0 && sel < int(lv_obj_get_child_count(s_preview))) lv_obj_scroll_to_view(lv_obj_get_child(s_preview, sel), LV_ANIM_ON);
 }
 
 void set_slider_row(lv_obj_t *s, lv_obj_t *val, int v)
@@ -86,12 +106,19 @@ void refresh(lv_timer_t *)
     const settings::Settings conf = settings::get();
     set_text(s_output, conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S");
 
-    const app::StationDef &stn = app::DEFAULT_STATIONS[s_current];
-    if (st.state == S::Error) snprintf(buf, sizeof buf, "%d. %s - ERROR: %s", s_current + 1, stn.name, st.error.c_str());
-    else snprintf(buf, sizeof buf, "%d. %s - %s", s_current + 1, stn.name, st.title.empty() ? stn.genre : st.title.c_str());
-    set_text(s_marquee, buf);
-    snprintf(buf, sizeof buf, "#FFB000 %s# %s", stn.genre, st.station.empty() ? stn.name : st.station.c_str());
+    const media::Now n = media::now();
+    const bool radio = n.mode == media::Mode::Radio;
+    std::string text = radio ? std::to_string(n.station + 1) + ". " + n.title : n.title;
+    if (st.state == S::Error) text += " - ERROR: " + st.error;
+    else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
+    set_text(s_marquee, text.c_str());
+    if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", n.subtitle.c_str(), st.station.empty() ? n.title.c_str() : st.station.c_str());
+    else if (st.duration_ms) snprintf(buf, sizeof buf, "#FFB000 %s# %s / %s", n.subtitle.c_str(), clock(st.position_ms).c_str(), clock(st.duration_ms).c_str());
+    else snprintf(buf, sizeof buf, "#FFB000 %s#", n.subtitle.c_str());
     set_text(s_station, buf);
+    set_text(lv_obj_get_child(s_mode, 0), radio ? "RADIO" : "PODCAST");
+    lv_obj_set_state(s_fav, LV_STATE_DISABLED, !radio || n.station < 0);
+    lv_obj_set_state(s_fav, LV_STATE_CHECKED, radio && n.favorite);
 
     snprintf(buf, sizeof buf, "%d kbps", st.bitrate_kbps);
     set_text(s_kbps, st.bitrate_kbps ? buf : "--- kbps");
@@ -106,9 +133,10 @@ void refresh(lv_timer_t *)
     lv_obj_set_state(s_pause, LV_STATE_CHECKED, st.state == S::Paused);
     for (lv_obj_t *b : s_seek) lv_obj_set_state(b, LV_STATE_DISABLED, !st.seekable);
 
-    static int shown_current = -1, shown_selected = -1;
-    if (shown_current != s_current || shown_selected != s_selected) {
-        shown_current = s_current;
+    static uint32_t shown_rev = ~0u;
+    static int shown_selected = -2;
+    if (shown_rev != media::revision() || shown_selected != s_selected) {
+        shown_rev = media::revision();
         shown_selected = s_selected;
         fill_preview();
     }
@@ -182,24 +210,29 @@ void player_build(lv_obj_t *tile)
 
     // Transport bar.
     lv_obj_t *bar = panel(tile, 0, 169, 480, 56, Bevel::Raised);
-    transport(bar, 7, LV_SYMBOL_PREV, 42, [](lv_event_t *) { tune(s_current - 1); });
+    transport(bar, 7, LV_SYMBOL_PREV, 42, [](lv_event_t *) { s_selected = -1, media::prev(); });
     s_play = transport(bar, 48, LV_SYMBOL_PLAY, 42, [](lv_event_t *) {
         const audio::State st = audio::status().state;
         if (st == audio::State::Paused) audio::resume();
-        else if (st == audio::State::Stopped || st == audio::State::Error) tune(s_selected);
+        else if (st == audio::State::Stopped || st == audio::State::Error) media::play_pause();
     });
-    s_pause = transport(bar, 89, LV_SYMBOL_PAUSE, 42, [](lv_event_t *) { audio::pause(); });
-    transport(bar, 130, LV_SYMBOL_STOP, 42, [](lv_event_t *) { audio::stop(); });
-    transport(bar, 171, LV_SYMBOL_NEXT, 42, [](lv_event_t *) { tune(s_current + 1); });
+    s_pause = transport(bar, 89, LV_SYMBOL_PAUSE, 42, [](lv_event_t *) {
+        if (audio::status().state != audio::State::Paused) media::play_pause();
+    });
+    transport(bar, 130, LV_SYMBOL_STOP, 42, [](lv_event_t *) { media::stop(); });
+    transport(bar, 171, LV_SYMBOL_NEXT, 42, [](lv_event_t *) { s_selected = -1, media::next(); });
     s_seek[0] = transport(bar, 219, "<<15", 42, [](lv_event_t *) {
         const audio::Status st = audio::status();
-        audio::seek(st.position_ms > 15000 ? st.position_ms - 15000 : 0);
+        audio::seek(st.position_ms > uint32_t(app::PODCAST_SEEK_SHORT_S) * 1000 ? st.position_ms - app::PODCAST_SEEK_SHORT_S * 1000 : 0);
     });
-    s_seek[1] = transport(bar, 260, "30>>", 42, [](lv_event_t *) { audio::seek(audio::status().position_ms + 30000); });
-    lv_obj_t *fav = transport(bar, 308, "FAV", 54, [](lv_event_t *) {});
-    lv_obj_add_state(fav, LV_STATE_DISABLED);  // favorites arrive with the station directory (Phase 7)
-    lv_obj_t *mode = transport(bar, 381, "RADIO", 92, [](lv_event_t *) {});
-    lv_obj_set_style_text_color(lv_obj_get_child(mode, 0), rgb(AMBER), 0);
+    s_seek[1] = transport(bar, 260, "30>>", 42, [](lv_event_t *) {
+        audio::seek(audio::status().position_ms + app::PODCAST_SEEK_LONG_S * 1000);
+    });
+    s_fav = transport(bar, 308, "FAV " LV_SYMBOL_OK, 54, [](lv_event_t *) { media::toggle_favorite(); });
+    s_mode = transport(bar, 381, "RADIO", 92, [](lv_event_t *) {
+        nav(media::now().mode == media::Mode::Radio ? Page::PL : Page::POD);
+    });
+    lv_obj_set_style_text_color(lv_obj_get_child(s_mode, 0), rgb(AMBER), 0);
 
     // Quick playlist preview: three rows visible, scrolls.
     s_preview = list(tile, 5, 230, 470, 85);
@@ -209,23 +242,17 @@ void player_build(lv_obj_t *tile)
     refresh(nullptr);
 }
 
-void player_tune(int station) { tune(station); }
-int player_station() { return s_current; }
-
 void player_encoder(int steps, bool click, bool long_press)
 {
     if (long_press) return nav(Page::PL);
     const bool dial = settings::get().encoder_dial == settings::EncoderDial::Station;
     if (steps) {
-        if (dial) {
-            s_selected = std::clamp(s_selected + steps, 0, STATION_COUNT - 1);
-        } else {
-            audio::set_volume(audio::volume() + steps * 2);
-        }
+        if (dial) s_selected = std::clamp((s_selected < 0 ? current_index() : s_selected) + steps, 0, std::max(0, preview_count() - 1));
+        else audio::set_volume(audio::volume() + steps * 2);
     }
     if (click) {
-        if (dial && s_selected != s_current) tune(s_selected);
-        else play_pause();
+        if (dial && s_selected >= 0 && s_selected != current_index()) play_index(s_selected);
+        else media::play_pause();
     }
 }
 

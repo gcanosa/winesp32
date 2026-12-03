@@ -160,7 +160,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
         code = esp_http_client_get_status_code(c);
         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
             esp_http_client_set_redirection(c);  // resolves relative Location headers too
-            char next[512];
+            static char next[2048];  // tracking redirect URLs run to 500+ characters
             esp_http_client_get_url(c, next, sizeof next);
             ESP_LOGI(TAG, "redirect %d -> %s", code, next);
             url = next;

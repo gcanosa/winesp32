@@ -29,6 +29,7 @@ void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // ab
 void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
 lv_obj_t *screen();                                 // a new chassis-colored screen
 lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, Bevel b, int bevel_width = 1);
+lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h);  // transparent, not scrollable
 lv_obj_t *hbox(lv_obj_t *parent, int gap);  // transparent flex row sized to its content
 lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color = LABEL, const lv_font_t *font = FONT_UI);
 lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font_t *font = FONT_UI);
@@ -62,8 +63,6 @@ lv_obj_t *main_screen();
 // ---------------------------------------------------------------------------------------------- screens
 void player_build(lv_obj_t *tile);
 void player_encoder(int steps, bool click, bool long_press);
-void player_tune(int station);
-int player_station();
 void weather_build(lv_obj_t *tile);
 void weather_encoder(int steps, bool click, bool long_press);
 void weather_show_city(int index, bool anim);
@@ -74,6 +73,7 @@ void show_tile(int column);  // 0 = player, 1 = weather
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *pod_open();
+void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
 void wifi_back();          // encoder long press inside the Wi-Fi setup
 void input_init();           // encoder filter + idle screensaver

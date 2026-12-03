@@ -25,7 +25,7 @@ inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...capped at this; also used when the bitrate is unknown
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
-// ponytail: built-in station list until media_dir (Phase 7) brings the station directory and favorites.
+// Preloaded stations: copied into stations.json on first boot, then managed in PL / the Web Console.
 struct StationDef {
     const char *name, *genre, *url;
 };
@@ -42,7 +42,7 @@ inline constexpr const char *TEST_STREAM_URL = DEFAULT_STATIONS[0].url;  // diag
 inline constexpr char STREAM_USER_AGENT[] = "winamp-esp32/1.0";  // some stream servers reject requests without one
 inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
 inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
-inline constexpr int STREAM_MAX_REDIRECTS = 5;
+inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chains (podtrac, spotify...) run to 5
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;

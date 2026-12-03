@@ -1,0 +1,401 @@
+// media_dir runtime: in-memory lists under one mutex, saved as JSON files (storage::write) from the net task,
+// directory and RSS fetches, and the now-playing state that turns next/prev/play into audio::play() calls.
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <ctime>
+#include <mutex>
+
+#include "app_config.h"
+#include "audio.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "media.h"
+#include "media_logic.h"
+#include "net.h"
+#include "psa/crypto.h"
+#include "settings.h"
+#include "storage.h"
+
+namespace media {
+namespace {
+
+using namespace detail;
+const char *TAG = "media";
+constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podcasts.json", RESUME_FILE[] = "resume.json";
+constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200;
+constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
+
+enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4 };
+
+std::recursive_mutex s_mutex;
+std::vector<Station> s_stations;
+std::vector<Podcast> s_podcasts;
+ResumeDb s_db;
+Now s_now;
+std::vector<Episode> s_episodes;  // the list the current episode was started from
+std::atomic<uint8_t> s_dirty;
+std::atomic<uint32_t> s_revision;
+std::atomic<bool> s_save_queued;
+esp_timer_handle_t s_tick;
+
+void save_now()
+{
+    s_save_queued = false;
+    const uint8_t dirty = s_dirty.exchange(0);
+    std::string stations, podcasts, resume;
+    {
+        std::lock_guard lock(s_mutex);
+        if (dirty & STATIONS) stations = stations_to_json(s_stations);
+        if (dirty & PODCASTS) podcasts = podcasts_to_json(s_podcasts);
+        if (dirty & RESUME) resume = resume_to_json(s_db);
+    }
+    if (dirty & STATIONS) storage::write(STATIONS_FILE, stations);
+    if (dirty & PODCASTS) storage::write(PODCASTS_FILE, podcasts);
+    if (dirty & RESUME) storage::write(RESUME_FILE, resume);
+}
+
+void mark(uint8_t what)
+{
+    s_dirty |= what;
+    s_revision++;
+    if (!s_save_queued.exchange(true)) net::post(save_now);
+}
+
+void add_history(const std::string &title, const std::string &url, const std::string &podcast)
+{
+    std::erase_if(s_db.history, [&](const HistoryItem &h) { return h.url == url; });
+    s_db.history.insert(s_db.history.begin(), {title, url, podcast, int64_t(time(nullptr))});
+    if (s_db.history.size() > MAX_HISTORY) s_db.history.resize(MAX_HISTORY);
+    mark(RESUME);
+}
+
+// Stores (or clears, when finished) the playing episode's position. Caller holds the lock.
+void remember_position(const audio::Status &st)
+{
+    if (s_now.mode != Mode::Podcast || st.url != s_now.episode.url || st.url.empty()) return;
+    const bool finished = st.ended || (st.duration_ms > FINISHED_TAIL_MS && st.position_ms + FINISHED_TAIL_MS >= st.duration_ms);
+    auto it = s_db.positions.find(st.url);
+    if (finished) {
+        if (it == s_db.positions.end()) return;
+        s_db.positions.erase(it);
+    } else {
+        if (st.position_ms < 5000 || (it != s_db.positions.end() && it->second == st.position_ms)) return;
+        if (it == s_db.positions.end() && s_db.positions.size() >= MAX_POSITIONS) s_db.positions.erase(s_db.positions.begin());
+        s_db.positions[st.url] = st.position_ms;
+    }
+    mark(RESUME);
+}
+
+void tick(void *)
+{
+    static uint32_t n;
+    const audio::Status st = audio::status();
+    std::lock_guard lock(s_mutex);
+    // Save every RESUME_SAVE_INTERVAL_S while playing, and right away on pause / stop / end.
+    const bool playing = st.state == audio::State::Playing;
+    if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
+}
+
+void set_now_station(int index)
+{
+    const Station &s = s_stations[index];
+    s_now = {};
+    s_now.mode = Mode::Radio;
+    s_now.station = index;
+    s_now.title = s.name;
+    s_now.subtitle = s.genre;
+    s_now.favorite = s.favorite;
+    s_revision++;
+}
+
+std::string sha1_hex(const std::string &text)
+{
+    uint8_t hash[20];
+    size_t len = 0;
+    psa_crypto_init();  // no-op once initialized
+    if (psa_hash_compute(PSA_ALG_SHA_1, reinterpret_cast<const uint8_t *>(text.data()), text.size(), hash, sizeof hash, &len) != PSA_SUCCESS)
+        return {};
+    char hex[41];
+    for (int i = 0; i < 20; i++) snprintf(hex + i * 2, 3, "%02x", hash[i]);
+    return hex;
+}
+
+template <typename T, typename Key> int append_new(std::vector<T> &to, std::vector<T> from, Key key)
+{
+    int added = 0;
+    for (T &item : from) {
+        if (std::any_of(to.begin(), to.end(), [&](const T &t) { return key(t) == key(item); })) continue;
+        to.push_back(std::move(item));
+        added++;
+    }
+    return added;
+}
+
+}  // namespace
+
+void init()
+{
+    const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE);
+    {
+        std::lock_guard lock(s_mutex);
+        s_stations = stations_from_json(st.c_str());
+        if (st.empty())  // first boot: preloaded list
+            for (const app::StationDef &d : app::DEFAULT_STATIONS) s_stations.push_back({d.name, d.url, d.genre, "", false});
+        s_podcasts = podcasts_from_json(pods.c_str());
+        s_db = resume_from_json(res.c_str());
+        if (!s_stations.empty()) set_now_station(0);
+    }
+    ESP_LOGI(TAG, "%u stations, %u podcasts, %u resume positions", unsigned(s_stations.size()), unsigned(s_podcasts.size()),
+             unsigned(s_db.positions.size()));
+    esp_timer_create_args_t args = {};
+    args.callback = tick;
+    args.name = "media";
+    esp_timer_create(&args, &s_tick);
+    esp_timer_start_periodic(s_tick, 1000000);
+}
+
+uint32_t revision() { return s_revision; }
+
+// ---------------------------------------------------------------------------------------------- stations
+
+std::vector<Station> stations()
+{
+    std::lock_guard lock(s_mutex);
+    return s_stations;
+}
+
+void set_stations(std::vector<Station> list)
+{
+    std::lock_guard lock(s_mutex);
+    const std::string playing = s_now.mode == Mode::Radio && s_now.station >= 0 && s_now.station < int(s_stations.size())
+                                    ? s_stations[s_now.station].url : "";
+    s_stations = std::move(list);
+    if (s_now.mode == Mode::Radio) {  // keep pointing at the same station after a reorder
+        s_now.station = -1;
+        for (size_t i = 0; i < s_stations.size(); i++)
+            if (s_stations[i].url == playing) set_now_station(int(i));
+    }
+    mark(STATIONS);
+}
+
+void set_favorite(const std::string &url, bool on)
+{
+    std::lock_guard lock(s_mutex);
+    for (Station &s : s_stations)
+        if (s.url == url) s.favorite = on;
+    if (s_now.mode == Mode::Radio && s_now.station >= 0) s_now.favorite = s_stations[s_now.station].favorite;
+    mark(STATIONS);
+}
+
+std::vector<int> favorite_indexes()
+{
+    std::lock_guard lock(s_mutex);
+    std::vector<int> out;
+    for (size_t i = 0; i < s_stations.size(); i++)
+        if (s_stations[i].favorite) out.push_back(int(i));
+    return out;
+}
+
+std::string export_m3u() { return to_m3u(stations()); }
+std::string export_json() { return stations_to_json(stations()); }
+
+int import_m3u(const std::string &text)
+{
+    std::lock_guard lock(s_mutex);
+    const int added = append_new(s_stations, from_m3u(text), [](const Station &s) { return s.url; });
+    if (added) mark(STATIONS);
+    return added;
+}
+
+int import_json(const std::string &text)
+{
+    std::lock_guard lock(s_mutex);
+    const int added = append_new(s_stations, stations_from_json(text.c_str()), [](const Station &s) { return s.url; });
+    if (added) mark(STATIONS);
+    return added;
+}
+
+// ---------------------------------------------------------------------------------------------- podcasts
+
+std::vector<Podcast> subscriptions()
+{
+    std::lock_guard lock(s_mutex);
+    return s_podcasts;
+}
+
+void subscribe(const Podcast &p)
+{
+    std::lock_guard lock(s_mutex);
+    if (append_new(s_podcasts, {p}, [](const Podcast &x) { return x.feed_url; })) mark(PODCASTS);
+}
+
+void unsubscribe(const std::string &feed_url)
+{
+    std::lock_guard lock(s_mutex);
+    if (std::erase_if(s_podcasts, [&](const Podcast &p) { return p.feed_url == feed_url; })) mark(PODCASTS);
+}
+
+bool subscribed(const std::string &feed_url)
+{
+    std::lock_guard lock(s_mutex);
+    return std::any_of(s_podcasts.begin(), s_podcasts.end(), [&](const Podcast &p) { return p.feed_url == feed_url; });
+}
+
+std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error)
+{
+    net::Headers headers;
+    if (dir == Directory::PodcastIndex) {
+        const settings::Settings conf = settings::get();
+        if (conf.podcast_index_key.empty() || conf.podcast_index_secret.empty()) {
+            *error = "Podcast Index needs an API key and secret (Web Console > Podcasts)";
+            return {};
+        }
+        const std::string now = std::to_string(time(nullptr));
+        headers = {{"X-Auth-Key", conf.podcast_index_key},
+                   {"X-Auth-Date", now},
+                   {"Authorization", sha1_hex(conf.podcast_index_key + conf.podcast_index_secret + now)}};
+    }
+    const net::Response r = net::get(search_url(dir, query), 256 * 1024, headers);
+    if (!r.ok()) {
+        *error = r.error;
+        return {};
+    }
+    std::vector<Podcast> out = parse_search(dir, r.body.c_str());
+    if (out.empty()) *error = "no podcasts found";
+    return out;
+}
+
+bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error)
+{
+    net::Response r = net::get(feed_url, app::RSS_MAX_BYTES);
+    if (!r.ok()) {
+        *error = r.error;
+        return false;
+    }
+    const bool ok = parse_rss(r.body, out, app::RSS_MAX_EPISODES);
+    if (!ok) *error = "not a podcast feed";
+    else if (out.episodes.empty()) *error = "feed has no audio episodes";
+    return ok && !out.episodes.empty();
+}
+
+// ------------------------------------------------------------------------------------- resume / history
+
+uint32_t resume_ms(const std::string &url)
+{
+    std::lock_guard lock(s_mutex);
+    const auto it = s_db.positions.find(url);
+    return it == s_db.positions.end() ? 0 : it->second;
+}
+
+std::vector<HistoryItem> history()
+{
+    std::lock_guard lock(s_mutex);
+    return s_db.history;
+}
+
+// ------------------------------------------------------------------------------------------ now playing
+
+Now now()
+{
+    std::lock_guard lock(s_mutex);
+    return s_now;
+}
+
+std::vector<Episode> episodes()
+{
+    std::lock_guard lock(s_mutex);
+    return s_episodes;
+}
+
+void play_station(int index)
+{
+    std::string url;
+    {
+        std::lock_guard lock(s_mutex);
+        if (s_stations.empty()) return;
+        remember_position(audio::status());
+        index = (index % int(s_stations.size()) + int(s_stations.size())) % int(s_stations.size());
+        set_now_station(index);
+        url = s_stations[index].url;
+        add_history(s_now.title, url, "");
+    }
+    audio::play(url);
+}
+
+void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index)
+{
+    if (index < 0 || index >= int(episodes.size())) return;
+    std::string url;
+    uint32_t start = 0;
+    {
+        std::lock_guard lock(s_mutex);
+        remember_position(audio::status());
+        s_episodes = episodes;
+        s_now = {};
+        s_now.mode = Mode::Podcast;
+        s_now.podcast = p;
+        s_now.episode = episodes[index];
+        s_now.episode_index = index;
+        s_now.title = s_now.episode.title;
+        s_now.subtitle = p.title;
+        s_revision++;
+        url = s_now.episode.url;
+        const auto it = s_db.positions.find(url);
+        if (it != s_db.positions.end()) start = it->second;
+        add_history(s_now.title, url, p.title);
+    }
+    audio::play(url, start);
+}
+
+void next()
+{
+    Now n = now();
+    if (n.mode == Mode::Radio) return play_station(n.station + 1);
+    play_episode(n.podcast, episodes(), std::min(n.episode_index + 1, int(episodes().size()) - 1));
+}
+
+void prev()
+{
+    Now n = now();
+    if (n.mode == Mode::Radio) return play_station(n.station - 1);
+    play_episode(n.podcast, episodes(), std::max(n.episode_index - 1, 0));
+}
+
+void play_pause()
+{
+    const audio::Status st = audio::status();
+    switch (st.state) {
+    case audio::State::Paused: return audio::resume();
+    case audio::State::Stopped:
+    case audio::State::Error: {
+        const Now n = now();
+        if (n.mode == Mode::Podcast && n.episode_index >= 0) return play_episode(n.podcast, episodes(), n.episode_index);
+        return play_station(std::max(0, n.station));
+    }
+    default: {
+        std::lock_guard lock(s_mutex);
+        remember_position(st);
+    }
+        audio::pause();  // live streams stop, files pause
+    }
+}
+
+void stop()
+{
+    {
+        std::lock_guard lock(s_mutex);
+        remember_position(audio::status());
+    }
+    audio::stop();
+}
+
+void toggle_favorite()
+{
+    const Now n = now();
+    if (n.mode != Mode::Radio || n.station < 0) return;
+    const std::vector<Station> list = stations();
+    if (n.station < int(list.size())) set_favorite(list[n.station].url, !list[n.station].favorite);
+}
+
+}  // namespace media

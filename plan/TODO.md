@@ -71,7 +71,6 @@ Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui
 - [x] Screensaver: Weather after N idle minutes (setting), optional during playback, cycles cities every 20 s, first touch only wakes
 - [x] Wi-Fi setup restyled with the theme; reachable from CFG → Wi-Fi
 - [ ] Verify on hardware: layout vs mockup at 480×320, fonts readable, swipes (cards and cities), encoder routing, screensaver wake, frame rate with the spectrum running while audio plays
-- ponytail: `app::DEFAULT_STATIONS` (6 SomaFM streams) stands in for the station directory; FAV is disabled until Phase 7.
 
 ## Phase 6b: HLS (.m3u8) streams (`audio_engine`)
 Builds clean; parser host-tested and checked against live iHeart (packed AAC) and Radio France FIP (MPEG-TS) playlists.
@@ -81,10 +80,14 @@ Builds clean; parser host-tested and checked against live iHeart (packed AAC) an
 - [ ] Verify on hardware: FIP (last built-in station) plays continuously for 10 min, no gaps at segment boundaries
 
 ## Phase 7: `media_dir`
-- [ ] Station list (preloaded + user), favorites
-- [ ] iTunes Search, Podcast Index, Fyyd clients; manual RSS URL
-- [ ] RSS/XML parser (PSRAM), episode list
-- [ ] Resume positions + history persistence
+Builds clean; pure logic host-tested (`components/media_dir/test/media_logic_test.cpp`) and checked against live iTunes / Fyyd search results and the Radiolab (5 MB) and Planet Money feeds.
+- [x] Station list (preloaded from `app::DEFAULT_STATIONS` on first boot, then `stations.json`), favorites, M3U / JSON import + export
+- [x] iTunes Search, Podcast Index (SHA-1 auth via PSA, key/secret in settings), Fyyd; manual RSS URL
+- [x] RSS parser (CDATA, entities, itunes:duration, enclosure), newest 50 episodes even for oldest-first feeds
+- [x] Resume positions (saved every 15 s and on pause/stop, cleared when finished) and history, `resume.json`
+- [x] Files on SD (`/sdcard/winamp/`), LittleFS `/storage` when there is no card (NVS is too small for these)
+- [x] UI: Player runs on `media::` (RADIO / PODCAST mode, FAV, preview = stations or episodes), PL tabs (Favorites / Stations / Podcasts), POD (keyboard search, directory choice, RSS URL, episodes with resume marks, subscribe)
+- [ ] Verify on hardware: search + play an episode, resume after reboot, 5 MB feed loads (truncated at 2 MB, newest kept), redirect chains (podtrac/spotify, 5 hops) play
 
 ## Phase 8: `weather_service`
 - [ ] IP geolocation (ipwho.is / ip-api.com)

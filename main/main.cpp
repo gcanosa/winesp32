@@ -5,8 +5,11 @@
 #include "esp_log.h"
 #include "sdkconfig.h"
 #include "esp_ota_ops.h"
+#include "media.h"
+#include "net.h"
 #include "nvs_flash.h"
 #include "settings.h"
+#include "storage.h"
 #include "ui.h"
 #include "wifi.h"
 #include "wifi_setup.h"
@@ -44,8 +47,11 @@ extern "C" void app_main()
 
     ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
     settings::init();               // after SD mount
+    storage::init();                // LittleFS: data files when there is no SD card
+    net::init();                    // background HTTP jobs (podcasts, weather)
     ESP_ERROR_CHECK(wifi::init());
     ESP_ERROR_CHECK(audio::init());
+    media::init();                  // stations, podcasts, resume positions
     if (bsp::lock()) {
         ui::start();
 #if CONFIG_WINAMP_BOOT_DIAGNOSTICS

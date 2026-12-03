@@ -304,6 +304,13 @@ lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, Bevel b, int bevel
     return p;
 }
 
+lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h)
+{
+    lv_obj_t *b = canvas_obj(parent, w, h);
+    lv_obj_set_pos(b, x, y);
+    return b;
+}
+
 lv_obj_t *hbox(lv_obj_t *parent, int gap)
 {
     lv_obj_t *b = canvas_obj(parent, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
