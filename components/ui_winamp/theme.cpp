@@ -9,6 +9,12 @@
 #include "ui_internal.h"
 #include "wifi.h"
 
+extern "C" {
+LV_FONT_DECLARE(font_latin_10)  // fonts/font_latin_*.c, made by tools/gen_fonts.sh
+LV_FONT_DECLARE(font_latin_12)
+LV_FONT_DECLARE(font_latin_16)
+}
+
 namespace ui {
 namespace {
 
@@ -277,6 +283,20 @@ void bevel(lv_obj_t *obj, Bevel b, int width)
         fill(L, a.x1, a.y2 - w + 1, W, w, br);
         fill(L, a.x2 - w + 1, a.y1, w, H, br);
     }, LV_EVENT_DRAW_POST, reinterpret_cast<void *>(v));
+}
+
+lv_font_t font_ui, font_small, font_mono, font_big;
+
+void init_fonts()
+{
+    const auto with = [](lv_font_t &dst, const lv_font_t &base, const lv_font_t &latin) {
+        dst = base;
+        dst.fallback = &latin;
+    };
+    with(font_ui, lv_font_montserrat_12, font_latin_12);
+    with(font_small, lv_font_montserrat_10, font_latin_10);
+    with(font_mono, lv_font_unscii_8, font_latin_10);  // ponytail: smooth glyphs inside a pixel font; an Unscii TTF build would match
+    with(font_big, lv_font_unscii_16, font_latin_16);
 }
 
 lv_obj_t *screen()
@@ -598,13 +618,13 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
         const char *text;
         Page page;
     };
-    static const Nav menu[] = {{"PL", Page::PL}, {"POD", Page::POD}, {"WTH", Page::Weather}, {"CFG", Page::CFG}};
+    static const Nav menu[] = {{"PL", Page::PL}, {"POD", Page::POD}, {"WTH", Page::Weather}, {"NEWS", Page::News}, {"CFG", Page::CFG}};
     static const Nav player[] = {{"PLAYER", Page::Player}};
     if (active == Page::WiFi) return bar;  // the Wi-Fi setup manages its own exits
-    const bool weather = active == Page::Weather;
-    for (const Nav &n : weather ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
-        lv_obj_t *b = button(bar, n.text, weather ? 54 : 32, 18, FONT_SMALL);
-        if (n.page == active) lv_obj_add_state(b, LV_STATE_CHECKED);
+    const bool card = active == Page::Weather || active == Page::News;  // swipe cards get one PLAYER button
+    for (const Nav &n : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
+        lv_obj_t *b = button(bar, n.text, card ? 54 : n.page == Page::News ? 36 : 32, 18, FONT_SMALL);
+        if (n.page == active || (active == Page::Story && n.page == Page::News)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));
     }

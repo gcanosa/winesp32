@@ -23,6 +23,9 @@ int main()
     s.encoder_dial = EncoderDial::Station;
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
+    s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
+    s.news_refresh_min = 60;
+    s.news_mark_new = false;
     assert(from_json(to_json(s).c_str()) == s);
 
     // Out-of-range values clamp, extra cities are dropped, unknown enum names and keys are ignored.
@@ -30,6 +33,10 @@ int main()
         "cities": [{"name": "a"}, {"name": ""}, {"name": "b", "lat": 123}, {"name": "c"}, {"name": "d"}, {"name": "e"}]})");
     assert(c.volume == app::MAX_VOLUME && c.brightness == 5 && c.audio_output == d.audio_output);
     assert(c.cities.size() == 4 && c.cities[1].name == "b" && c.cities[1].lat == 90 && c.cities[3].name == "d");
+    const Settings n = from_json(R"({"news_refresh_min": 1, "news_max_items": 999, "news_feeds": [{"name": "no url"},
+        {"url": "u1"}, {"url": "u2"}, {"url": "u3"}, {"url": "u4"}, {"url": "u5"}, {"url": "u6"}, {"url": "u7"}, {"url": "u8"}, {"url": "u9"}]})");
+    assert(n.news_refresh_min == 15 && n.news_max_items == 50 && n.news_mark_new == d.news_mark_new);
+    assert(int(n.news_feeds.size()) == app::NEWS_MAX_FEEDS && n.news_feeds[0].url == "u1");
 
     std::puts("settings_json: OK");
 }

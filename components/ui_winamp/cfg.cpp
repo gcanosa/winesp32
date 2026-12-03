@@ -11,6 +11,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "net.h"
+#include "news.h"
 #include "settings.h"
 #include "weather.h"
 #include "ui_internal.h"
@@ -20,8 +21,8 @@
 namespace ui {
 namespace {
 
-enum Tab { WIFI, AUDIO, DISPLAY, WEATHER, SYSTEM, TAB_COUNT };
-const char *const TAB_NAMES[TAB_COUNT] = {"Wi-Fi", "Audio", "Display", "Weather", "System"};
+enum Tab { WIFI, AUDIO, DISPLAY, WEATHER, NEWS, SYSTEM, TAB_COUNT };
+const char *const TAB_NAMES[TAB_COUNT] = {"Wi-Fi", "Audio", "Display", "Weather", "News", "System"};
 
 lv_obj_t *s_body, *s_tabs[TAB_COUNT];
 lv_group_t *s_group;
@@ -33,6 +34,7 @@ lv_obj_t *s_live_labels[6];
 
 void show_tab(Tab t);
 void city_search();
+void feed_entry();
 
 // One row: fixed-width label, then the controls (returned container).
 lv_obj_t *row(const char *name)
@@ -195,6 +197,62 @@ void tab_weather(const settings::Settings &s)
     check(row("AUTO-CYCLE 20S"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
 }
 
+int index_of(std::initializer_list<int> values, int v, int fallback)
+{
+    int i = 0;
+    for (int x : values) {
+        if (x == v) return i;
+        i++;
+    }
+    return fallback;
+}
+
+void tab_news(const settings::Settings &s)
+{
+    static constexpr int MINUTES[] = {15, 30, 60, 120}, COUNTS[] = {20, 30, 50};
+    lv_obj_t *every = row("REFRESH");
+    seg(every, {"15", "30", "60", "120"}, index_of({15, 30, 60, 120}, s.news_refresh_min, 1),
+        [](int i) { set([i](settings::Settings &s) { s.news_refresh_min = MINUTES[i]; }); });
+    label(every, "MIN", LABEL, FONT_SMALL);
+    lv_obj_add_event_cb(button(every, LV_SYMBOL_REFRESH " Now", 56, 20, FONT_SMALL), [](lv_event_t *) { news::refresh(); },
+                        LV_EVENT_CLICKED, nullptr);
+    seg(row("HEADLINES"), {"20", "30", "50"}, index_of({20, 30, 50}, s.news_max_items, 1), [](int i) {
+        set([i](settings::Settings &s) { s.news_max_items = COUNTS[i]; });
+        news::refresh();
+    });
+    check(row("NEW MARKS"), s.news_mark_new, [](bool on) {
+        set([on](settings::Settings &s) { s.news_mark_new = on; });
+        news_rebuild();
+    });
+    const std::vector<news::FeedState> feeds = news::feeds();
+    for (int i = 0; i < int(feeds.size()); i++) {
+        const news::FeedState &f = feeds[i];
+        lv_obj_t *r = row(i == 0 ? "FEEDS" : "");
+        lv_obj_t *name = pill(r, nullptr);
+        lv_label_set_text(name, f.name.c_str());
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(name, 170);
+        lv_obj_t *st = label(r, "", f.ok ? GREEN : f.fetched ? AMBER : LABEL, FONT_SMALL);
+        if (f.ok) lv_label_set_text_fmt(st, LV_SYMBOL_OK " %d", f.items);
+        else lv_label_set_text(st, f.fetched ? f.error.c_str() : "--");
+        lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(st, 90);
+        lv_obj_add_event_cb(button(r, LV_SYMBOL_TRASH, 30, 20, FONT_SMALL), [](lv_event_t *e) {
+            news::remove_feed(int(uintptr_t(lv_event_get_user_data(e))));
+            news_rebuild();
+            defer([] { show_tab(NEWS); });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
+    if (int(feeds.size()) < app::NEWS_MAX_FEEDS)
+        lv_obj_add_event_cb(button(row(feeds.empty() ? "FEEDS" : ""), LV_SYMBOL_PLUS " Add feed...", 100, 20, FONT_SMALL),
+                            [](lv_event_t *) { defer(feed_entry); }, LV_EVENT_CLICKED, nullptr);
+    static uint32_t shown;  // feed results arrive in the background: redraw when they change
+    shown = news::revision();
+    s_live = [] {
+        if (news::revision() != shown) show_tab(NEWS);
+    };
+}
+
 void tab_system(const settings::Settings &)
 {
     lv_obj_t *fw = row("FIRMWARE");
@@ -276,6 +334,40 @@ void city_search()
     lv_group_set_default(nullptr);
 }
 
+void feed_entry()
+{
+    text_entry(body_view(), "Feed URL (RSS or Atom)", "https://", [](const std::string *text) {
+        if (!text || text->empty() || *text == "https://") return show_tab(NEWS);
+        lv_obj_center(label(body_view(), "Checking the feed...", GREEN));
+        lv_group_set_default(nullptr);
+        net::post([gen = s_gen, url = *text] {
+            std::string error;
+            const bool ok = news::add_feed(url, &error);
+            if (!bsp::lock()) return;
+            if (gen == s_gen) {
+                if (ok) {
+                    news_rebuild();
+                    show_tab(NEWS);
+                } else {
+                    lv_obj_t *v = body_view();
+                    lv_obj_t *head = hbox(v, 6);
+                    lv_obj_add_event_cb(button(head, LV_SYMBOL_LEFT " Back", 60, 20, FONT_SMALL),
+                                        [](lv_event_t *) { defer([] { show_tab(NEWS); }); }, LV_EVENT_CLICKED, nullptr);
+                    lv_obj_add_event_cb(button(head, "Try again", 70, 20, FONT_SMALL), [](lv_event_t *) { defer(feed_entry); },
+                                        LV_EVENT_CLICKED, nullptr);
+                    lv_obj_t *msg = label(v, ("Not added: " + error).c_str(), AMBER, FONT_UI);
+                    lv_obj_set_pos(msg, 0, 34);
+                    lv_obj_set_width(msg, 450);
+                    lv_label_set_long_mode(msg, LV_LABEL_LONG_MODE_WRAP);
+                    lv_group_set_default(nullptr);
+                }
+            }
+            bsp::unlock();
+        });
+    });
+    lv_group_set_default(nullptr);
+}
+
 void show_tab(Tab t)
 {
     s_gen++;
@@ -290,6 +382,7 @@ void show_tab(Tab t)
     case AUDIO: tab_audio(conf); break;
     case DISPLAY: tab_display(conf); break;
     case WEATHER: tab_weather(conf); break;
+    case NEWS: tab_news(conf); break;
     default: tab_system(conf); break;
     }
     lv_group_set_default(nullptr);
@@ -307,7 +400,7 @@ lv_obj_t *cfg_open()
     lv_obj_t *tabs = hbox(scr, 2);
     lv_obj_set_pos(tabs, 5, 29);
     for (int i = 0; i < TAB_COUNT; i++) {
-        s_tabs[i] = button(tabs, TAB_NAMES[i], 92, 20, FONT_SMALL);
+        s_tabs[i] = button(tabs, TAB_NAMES[i], 76, 20, FONT_SMALL);
         lv_obj_add_event_cb(s_tabs[i], [](lv_event_t *e) { show_tab(Tab(uintptr_t(lv_event_get_user_data(e)))); },
                             LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }

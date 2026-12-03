@@ -1,6 +1,8 @@
-// Navigation: one main screen holds the Player / Weather tileview; PL, POD, CFG and Diagnostics are separate
+// Navigation: one main screen holds the Player / Weather / News tileview; PL, POD, CFG and Diagnostics are separate
 // screens built on open and deleted on close, so only one submenu's objects exist at a time.
 #include "ui.h"
+
+#include <algorithm>
 
 #include "bsp.h"
 #include "ui_internal.h"
@@ -14,7 +16,9 @@ Page s_page = Page::Player;
 lv_obj_t *s_sub;
 lv_group_t *s_sub_group;
 
-Page tile_page() { return lv_obj_get_x(lv_tileview_get_tile_active(s_tv)) == 0 ? Page::Player : Page::Weather; }
+constexpr Page CARDS[] = {Page::Player, Page::Weather, Page::News};  // tileview columns, left to right
+
+Page tile_page() { return CARDS[std::clamp(int(lv_obj_get_x(lv_tileview_get_tile_active(s_tv)) / 480), 0, 2)]; }
 
 void close_sub()
 {
@@ -37,7 +41,7 @@ void set_page(Page p) { s_page = p; }
 void show_tile(int column)
 {
     lv_tileview_set_tile_by_index(s_tv, column, 0, LV_ANIM_ON);
-    if (!s_sub) s_page = column == 0 ? Page::Player : Page::Weather;
+    if (!s_sub) s_page = CARDS[column];
 }
 
 void submenu_opened(lv_obj_t *scr, lv_group_t *group)
@@ -57,6 +61,8 @@ void nav(Page to)
     switch (to) {
     case Page::Player: show_tile(0); break;
     case Page::Weather: show_tile(1); break;
+    case Page::News: show_tile(2); break;
+    case Page::Story: break;  // opened from the News card
     case Page::PL: s_page = to, pl_open(); break;
     case Page::POD: s_page = to, pod_open(); break;
     case Page::CFG: s_page = to, cfg_open(); break;
@@ -69,27 +75,31 @@ void back()
 {
     if (s_page == Page::WiFi) return wifi_back();
     if (s_sub) {
+        const bool story = s_page == Page::Story;
         close_sub();
-        show_tile(0);
-    } else if (s_page == Page::Weather) {
+        if (!story) show_tile(0);  // a story goes back to its card, menus to the player
+    } else if (s_page == Page::Weather || s_page == Page::News) {
         show_tile(0);
     }
 }
 
 void start()
 {
+    init_fonts();
     s_main = screen();
     s_tv = lv_tileview_create(s_main);
     lv_obj_remove_style_all(s_tv);
     lv_obj_set_size(s_tv, 480, 320);
     lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
     lv_obj_t *player = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
-    lv_obj_t *weather = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_LEFT);
+    lv_obj_t *weather = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
+    lv_obj_t *news = lv_tileview_add_tile(s_tv, 2, 0, LV_DIR_LEFT);
     lv_obj_add_event_cb(s_tv, [](lv_event_t *) {
         if (!s_sub && s_page != Page::WiFi) s_page = tile_page();
     }, LV_EVENT_VALUE_CHANGED, nullptr);
     player_build(player);
     weather_build(weather);
+    news_build(news);
     input_init();
     lv_screen_load(s_main);
 }

@@ -1,6 +1,7 @@
 // Encoder routing and idle screensaver (spec §2.3, §3.4).
 //   Player:   rotate = volume (or station dial), press = play/pause, long press = PL
 //   Weather:  rotate = city (wraps), press / long press = back to the player
+//   News:     rotate = headline, press = open the story, long press = back to the player
 //   Menus:    rotate = move focus, press = activate (LVGL group), long press = back
 // The filter runs inside the encoder's read in the LVGL task; actions run right after via lv_async_call, so they
 // can change screens and groups freely.
@@ -43,6 +44,7 @@ void run_actions(void *)
     switch (page()) {
     case Page::Player: player_encoder(steps, click, long_press); break;
     case Page::Weather: weather_encoder(steps, click, long_press); break;
+    case Page::News: news_encoder(steps, click, long_press); break;
     default:
         if (long_press) back();
         break;
@@ -66,7 +68,7 @@ void filter(int &steps, bool &pressed)
     if (steps || pressed) s_last_input = now;
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
-    const bool menu = !s_saver && page() != Page::Player && page() != Page::Weather;
+    const bool menu = !s_saver && page() != Page::Player && page() != Page::Weather && page() != Page::News;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {
         s_steps += menu ? 0 : steps;

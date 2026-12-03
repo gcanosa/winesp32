@@ -71,6 +71,16 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "screensaver_min", s.screensaver_min);
     cJSON_AddBoolToObject(r, "screensaver_during_playback", s.screensaver_during_playback);
     cJSON_AddBoolToObject(r, "screensaver_cycle", s.screensaver_cycle);
+    cJSON *feeds = cJSON_AddArrayToObject(r, "news_feeds");
+    for (const NewsFeed &f : s.news_feeds) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", f.name.c_str());
+        cJSON_AddStringToObject(o, "url", f.url.c_str());
+        cJSON_AddItemToArray(feeds, o);
+    }
+    cJSON_AddNumberToObject(r, "news_refresh_min", s.news_refresh_min);
+    cJSON_AddNumberToObject(r, "news_max_items", s.news_max_items);
+    cJSON_AddBoolToObject(r, "news_mark_new", s.news_mark_new);
     cJSON_AddStringToObject(r, "podcast_index_key", s.podcast_index_key.c_str());
     cJSON_AddStringToObject(r, "podcast_index_secret", s.podcast_index_secret.c_str());
 
@@ -105,6 +115,15 @@ Settings from_json(const char *json)
     s.screensaver_min = get_int(r, "screensaver_min", d.screensaver_min, 0, 240);
     s.screensaver_during_playback = get_bool(r, "screensaver_during_playback", d.screensaver_during_playback);
     s.screensaver_cycle = get_bool(r, "screensaver_cycle", d.screensaver_cycle);
+    cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(r, "news_feeds"))
+    {
+        if (s.news_feeds.size() == size_t(app::NEWS_MAX_FEEDS)) break;
+        NewsFeed f{get_str(c, "name", ""), get_str(c, "url", "")};
+        if (!f.url.empty()) s.news_feeds.push_back(std::move(f));
+    }
+    s.news_refresh_min = get_int(r, "news_refresh_min", d.news_refresh_min, 15, 120);
+    s.news_max_items = get_int(r, "news_max_items", d.news_max_items, 10, 50);
+    s.news_mark_new = get_bool(r, "news_mark_new", d.news_mark_new);
     s.podcast_index_key = get_str(r, "podcast_index_key", d.podcast_index_key);
     s.podcast_index_secret = get_str(r, "podcast_index_secret", d.podcast_index_secret);
     return s;

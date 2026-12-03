@@ -8,6 +8,7 @@
 
 #include "app_config.h"
 #include "cJSON.h"
+#include "xml.h"
 
 namespace media::detail {
 namespace {
@@ -37,75 +38,11 @@ const cJSON *array_in(const cJSON *root, const char *key)
     return cJSON_IsArray(a) ? a : nullptr;
 }
 
-std::string_view trim(std::string_view s)
-{
-    while (!s.empty() && std::isspace(uint8_t(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(uint8_t(s.back()))) s.remove_suffix(1);
-    return s;
-}
-
-bool iequals_prefix(std::string_view s, std::string_view prefix)
-{
-    if (s.size() < prefix.size()) return false;
-    for (size_t i = 0; i < prefix.size(); i++)
-        if (std::tolower(uint8_t(s[i])) != std::tolower(uint8_t(prefix[i]))) return false;
-    return true;
-}
-
-void append_utf8(std::string &out, unsigned long cp)
-{
-    if (cp < 0x80) out += char(cp);
-    else if (cp < 0x800) out += char(0xC0 | cp >> 6), out += char(0x80 | (cp & 0x3F));
-    else if (cp < 0x10000) out += char(0xE0 | cp >> 12), out += char(0x80 | (cp >> 6 & 0x3F)), out += char(0x80 | (cp & 0x3F));
-    else out += char(0xF0 | cp >> 18), out += char(0x80 | (cp >> 12 & 0x3F)), out += char(0x80 | (cp >> 6 & 0x3F)), out += char(0x80 | (cp & 0x3F));
-}
-
-// Text of the first <tag ...>...</tag> in s ("" if absent). Only matches the exact tag name.
-std::string_view tag_text(std::string_view s, std::string_view tag)
-{
-    for (size_t at = 0; (at = s.find('<', at)) != std::string_view::npos; at++) {
-        if (s.substr(at + 1, tag.size()) != tag) continue;
-        const char after = at + 1 + tag.size() < s.size() ? s[at + 1 + tag.size()] : 0;
-        if (after != '>' && after != ' ' && after != '/' && after != '\t' && after != '\n' && after != '\r') continue;
-        const size_t open_end = s.find('>', at);
-        if (open_end == std::string_view::npos) return {};
-        if (s[open_end - 1] == '/') return {};  // <tag/>
-        const std::string close = "</" + std::string(tag) + ">";
-        const size_t end = s.find(close, open_end);
-        if (end == std::string_view::npos) return {};
-        return s.substr(open_end + 1, end - open_end - 1);
-    }
-    return {};
-}
-
-// Value of attribute `name` in the first <tag ...> element of s.
-std::string_view tag_attr(std::string_view s, std::string_view tag, std::string_view name)
-{
-    const size_t at = s.find("<" + std::string(tag));
-    if (at == std::string_view::npos) return {};
-    const std::string_view el = s.substr(at, s.find('>', at) - at);
-    for (size_t p = 0; (p = el.find(name, p)) != std::string_view::npos; p += name.size()) {
-        if (p == 0 || !std::isspace(uint8_t(el[p - 1]))) continue;
-        size_t q = p + name.size();
-        while (q < el.size() && std::isspace(uint8_t(el[q]))) q++;
-        if (q >= el.size() || el[q] != '=') continue;
-        q++;
-        while (q < el.size() && std::isspace(uint8_t(el[q]))) q++;
-        if (q >= el.size() || (el[q] != '"' && el[q] != '\'')) continue;
-        const size_t end = el.find(el[q], q + 1);
-        if (end == std::string_view::npos) return {};
-        return el.substr(q + 1, end - q - 1);
-    }
-    return {};
-}
-
-int month_number(std::string_view m)
-{
-    static const char *const names[] = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
-    for (int i = 0; i < 12; i++)
-        if (iequals_prefix(m, names[i])) return i + 1;
-    return 0;
-}
+using xml::iequals_prefix;
+using xml::month_number;
+using xml::tag_attr;
+using xml::tag_text;
+using xml::trim;
 
 }  // namespace
 
@@ -243,41 +180,6 @@ std::vector<Station> from_m3u(std::string_view text)
 
 // -------------------------------------------------------------------------------------------------- RSS
 
-std::string xml_unescape(std::string_view s)
-{
-    s = trim(s);
-    std::string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size();) {
-        if (s.compare(i, 9, "<![CDATA[") == 0) {
-            const size_t end = s.find("]]>", i + 9);
-            const size_t stop = end == std::string_view::npos ? s.size() : end;
-            out.append(s.substr(i + 9, stop - i - 9));
-            i = end == std::string_view::npos ? s.size() : end + 3;
-        } else if (s[i] == '&') {
-            const size_t semi = s.find(';', i);
-            const std::string_view ent = semi == std::string_view::npos || semi - i > 10 ? std::string_view{} : s.substr(i + 1, semi - i - 1);
-            if (ent == "amp") out += '&';
-            else if (ent == "lt") out += '<';
-            else if (ent == "gt") out += '>';
-            else if (ent == "quot") out += '"';
-            else if (ent == "apos") out += '\'';
-            else if (ent.size() > 1 && ent[0] == '#') {
-                const bool hex = ent[1] == 'x' || ent[1] == 'X';
-                append_utf8(out, strtoul(std::string(ent.substr(hex ? 2 : 1)).c_str(), nullptr, hex ? 16 : 10));
-            } else {
-                out += '&';
-                i++;
-                continue;
-            }
-            i = semi + 1;
-        } else {
-            out += s[i++];
-        }
-    }
-    return out;
-}
-
 uint32_t parse_duration(std::string_view s)
 {
     s = trim(s);
@@ -330,8 +232,8 @@ bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes)
     xml.remove_prefix(channel);
     const size_t first_item = xml.find("<item");
     const std::string_view head = xml.substr(0, first_item);
-    out.title = xml_unescape(tag_text(head, "title"));
-    out.author = xml_unescape(tag_text(head, "itunes:author"));
+    out.title = xml::unescape(tag_text(head, "title"));
+    out.author = xml::unescape(tag_text(head, "itunes:author"));
     std::vector<std::pair<int, Episode>> items;  // date key, episode
     for (size_t at = first_item; at != std::string_view::npos; at = xml.find("<item", at + 1)) {
         if (at + 5 < xml.size() && xml[at + 5] != '>' && xml[at + 5] != ' ') continue;  // <items>, <itemref>
@@ -339,13 +241,13 @@ bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes)
         if (end == std::string_view::npos) break;
         const std::string_view item = xml.substr(at, end - at);
         Episode e;
-        e.url = xml_unescape(tag_attr(item, "enclosure", "url"));
+        e.url = xml::unescape(tag_attr(item, "enclosure", "url"));
         if (e.url.empty()) continue;  // no audio
-        e.title = xml_unescape(tag_text(item, "title"));
-        const std::string date = xml_unescape(tag_text(item, "pubDate"));
+        e.title = xml::unescape(tag_text(item, "title"));
+        const std::string date = xml::unescape(tag_text(item, "pubDate"));
         e.date = short_date(date);
-        e.guid = xml_unescape(tag_text(item, "guid"));
-        e.duration_s = parse_duration(xml_unescape(tag_text(item, "itunes:duration")));
+        e.guid = xml::unescape(tag_text(item, "guid"));
+        e.duration_s = parse_duration(xml::unescape(tag_text(item, "itunes:duration")));
         items.emplace_back(date_key(date), std::move(e));
     }
     // Most feeds list newest first; some go oldest first. Order by date so the newest episodes are kept.

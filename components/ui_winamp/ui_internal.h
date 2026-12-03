@@ -16,11 +16,15 @@ inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0
                           SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E, UNLIT = 0x2A2A40, BTN_TOP = 0x323249;
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 
-// Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts.
-inline const lv_font_t *const FONT_UI = &lv_font_montserrat_12;
-inline const lv_font_t *const FONT_SMALL = &lv_font_montserrat_10;
-inline const lv_font_t *const FONT_MONO = &lv_font_unscii_8;
-inline const lv_font_t *const FONT_BIG = &lv_font_unscii_16;
+// Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts. Each is a copy of the LVGL
+// built-in with a `fallback` font (fonts/font_latin_*.c) for accented letters and typographic punctuation, so headlines
+// and stream titles in any Latin-script language render. init_fonts() fills them; call it before building any screen.
+extern lv_font_t font_ui, font_small, font_mono, font_big;
+inline const lv_font_t *const FONT_UI = &font_ui;
+inline const lv_font_t *const FONT_SMALL = &font_small;
+inline const lv_font_t *const FONT_MONO = &font_mono;
+inline const lv_font_t *const FONT_BIG = &font_big;
+void init_fonts();
 
 // ------------------------------------------------------------------------------------------------ widgets
 enum class Bevel : uint8_t { Raised, Sunken };
@@ -52,7 +56,7 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, PL, POD, CFG, WiFi, Diag };
+enum class Page : uint8_t { Player, Weather, News, Story, PL, POD, CFG, WiFi, Diag };
 
 // Title bar: Wi-Fi and power mini icons, centered title, PL/POD/WTH/CFG buttons (or a PLAYER button on weather).
 lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active);
@@ -73,7 +77,10 @@ void weather_show_city(int index, bool anim);
 void weather_rebuild();    // after a units change
 int weather_city_count();
 int weather_city();
-void show_tile(int column);  // 0 = player, 1 = weather
+void news_build(lv_obj_t *tile);
+void news_encoder(int steps, bool click, bool long_press);
+void news_rebuild();       // after the NEW marks setting changes
+void show_tile(int column);  // 0 = player, 1 = weather, 2 = news
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *pod_open();

@@ -74,9 +74,18 @@ inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
 inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
 inline constexpr int RSS_MAX_EPISODES = 50;
 
+// ---------------------------------------------------------------- news
+inline constexpr int NEWS_MAX_FEEDS = 8;
+inline constexpr int DEFAULT_NEWS_REFRESH_MIN = 30;    // 15, 30, 60 or 120
+inline constexpr int DEFAULT_NEWS_MAX_ITEMS = 30;      // headlines kept across all feeds (20, 30 or 50)
+inline constexpr bool DEFAULT_NEWS_MARK_NEW = true;    // NEW badge on headlines that arrived since the card was last seen
+inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download; a cut-off feed still yields its first items
+inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
+inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
+
 // ---------------------------------------------------------------- storage
 inline constexpr char SD_MOUNT[] = "/sdcard";
-inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" partition: web assets + fallback DB
+inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" partition: data files without an SD card
 inline constexpr char LFS_PARTITION[] = "storage";
 inline constexpr char NVS_NAMESPACE[] = "winamp";      // settings when no SD card
 inline constexpr char SETTINGS_DIR[] = "/sdcard/winamp";

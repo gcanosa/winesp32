@@ -6,7 +6,9 @@ A Winamp 2.x-style internet radio, podcast player and weather dashboard for the 
 - Radio: MP3 / AAC / AAC+ / OGG streams, `.m3u` / `.pls` playlists, HLS (`.m3u8`, packed AAC or MPEG-TS), ICY titles, favorites.
 - Podcasts: search iTunes, Podcast Index (free key) or Fyyd, or paste an RSS URL. Subscriptions, resume positions, history.
 - Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities. Also the idle screensaver.
-- Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, settings, Wi-Fi, OTA.
+- News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
+  view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
+- Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, settings, Wi-Fi, OTA.
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 

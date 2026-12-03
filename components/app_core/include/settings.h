@@ -21,6 +21,12 @@ struct City {
     bool operator==(const City &) const = default;
 };
 
+struct NewsFeed {
+    std::string name;  // shown on headlines; the feed's own title when added
+    std::string url;
+    bool operator==(const NewsFeed &) const = default;
+};
+
 struct Settings {
     // audio
     int volume = app::DEFAULT_VOLUME;
@@ -38,6 +44,11 @@ struct Settings {
     int screensaver_min = app::DEFAULT_SCREENSAVER_MIN;  // 0 = off
     bool screensaver_during_playback = app::DEFAULT_SCREENSAVER_DURING_PLAYBACK;
     bool screensaver_cycle = true;
+    // news
+    std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS
+    int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;
+    int news_max_items = app::DEFAULT_NEWS_MAX_ITEMS;
+    bool news_mark_new = app::DEFAULT_NEWS_MARK_NEW;
     // podcasts (Podcast Index API is free but needs a key pair)
     std::string podcast_index_key;
     std::string podcast_index_secret;

@@ -23,6 +23,7 @@
 #include "freertos/task.h"
 #include "media.h"
 #include "net.h"
+#include "news.h"
 #include "settings.h"
 #include "weather.h"
 #include "wifi.h"
@@ -475,6 +476,66 @@ esp_err_t post_weather(httpd_req_t *req)
     return ok(req);
 }
 
+// --------------------------------------------------------------------------------------------------- news
+
+esp_err_t get_news(httpd_req_t *req)
+{
+    const settings::Settings conf = settings::get();
+    Json j = obj();
+    cJSON_AddNumberToObject(j.get(), "refresh_min", conf.news_refresh_min);
+    cJSON_AddNumberToObject(j.get(), "max_items", conf.news_max_items);
+    cJSON_AddBoolToObject(j.get(), "mark_new", conf.news_mark_new);
+    cJSON_AddNumberToObject(j.get(), "max_feeds", app::NEWS_MAX_FEEDS);
+    cJSON *feeds = cJSON_AddArrayToObject(j.get(), "feeds");
+    for (const news::FeedState &f : news::feeds()) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", f.name.c_str());
+        cJSON_AddStringToObject(o, "url", f.url.c_str());
+        cJSON_AddBoolToObject(o, "fetched", f.fetched);
+        cJSON_AddBoolToObject(o, "ok", f.ok);
+        cJSON_AddStringToObject(o, "error", f.error.c_str());
+        cJSON_AddNumberToObject(o, "items", f.items);
+        cJSON_AddItemToArray(feeds, o);
+    }
+    cJSON *items = cJSON_AddArrayToObject(j.get(), "items");
+    for (const news::Item &it : news::items()) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "title", it.title.c_str());
+        cJSON_AddStringToObject(o, "link", it.link.c_str());
+        cJSON_AddStringToObject(o, "summary", it.summary.c_str());
+        cJSON_AddStringToObject(o, "source", it.source.c_str());
+        cJSON_AddNumberToObject(o, "time", double(it.time));
+        cJSON_AddStringToObject(o, "age", news::age(it.time).c_str());
+        cJSON_AddBoolToObject(o, "fresh", it.fresh);
+        cJSON_AddItemToArray(items, o);
+    }
+    return send(req, j);
+}
+
+// POST /api/news {"cmd": "add", "url": "..."} | {"cmd": "remove", "index": n} | {"cmd": "refresh"} | {"cmd": "viewed"}
+esp_err_t post_news(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    if (cmd == "add") {
+        const std::string url = str(j.get(), "url");
+        if (url.empty()) return fail(req, "400 Bad Request", "missing url");
+        return async_json(req, [url] {  // downloads the feed to check it
+            std::string error;
+            Json r = obj();
+            if (news::add_feed(url, &error)) cJSON_AddBoolToObject(r.get(), "ok", true);
+            else cJSON_AddStringToObject(r.get(), "error", error.c_str());
+            return r;
+        });
+    }
+    if (cmd == "remove") news::remove_feed(num(j.get(), "index", -1));
+    else if (cmd == "refresh") news::refresh();
+    else if (cmd == "viewed") news::mark_viewed();
+    else return fail(req, "400 Bad Request", "unknown cmd");
+    return ok(req);
+}
+
 // ----------------------------------------------------------------------------------------------- settings
 
 esp_err_t get_settings(httpd_req_t *req)
@@ -493,7 +554,7 @@ esp_err_t post_settings(httpd_req_t *req)
     Json merged(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     for (cJSON *item = patch->child; item; item = item->next) {
         if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
-        if (!strcmp(item->string, "cities")) continue;  // edited through /api/weather
+        if (!strcmp(item->string, "cities") || !strcmp(item->string, "news_feeds")) continue;  // edited through /api/weather, /api/news
         cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, cJSON_Duplicate(item, true));
     }
     const settings::Settings next = settings::from_json(print(merged.get()).c_str());
@@ -507,6 +568,7 @@ esp_err_t post_settings(httpd_req_t *req)
     if (next.volume != before.volume) audio::set_volume(next.volume);
     if (next.home_auto_ip && !before.home_auto_ip) weather::locate_home();
     if (next.fahrenheit != before.fahrenheit || next.weather_refresh_min != before.weather_refresh_min) weather::refresh();
+    if (next.news_max_items != before.news_max_items || next.news_mark_new != before.news_mark_new) news::refresh();  // also redraws the card
     return get_settings(req);
 }
 
@@ -632,6 +694,8 @@ esp_err_t start()
         {"/api/weather", HTTP_GET, get_weather},
         {"/api/weather", HTTP_POST, post_weather},
         {"/api/weather/search", HTTP_GET, get_places},
+        {"/api/news", HTTP_GET, get_news},
+        {"/api/news", HTTP_POST, post_news},
         {"/api/settings", HTTP_GET, get_settings},
         {"/api/settings", HTTP_POST, post_settings},
         {"/api/wifi/scan", HTTP_GET, get_scan},

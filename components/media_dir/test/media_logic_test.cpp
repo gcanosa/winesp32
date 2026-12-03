@@ -1,13 +1,10 @@
-// Host check for media_dir's pure logic. Run from the repo root (after one `idf.py build` fetched cJSON):
-//   cc -c managed_components/espressif__cjson/cJSON/cJSON.c -o /tmp/cJSON.o && \
-//   c++ -std=c++20 -Wall -Wextra -Iinclude -Icomponents/media_dir -Icomponents/media_dir/include \
-//       -Imanaged_components/espressif__cjson/cJSON components/media_dir/test/media_logic_test.cpp \
-//       components/media_dir/media_logic.cpp /tmp/cJSON.o -o /tmp/media_logic_test && /tmp/media_logic_test
+// Host check for media_dir's pure logic. Run all host tests with tools/host_tests.sh.
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
 
 #include "media_logic.h"
+#include "xml.h"
 
 using namespace media;
 using namespace media::detail;
@@ -41,8 +38,8 @@ void test_rss()
     assert(parse_duration("") == 0 && parse_duration("abc") == 0);
     assert(short_date("Tue, 03 Nov 2026 10:00:00 GMT") == "3 Nov 2026" && date_key("Tue, 03 Nov 2026 10:00:00 +0000") == 20261103);
     assert(date_key("3 Nov 2026") == 20261103 && date_key("") == 0);
-    assert(xml_unescape(" <![CDATA[A & B]]> ") == "A & B" && xml_unescape("Rock &amp; Roll &#8211; &#x41;") == "Rock & Roll \xE2\x80\x93 A");
-    assert(xml_unescape("AT&T") == "AT&T");
+    assert(xml::unescape(" <![CDATA[A & B]]> ") == "A & B" && xml::unescape("Rock &amp; Roll &#8211; &#x41;") == "Rock & Roll \xE2\x80\x93 A");
+    assert(xml::unescape("AT&T") == "AT&T");
 
     const char *xml = R"(<?xml version="1.0"?><rss xmlns:itunes="x"><channel>
       <title>My &amp; Show</title><itunes:author>Host</itunes:author><itunes:title>ignored</itunes:title>

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Spec: `plan/IMPLEMENTATION.md` (Winamp 2.x-style ESP32-S3 internet radio, podcast player, weather dashboard and web console). Progress: `plan/TODO.md`; tick items there as they land. Task/core/memory plan: `plan/ARCHITECTURE.md`.
 
-All 10 phases are written and build clean, none yet verified on hardware: the bring-up order is in `README.md`, open items are the "Verify on hardware" lines in `plan/TODO.md`. Components under `components/`: `board_bsp`, `app_core`, `audio_engine`, `media_dir`, `weather_service`, `ui_winamp`, `web_server`. While `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y` (default) the device boots into the Diagnostics screen; Exit goes to the Player.
+All phases (10 + the News card, Phase 11) are written and build clean, none yet verified on hardware: the bring-up order is in `README.md`, open items are the "Verify on hardware" lines in `plan/TODO.md`. Components under `components/`: `board_bsp`, `app_core`, `audio_engine`, `media_dir`, `weather_service`, `news_service`, `ui_winamp`, `web_server`. While `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y` (default) the device boots into the Diagnostics screen; Exit goes to the Player.
 
 The mockup is the visual reference for the LVGL port. Its JS holds logic meant to be ported as-is: `seg7()` (7-segment digits drawn as rects), `sprite()`/`ICONS` (16×16 pixel-art weather icons from layers), `wmo()` (WMO code → label/icon), encoder focus/edit behavior (mirrors LVGL groups). Navigation is a 2D tileview: horizontal swipe switches cards (Player ↔ Weather), vertical swipe switches city inside Weather. Test the mockup by serving `web/` (`python3 -m http.server`) and opening `mockup.html`.
 
@@ -56,7 +56,8 @@ ESP-IDF components, each isolated:
 - `components/audio_engine/`: HTTP(S) streamer with redirects, PSRAM ring buffer, MP3/AAC decode, I2S output, spectrum analyzer. Output is either the onboard ES8311 codec or external I2S (MAX98357A / PCM5102A), chosen by `app::AudioOutput` with two pin sets in `board_config.h`, not separate code paths.
 - `components/media_dir/`: iTunes / Podcast Index / Fyyd clients, RSS parser, persistence of stations, favorites and resume positions.
 - `components/weather_service/`: IP geolocation, Open-Meteo geocoding and forecast, 4-city cache.
-- `components/ui_winamp/`: all LVGL screens, idle screensaver, encoder binding. Navigation is an `lv_tileview` grid: columns are cards (Player, Weather, later News), rows are pages within a card (cities).
+- `components/news_service/`: user RSS / Atom feeds merged into one headline list sorted by publication date; dedupe rules follow the botIAask RSS fetcher (`news_logic.h`). Feed text is untrusted: the Web Console only links `http(s)` URLs.
+- `components/ui_winamp/`: all LVGL screens, idle screensaver, encoder binding. Navigation is an `lv_tileview` grid: columns are cards (Player, Weather, News), rows are pages within a card (cities). LVGL's Montserrat/Unscii are ASCII-only; `ui::init_fonts()` gives them `font_latin_*` fallbacks (regenerate with `tools/gen_fonts.sh`, needs node).
 - `components/web_server/`: `esp_http_server` REST API, `POST /api/ota`. The Web Console (`web/console.html`, `console.js`, `winamp.css`) is embedded in the firmware (`EMBED_FILES`), so an OTA update ships the matching page; status is polled, slow calls answer from the net task via async requests.
 
 Cross-cutting rules:

@@ -110,3 +110,12 @@ Builds clean; page tested in a browser against a mock of the API (every tab, no 
 - [x] `tools/host_tests.sh` runs every host test
 - [x] Health log every minute (heap, min, largest block, PSRAM, audio state) for the long-run test; rollback, core dump to flash and task watchdog confirmed on in sdkconfig
 - [ ] Long-run stability test on hardware (overnight stream, router unplug, watch `health` trend)
+
+## Phase 11: News card (`news_service`) and accented fonts
+Builds clean; parsing, dates, link normalization and merge host-tested (`components/news_service/test/news_logic_test.cpp`); Web Console News tab tested in a browser against a mock API (accents, HTML injection, `javascript:` links).
+- [x] `news_service`: RSS 2.0 / RSS 1.0 / Atom, user feeds (up to 8, none by default), refresh 15/30/60/120 min, 20/30/50 headlines, cached in `news.json`
+- [x] Dedupe like botIAask's RSS fetcher (normalized link, or guid / title within a feed); sorted by publication date only; undated items keep their first-seen time; future dates capped; new feeds don't flood NEW marks
+- [x] NEW marks (on by default, toggle in CFG / Web Console), cleared when leaving the card
+- [x] News card (third tileview column), story view with summary and QR code of the link, Prev / Next; CFG > News tab; `NEWS` titlebar button
+- [x] Accented Latin text: `font_latin_*` fallback fonts (Latin-1, Latin Extended-A, typographic punctuation, euro) from `tools/gen_fonts.sh`; shared `app_core/xml` helpers with HTML named entities
+- [ ] Verify on hardware: add a feed from CFG (keyboard) and from the console, headlines and ages after SNTP, QR scans on a phone, accents render, knob scrolling, memory (`health` log) with 8 feeds x 50 headlines

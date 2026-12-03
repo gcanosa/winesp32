@@ -35,6 +35,13 @@
   table { width: 100%; border-collapse: collapse; }
   td { padding: 1px 2px; }
   progress { width: 200px; height: 10px; }
+  .list.news { max-height: 560px; }
+  .list.news .row { height: auto; display: block; padding: 4px 6px; white-space: normal; cursor: default; border-bottom: 1px solid #14141F; }
+  .list.news .row .meta { display: block; font: 9px var(--mono); }
+  .list.news a { color: var(--green); text-decoration: none; font-size: 12px; }
+  .list.news a:hover { color: #FFFFFF; text-decoration: underline; }
+  .list.news .sum { color: var(--label); opacity: .75; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .new { background: var(--green); color: var(--lcd); padding: 0 3px; font: bold 9px var(--mono); }
 </style>
 </head>
 <body>
@@ -49,6 +56,7 @@
     <button class="btn" data-tab="stations">Stations</button>
     <button class="btn" data-tab="podcasts">Podcasts</button>
     <button class="btn" data-tab="weather">Weather</button>
+    <button class="btn" data-tab="news">News</button>
     <button class="btn" data-tab="system">System</button>
   </div>
 
@@ -115,6 +123,20 @@
       <div class="msg green" id="wxMsg"></div>
     </div>
     <div class="wx" id="wxCities"></div>
+  </section>
+
+  <section id="news">
+    <div class="raised box">
+      <div class="rowf"><span class="k">ADD FEED</span><input type="url" id="nwUrl" class="grow" placeholder="https://example.com/rss.xml (RSS or Atom)">
+        <button class="btn" id="nwAdd">Add</button></div>
+      <div class="rowf"><span class="k">REFRESH</span><select id="nwRefresh"><option>15</option><option>30</option><option>60</option><option>120</option></select> min
+        <span class="k" style="width:auto">HEADLINES</span><select id="nwMax"><option>20</option><option>30</option><option>50</option></select>
+        <label><input type="checkbox" id="nwMarks"> NEW marks</label>
+        <span class="grow"></span><button class="btn" id="nwRefreshNow">Refresh now</button><button class="btn" id="nwRead">Mark all read</button></div>
+      <div class="msg green" id="nwMsg"></div>
+      <div class="sunken list" id="nwFeeds" style="max-height:200px"></div>
+    </div>
+    <div class="raised box"><div class="label" id="nwTitle">HEADLINES</div><div class="sunken list news" id="nwItems"></div></div>
   </section>
 
   <section id="system">

@@ -33,7 +33,6 @@ bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes);
 uint32_t parse_duration(std::string_view s);         // "1:02:03", "62:03" or "3723" -> seconds
 std::string short_date(std::string_view rfc822);     // "Tue, 12 Nov 2026 10:00:00 GMT" -> "12 Nov 2026"
 int date_key(std::string_view rfc822);               // 20261112, 0 if unparseable (for ordering)
-std::string xml_unescape(std::string_view s);        // entities and CDATA
 
 std::vector<Podcast> parse_search(Directory dir, const char *json);
 std::string search_url(Directory dir, const std::string &query);  // without auth headers

@@ -9,6 +9,7 @@
 #include "esp_ota_ops.h"
 #include "media.h"
 #include "net.h"
+#include "news.h"
 #include "nvs_flash.h"
 #include "settings.h"
 #include "storage.h"
@@ -67,6 +68,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(audio::init());
     media::init();                  // stations, podcasts, resume positions
     weather::init();                // background refresh once Wi-Fi is up
+    news::init();                   // RSS / Atom headlines, cached in news.json
     if (web::start() != ESP_OK) ESP_LOGE(TAG, "Web Console failed to start");
     if (bsp::lock()) {
         ui::start();

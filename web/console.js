@@ -28,7 +28,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
-  ({ stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, system: loadSettings })[tab]?.();
+  ({ stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, system: loadSettings })[tab]?.();
 };
 
 // ----------------------------------------------------------------------------------------------- player
@@ -223,6 +223,41 @@ $('wxResults').onclick = async e => {
   $('wxMsg').textContent = res.error || 'Added; fetching...'; $('wxResults').innerHTML = '';
   loadWeather(); setTimeout(loadWeather, 4000);
 };
+
+// ------------------------------------------------------------------------------------------------- news
+let news = {};
+const safeLink = u => /^https?:\/\//i.test(u || '') ? u : '#';  // feed text is untrusted: no javascript: links
+async function loadNews() {
+  news = await api('/api/news');
+  const feeds = news.feeds || [], items = news.items || [];
+  $('nwRefresh').value = String(news.refresh_min); $('nwMax').value = String(news.max_items); $('nwMarks').checked = news.mark_new;
+  $('nwAdd').classList.toggle('dis', feeds.length >= news.max_feeds);
+  $('nwFeeds').innerHTML = feeds.map((f, i) => row(i + 1, f.name,
+    (f.ok ? `&#10003; ${f.items}` : f.fetched ? `<span class="amber">${esc(f.error)}</span>` : '--') + ` <span class="muted">${esc(f.url)}</span>`,
+    `<button class="btn" data-rm="${i}">X</button>`)).join('') || '<div class="row muted">No feeds yet: add an RSS or Atom URL above.</div>';
+  $('nwTitle').textContent = `HEADLINES (${items.length})`;
+  $('nwItems').innerHTML = items.map(it => `<div class="row"><span class="meta"><span class="amber">${esc(it.source.toUpperCase())}</span> ${esc(it.age)}${news.mark_new && it.fresh ? ' <b class="new">NEW</b>' : ''}</span>
+    <a href="${esc(safeLink(it.link))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`).join('')
+    || '<div class="row muted">No headlines yet.</div>';
+}
+$('nwAdd').onclick = async () => {
+  const url = $('nwUrl').value.trim(); if (!url) return;
+  $('nwMsg').textContent = 'Checking the feed...';
+  const r = await api('/api/news', { cmd: 'add', url });
+  $('nwMsg').textContent = r.error ? 'Not added: ' + r.error : 'Added; fetching headlines...';
+  if (!r.error) { $('nwUrl').value = ''; setTimeout(loadNews, 5000); }
+  loadNews();
+};
+$('nwUrl').onkeydown = e => e.key === 'Enter' && $('nwAdd').onclick();
+$('nwFeeds').onclick = e => e.target.dataset.rm && confirm('Remove this feed?') && api('/api/news', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadNews);
+$('nwRefresh').onchange = e => settingsPost({ news_refresh_min: +e.target.value });
+$('nwMax').onchange = e => settingsPost({ news_max_items: +e.target.value }).then(() => setTimeout(loadNews, 4000));
+$('nwMarks').onchange = e => settingsPost({ news_mark_new: e.target.checked }).then(loadNews);
+$('nwRefreshNow').onclick = () => {
+  $('nwMsg').textContent = 'Refreshing...';
+  api('/api/news', { cmd: 'refresh' }).then(() => setTimeout(() => { $('nwMsg').textContent = ''; loadNews(); }, 5000));
+};
+$('nwRead').onclick = () => api('/api/news', { cmd: 'viewed' }).then(loadNews);
 
 // ----------------------------------------------------------------------------------------------- system
 async function loadSettings() {
