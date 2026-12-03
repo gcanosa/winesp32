@@ -59,7 +59,7 @@ Builds clean; pure logic host-tested (`components/audio_engine/test/audio_logic_
 - [x] Spectrum (16 log bands, Goertzel) + VU levels
 - [x] Seek and resume positions for MP3/AAC files (byte offset from bitrate, skips ID3 tags)
 - [ ] Verify on hardware: bring-up Play button plays SomaFM through the speaker, title shows, no dropouts over 10 min, volume, external I2S pins
-- Limits (for later if needed): HLS (.m3u8) unsupported; M4A/OGG files can't seek or resume (decoder needs the stream from the start); VBR MP3 seeks are approximate; ring size change applies after reboot.
+- Limits (for later if needed): M4A/OGG files can't seek or resume (decoder needs the stream from the start); VBR MP3 seeks are approximate; ring size change applies after reboot.
 
 ## Phase 6: `ui_winamp` (port mockup to LVGL)
 Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui_winamp/test/pixel_art_test.cpp`). Hardware check pending.
@@ -74,9 +74,11 @@ Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui
 - ponytail: `app::DEFAULT_STATIONS` (6 SomaFM streams) stands in for the station directory; FAV is disabled until Phase 7.
 
 ## Phase 6b: HLS (.m3u8) streams (`audio_engine`)
-- [ ] Master playlist -> pick the lowest-bitrate audio variant; media playlist -> fetch new segments into the ring buffer, re-poll every target duration (track EXT-X-MEDIA-SEQUENCE)
-- [ ] Decode AAC-in-TS segments via `ESP_AUDIO_SIMPLE_DEC_TYPE_TS` (packed .aac segments via AAC)
-- [ ] Host test for the playlist parsing; out of scope: AES-128/SAMPLE-AES encryption, fMP4 segments
+Builds clean; parser host-tested and checked against live iHeart (packed AAC) and Radio France FIP (MPEG-TS) playlists.
+- [x] Master playlist -> audio rendition or lowest-bandwidth variant; media playlist -> segments in order into the ring buffer, reload every half target duration, track EXT-X-MEDIA-SEQUENCE (skips ahead if it falls behind the live window); live starts 3 segments back, VOD from the start and ends at EXT-X-ENDLIST
+- [x] AAC-in-TS via `ESP_AUDIO_SIMPLE_DEC_TYPE_TS` (AAC+ on); packed .aac/.mp3 segments with their ID3 timestamp tag stripped
+- [x] Host test (`audio_logic_test.cpp`); encrypted and fMP4 playlists fail with a clear error
+- [ ] Verify on hardware: FIP (last built-in station) plays continuously for 10 min, no gaps at segment boundaries
 
 ## Phase 7: `media_dir`
 - [ ] Station list (preloaded + user), favorites

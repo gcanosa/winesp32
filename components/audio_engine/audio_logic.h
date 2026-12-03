@@ -6,12 +6,13 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "app_config.h"
 
 namespace audio::detail {
 
-enum class Format : uint8_t { Unknown, MP3, AAC, M4A, OGG, Playlist };
+enum class Format : uint8_t { Unknown, MP3, AAC, M4A, OGG, TS, Playlist };
 const char *format_name(Format f);
 
 // From the Content-Type header first, then the URL's file extension. Unknown means "try MP3".
@@ -20,6 +21,23 @@ Format detect_format(std::string_view content_type, std::string_view url);
 // First stream URL in an .m3u or .pls playlist, or "" if none. HLS (#EXT-X-) playlists return "".
 std::string playlist_first_url(std::string_view body);
 bool is_hls(std::string_view body);
+
+// Absolute URL for a reference found in a playlist at `base` (absolute, //host, /path or relative).
+std::string resolve_url(std::string_view base, std::string_view ref);
+
+// One HLS playlist (RFC 8216). A master playlist only fills `variant`; a media playlist fills the rest.
+struct HlsPlaylist {
+    bool master = false;
+    std::string variant;      // master: audio rendition if there is one, else the lowest-bandwidth stream
+    int bandwidth = 0;        // bits/s of the chosen variant, 0 if unknown
+    int target_duration = 0;  // seconds
+    uint64_t media_sequence = 0;            // sequence number of segments[0]
+    std::vector<std::string> segments;      // absolute URLs
+    bool endlist = false;     // VOD / finished event: no more segments will appear
+    bool encrypted = false;   // EXT-X-KEY with a METHOD other than NONE (unsupported)
+    bool fmp4 = false;        // EXT-X-MAP: fragmented MP4 segments (unsupported)
+};
+HlsPlaylist parse_hls(std::string_view body, std::string_view base_url);
 
 // Size of an ID3v2 tag at the start of an MP3 file (header + body + footer), 0 if there is none. Byte-offset
 // seeking starts counting audio after it: a tag with cover art can hold seconds' worth of bytes.

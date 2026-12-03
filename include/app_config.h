@@ -36,12 +36,15 @@ inline constexpr StationDef DEFAULT_STATIONS[] = {
     {"Underground 80s", "80s", "http://ice1.somafm.com/u80s-128-mp3"},
     {"Deep Space One", "Space", "http://ice1.somafm.com/deepspaceone-128-mp3"},
     {"DEF CON Radio", "Electronic", "http://ice1.somafm.com/defcon-128-mp3"},
+    {"FIP", "Eclectic", "https://stream.radiofrance.fr/fip/fip.m3u8?id=radiofrance"},  // HLS, AAC in MPEG-TS
 };
 inline constexpr const char *TEST_STREAM_URL = DEFAULT_STATIONS[0].url;  // diagnostics screen's Play button
 inline constexpr char STREAM_USER_AGENT[] = "winamp-esp32/1.0";  // some stream servers reject requests without one
 inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
 inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
 inline constexpr int STREAM_MAX_REDIRECTS = 5;
+inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
+inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
 inline constexpr int PODCAST_SEEK_SHORT_S = 15;
 inline constexpr int PODCAST_SEEK_LONG_S = 30;

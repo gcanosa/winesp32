@@ -124,11 +124,44 @@ static void test_spectrum()
     assert(volume_gain_q15(150) == 32768);
 }
 
+void test_hls()
+{
+    assert(resolve_url("https://a.com/x/y/list.m3u8?t=1", "seg1.ts") == "https://a.com/x/y/seg1.ts");
+    assert(resolve_url("https://a.com/x/list.m3u8", "/root.ts") == "https://a.com/root.ts");
+    assert(resolve_url("https://a.com/x/list.m3u8", "//cdn.b.com/s.ts") == "https://cdn.b.com/s.ts");
+    assert(resolve_url("https://a.com/x/list.m3u8", "http://c.com/s.ts") == "http://c.com/s.ts");
+    assert(resolve_url("https://a.com", "s.ts") == "https://a.com/s.ts");
+    assert(detect_format("video/MP2T", "") == Format::TS);
+    assert(detect_format("", "http://a/b/seg-12.ts?x=1") == Format::TS);
+
+    const HlsPlaylist m = parse_hls("#EXTM3U\r\n"
+                                    "#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=10,BANDWIDTH=320000,CODECS=\"mp4a.40.2\"\r\n"
+                                    "hi/index.m3u8\r\n"
+                                    "#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.5\"\r\n"
+                                    "lo/index.m3u8\r\n",
+                                    "https://r.example/live/master.m3u8");
+    assert(m.master && m.variant == "https://r.example/live/lo/index.m3u8" && m.bandwidth == 64000);
+    const HlsPlaylist a = parse_hls("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"audio/en.m3u8\"\n"
+                                    "#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO=\"a\"\nvideo.m3u8\n",
+                                    "https://v.example/m.m3u8");
+    assert(a.master && a.variant == "https://v.example/audio/en.m3u8");
+
+    const HlsPlaylist p = parse_hls("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:4711\n"
+                                    "#EXTINF:6.0,\nseg4711.ts\n#EXTINF:6.0,\nseg4712.ts\n#EXTINF:6.0,\nhttp://cdn/seg4713.ts\n",
+                                    "http://h/a/list.m3u8");
+    assert(!p.master && p.target_duration == 6 && p.media_sequence == 4711 && !p.endlist && !p.encrypted && !p.fmp4);
+    assert(p.segments.size() == 3 && p.segments[0] == "http://h/a/seg4711.ts" && p.segments[2] == "http://cdn/seg4713.ts");
+    const HlsPlaylist e = parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\na.m4s\n#EXT-X-ENDLIST\n", "http://h/l.m3u8");
+    assert(e.encrypted && e.fmp4 && e.endlist && e.segments.size() == 1);
+    assert(!parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").encrypted);
+}
+
 int main()
 {
     test_format();
     test_playlist();
     test_icy_title();
+    test_hls();
     test_id3();
     test_demux();
     test_spectrum();

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace audio::detail {
@@ -42,6 +43,7 @@ const char *format_name(Format f)
     case Format::AAC: return "AAC";
     case Format::M4A: return "M4A";
     case Format::OGG: return "OGG";
+    case Format::TS: return "HLS";
     case Format::Playlist: return "PLS";
     default: return "?";
     }
@@ -50,6 +52,7 @@ const char *format_name(Format f)
 Format detect_format(std::string_view content_type, std::string_view url)
 {
     if (contains(content_type, "mpegurl") || contains(content_type, "scpls")) return Format::Playlist;
+    if (contains(content_type, "mp2t")) return Format::TS;
     if (contains(content_type, "mpeg") || contains(content_type, "mp3")) return Format::MP3;
     if (contains(content_type, "aac")) return Format::AAC;  // audio/aac, audio/aacp
     if (contains(content_type, "mp4") || contains(content_type, "m4a")) return Format::M4A;
@@ -58,6 +61,7 @@ Format detect_format(std::string_view content_type, std::string_view url)
     std::string_view path = url.substr(0, url.find_first_of("?#"));
     if (ends_with(path, ".m3u") || ends_with(path, ".m3u8") || ends_with(path, ".pls")) return Format::Playlist;
     if (ends_with(path, ".mp3")) return Format::MP3;
+    if (ends_with(path, ".ts")) return Format::TS;
     if (ends_with(path, ".aac")) return Format::AAC;
     if (ends_with(path, ".m4a") || ends_with(path, ".mp4")) return Format::M4A;
     if (ends_with(path, ".ogg") || ends_with(path, ".opus")) return Format::OGG;
@@ -78,6 +82,79 @@ std::string playlist_first_url(std::string_view body)
         if (contains(line.substr(0, 7), "http://") || contains(line.substr(0, 8), "https://")) return std::string(line);
     }
     return {};
+}
+
+std::string resolve_url(std::string_view base, std::string_view ref)
+{
+    if (ref.find("://") != std::string_view::npos) return std::string(ref);
+    const size_t scheme = base.find("://");
+    if (scheme == std::string_view::npos) return std::string(ref);
+    if (ref.substr(0, 2) == "//") return std::string(base.substr(0, scheme + 1)) + std::string(ref);
+    const size_t host_end = base.find('/', scheme + 3);
+    const std::string_view origin = base.substr(0, host_end);
+    if (!ref.empty() && ref[0] == '/') return std::string(origin) + std::string(ref);
+    if (host_end == std::string_view::npos) return std::string(origin) + "/" + std::string(ref);
+    const std::string_view path = base.substr(0, base.find_first_of("?#"));
+    return std::string(path.substr(0, path.rfind('/') + 1)) + std::string(ref);
+}
+
+namespace {
+// Value of KEY in an attribute list (`#TAG:A=1,KEY="v",...`), quotes removed; "" if absent.
+std::string_view attr(std::string_view line, std::string_view key)
+{
+    for (size_t at = line.find(':'); at != std::string_view::npos; at = line.find(',', at + 1)) {
+        std::string_view rest = line.substr(at + 1);
+        if (rest.substr(0, key.size()) != key || rest.substr(key.size(), 1) != "=") continue;
+        rest.remove_prefix(key.size() + 1);
+        if (!rest.empty() && rest[0] == '"') return rest.substr(1, rest.find('"', 1) - 1);
+        return rest.substr(0, rest.find(','));
+    }
+    return {};
+}
+
+bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
+}  // namespace
+
+HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
+{
+    HlsPlaylist p;
+    std::string audio;  // EXT-X-MEDIA audio rendition (DEFAULT=YES wins)
+    bool audio_default = false;
+    long long best = -1, stream_bw = -1;  // stream_bw: BANDWIDTH of the STREAM-INF waiting for its URI line
+    while (!body.empty()) {
+        const size_t eol = body.find_first_of("\r\n");
+        const std::string_view line = trim(body.substr(0, eol));
+        body = eol == std::string_view::npos ? std::string_view{} : body.substr(eol + 1);
+        if (line.empty()) continue;
+        if (starts(line, "#EXT-X-STREAM-INF")) {
+            p.master = true;
+            stream_bw = atoll(std::string(attr(line, "BANDWIDTH")).c_str());
+        } else if (starts(line, "#EXT-X-MEDIA:") && attr(line, "TYPE") == "AUDIO" && !attr(line, "URI").empty()) {
+            p.master = true;
+            const bool def = attr(line, "DEFAULT") == "YES";
+            if (audio.empty() || (def && !audio_default)) audio = resolve_url(base_url, attr(line, "URI")), audio_default = def;
+        } else if (starts(line, "#EXT-X-TARGETDURATION:")) {
+            p.target_duration = atoi(std::string(line.substr(22)).c_str());
+        } else if (starts(line, "#EXT-X-MEDIA-SEQUENCE:")) {
+            p.media_sequence = strtoull(std::string(line.substr(22)).c_str(), nullptr, 10);
+        } else if (starts(line, "#EXT-X-ENDLIST")) {
+            p.endlist = true;
+        } else if (starts(line, "#EXT-X-KEY:")) {
+            p.encrypted |= attr(line, "METHOD") != "NONE";
+        } else if (starts(line, "#EXT-X-MAP:")) {
+            p.fmp4 = true;
+        } else if (line[0] != '#') {
+            if (stream_bw >= 0) {  // the URI line after a STREAM-INF
+                if (best < 0 || stream_bw < best) best = stream_bw, p.variant = resolve_url(base_url, line);
+                stream_bw = -1;
+            } else if (!p.master) {
+                p.segments.push_back(resolve_url(base_url, line));
+            }
+        }
+    }
+    if (!audio.empty()) p.variant = audio, best = 0;  // its bandwidth isn't listed separately
+    p.bandwidth = best > 0 ? int(best) : 0;
+    return p;
 }
 
 size_t id3v2_size(const uint8_t *p, size_t n)

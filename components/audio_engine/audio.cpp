@@ -121,9 +121,11 @@ void close_client(esp_http_client_handle_t c)
 }
 
 // Opens url at a byte offset, following redirects and .m3u/.pls playlists (url is updated to the final one).
-// On failure returns nullptr with *error set; *permanent means retrying won't help (4xx, HLS, bad playlist).
+// On failure returns nullptr with *error set; *permanent means retrying won't help (4xx, bad playlist).
+// An HLS playlist also returns nullptr, with its text in *hls. `raw` returns whatever the URL serves, playlists
+// included, unread.
 esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, int &code, int64_t &length,
-                                 std::string *error, bool *permanent)
+                                 std::string *error, bool *permanent, std::string *hls = nullptr, bool raw = false)
 {
     *permanent = false;
     for (int hop = 0; hop <= app::STREAM_MAX_REDIRECTS; hop++) {
@@ -171,15 +173,20 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
             close_client(c);
             return nullptr;
         }
-        if (detect_format(h.content_type, url) != Format::Playlist) return c;
+        if (raw || detect_format(h.content_type, url) != Format::Playlist) return c;
 
-        std::string body;  // playlists are small text files
+        std::string body;
         char buf[512];
-        for (int n; body.size() < 8192 && (n = esp_http_client_read(c, buf, sizeof buf)) > 0;) body.append(buf, n);
+        for (int n; body.size() < app::PLAYLIST_MAX_BYTES && (n = esp_http_client_read(c, buf, sizeof buf)) > 0;) body.append(buf, n);
         close_client(c);
+        if (hls && is_hls(body)) {
+            *hls = std::move(body);
+            *error = "HLS";
+            return nullptr;
+        }
         const std::string next = playlist_first_url(body);
         if (next.empty()) {
-            *error = is_hls(body) ? "HLS streams are not supported" : "empty playlist";
+            *error = "empty playlist";
             *permanent = true;
             return nullptr;
         }
@@ -189,6 +196,136 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
     *error = "too many redirects";
     *permanent = true;
     return nullptr;
+}
+
+// Downloads a text file (HLS playlist reloads). url is updated if redirected.
+bool fetch_text(std::string &url, std::string &body, std::string *error)
+{
+    Headers h;
+    int code;
+    int64_t length;
+    bool permanent;
+    esp_http_client_handle_t c = connect(url, 0, h, code, length, error, &permanent, nullptr, true);
+    if (!c) return false;
+    body.clear();
+    char buf[512];
+    int n = 0;
+    while (body.size() < app::PLAYLIST_MAX_BYTES && (n = esp_http_client_read(c, buf, sizeof buf)) > 0) body.append(buf, n);
+    close_client(c);
+    if (n < 0) *error = "playlist read failed";
+    return n >= 0;
+}
+
+// Sets the session's format, prebuffer and status once the first data is about to arrive.
+void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total)
+{
+    s_format = f == Format::Unknown ? Format::MP3 : f;  // most untyped radio streams are MP3
+    const size_t two_s = size_t(bitrate_kbps) * 125 * app::STREAM_PREBUFFER_MS / 1000;
+    s_prebuffer = std::min({bitrate_kbps ? std::max<size_t>(two_s, 8192) : app::STREAM_PREBUFFER_BYTES,
+                            app::STREAM_PREBUFFER_BYTES, s_ring_size / 2});
+    s_total = total;
+    edit_status([&](Status &s) {
+        if (!h.name.empty()) s.station = h.name;
+        s.codec = format_name(s_format);
+        if (bitrate_kbps) s.bitrate_kbps = bitrate_kbps;
+        s.seekable = s_total > 0 && seekable_format();
+    });
+    ESP_LOGI(TAG, "%s %s, %lu bytes, metaint %d", format_name(s_format), h.content_type.c_str(), (unsigned long)total, h.metaint);
+    s_feeding = true;
+}
+
+// Streams one HLS segment into the ring buffer. False (with *error) if it could not be fetched completely.
+bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string *error)
+{
+    Headers h;
+    int code;
+    int64_t length;
+    bool permanent;
+    esp_http_client_handle_t c = connect(url, 0, h, code, length, error, &permanent, nullptr, true);
+    if (!c) return false;
+    if (!started) {
+        started = true;
+        const Format f = detect_format(h.content_type, url);
+        // Packed audio segments (.aac/.mp3) decode as they are; anything else is taken as MPEG-TS.
+        begin_feeding(f == Format::AAC || f == Format::MP3 ? f : Format::TS, h, bitrate_kbps, 0);
+    }
+    static uint8_t buf[4096];
+    int n = 0;
+    for (bool first = true; !s_has_request && (n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof buf)) > 0; first = false) {
+        // Packed audio segments start with an ID3 timestamp tag; keep it out of the AAC/MP3 decoder.
+        int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_size(buf, size_t(n)), size_t(n))) : 0;
+        while (sent < n && !s_has_request) sent += int(xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100)));
+    }
+    const bool complete = n == 0 && esp_http_client_is_complete_data_received(c);
+    close_client(c);
+    if (!complete && !s_has_request) *error = "segment download failed";
+    return complete;
+}
+
+// HLS: resolves a master playlist to one variant, then fetches its segments in order into the ring buffer,
+// reloading the playlist every half target duration while live. Returns on a request, at the end of a VOD
+// playlist, or on an unsupported stream.
+void run_hls(std::string url, std::string body)
+{
+    auto fail = [&](const char *why) {
+        ESP_LOGE(TAG, "%s: %s", url.c_str(), why);
+        edit_status([&](Status &s) {
+            s.state = State::Error;
+            s.error = why;
+        });
+    };
+    HlsPlaylist pl = parse_hls(body, url);
+    int bitrate_kbps = 0;
+    uint64_t next = UINT64_MAX;  // sequence number of the next segment to fetch
+    bool started = false, master = pl.master;
+    int backoff = app::STREAM_RECONNECT_MIN_MS;
+    std::string error;
+    for (;;) {
+        if (master) {  // first pass only (and after errors before the media playlist loaded)
+            if (pl.variant.empty()) return fail("HLS: no playable variant");
+            url = pl.variant;
+            bitrate_kbps = pl.bandwidth / 1000;
+            if (!fetch_text(url, body, &error)) goto retry;
+            pl = parse_hls(body, url);
+            master = false;
+        }
+        if (pl.master) return fail("HLS: nested master playlist");
+        if (pl.encrypted) return fail("encrypted HLS is not supported");
+        if (pl.fmp4) return fail("HLS with MP4 segments is not supported");
+        {
+            const uint64_t first = pl.media_sequence, end = first + pl.segments.size();
+            if (next == UINT64_MAX) {
+                const size_t back = pl.endlist ? pl.segments.size() : size_t(app::HLS_LIVE_START_SEGMENTS);
+                next = end - std::min(back, pl.segments.size());
+            }
+            if (next < first) next = first;  // fell behind the live window: skip ahead
+            for (; next < end; next++) {
+                if (!feed_segment(pl.segments[next - first], bitrate_kbps, started, &error)) goto retry;
+                if (s_has_request) return;
+                backoff = app::STREAM_RECONNECT_MIN_MS;
+            }
+            if (pl.endlist) {
+                if (started) s_eos = true;  // the audio task drains the buffer and reports the end
+                else fail("empty HLS playlist");
+                return;
+            }
+        }
+        // Live: reload after half a target duration (RFC 8216 6.3.4), the ring buffer covers the gap.
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max(1, pl.target_duration) * 500));
+        if (s_has_request) return;
+        if (fetch_text(url, body, &error)) {
+            pl = parse_hls(body, url);
+            continue;
+        }
+    retry:
+        if (s_has_request) return;
+        ESP_LOGW(TAG, "HLS: %s, retry in %d ms", error.c_str(), backoff);
+        set_state(State::Reconnecting);
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoff));
+        if (s_has_request) return;
+        backoff = std::min(backoff * 2, app::STREAM_RECONNECT_MAX_MS);
+        if (!master && fetch_text(url, body, &error)) pl = parse_hls(body, url);
+    }
 }
 
 // Feeds the ring buffer from url, starting at byte `offset` (= position base_ms). Returns when a request
@@ -218,11 +355,13 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         int64_t length = 0;
         std::string error;
         bool permanent;
-        esp_http_client_handle_t c = connect(url, offset, h, code, length, &error, &permanent);
+        std::string hls;
+        esp_http_client_handle_t c = connect(url, offset, h, code, length, &error, &permanent, &hls);
         if (s_has_request) {
             if (c) close_client(c);
             return;
         }
+        if (!hls.empty()) return run_hls(url, std::move(hls));
         if (!c && permanent) {
             ESP_LOGE(TAG, "%s: %s", url.c_str(), error.c_str());
             edit_status([&](Status &s) {
@@ -236,22 +375,9 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             uint32_t skip = (offset > 0 && code == 200) ? offset : 0;
             if (!started) {
                 started = true;
-                Format f = detect_format(h.content_type, url);
-                s_format = f == Format::Unknown ? Format::MP3 : f;  // most untyped radio streams are MP3
-                const size_t two_s = size_t(h.bitrate_kbps) * 125 * app::STREAM_PREBUFFER_MS / 1000;
-                s_prebuffer = std::min({h.bitrate_kbps ? std::max<size_t>(two_s, 8192) : app::STREAM_PREBUFFER_BYTES,
-                                        app::STREAM_PREBUFFER_BYTES, s_ring_size / 2});
-                s_total = length > 0 ? uint32_t(code == 206 ? offset + length : length) : 0;
                 if (offset == 0) s_audio_start = 0;
-                edit_status([&](Status &s) {
-                    if (!h.name.empty()) s.station = h.name;
-                    s.codec = format_name(s_format);
-                    if (h.bitrate_kbps) s.bitrate_kbps = h.bitrate_kbps;
-                    s.seekable = s_total > 0 && seekable_format();
-                });
-                ESP_LOGI(TAG, "%s %s, %lu bytes, metaint %d", format_name(s_format), h.content_type.c_str(),
-                         (unsigned long)s_total, h.metaint);
-                s_feeding = true;
+                begin_feeding(detect_format(h.content_type, url), h, h.bitrate_kbps,
+                              length > 0 ? uint32_t(code == 206 ? offset + length : length) : 0);
             }
             IcyDemux demux(h.metaint);
             for (;;) {
@@ -337,6 +463,7 @@ esp_audio_simple_dec_type_t decoder_type(Format f)
     case Format::AAC: return ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
     case Format::M4A: return ESP_AUDIO_SIMPLE_DEC_TYPE_M4A;
     case Format::OGG: return ESP_AUDIO_SIMPLE_DEC_TYPE_OGG;
+    case Format::TS: return ESP_AUDIO_SIMPLE_DEC_TYPE_TS;
     default: return ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
     }
 }
@@ -372,9 +499,14 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     aac.aac_plus_enable = true;  // HE-AAC (AAC+) is common on low-bitrate radio
     esp_audio_simple_dec_cfg_t cfg = {};
     cfg.dec_type = decoder_type(s_format);
+    esp_ts_dec_cfg_t ts = {};
+    ts.aac_plus_enable = true;
     if (s_format == Format::AAC) {
         cfg.dec_cfg = &aac;
         cfg.cfg_size = sizeof aac;
+    } else if (s_format == Format::TS) {
+        cfg.dec_cfg = &ts;
+        cfg.cfg_size = sizeof ts;
     }
     esp_audio_simple_dec_handle_t dec = nullptr;
     if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) return fail(session, "decoder unavailable");
