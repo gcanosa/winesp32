@@ -11,4 +11,11 @@ menu "Winamp ESP32"
         string "Wi-Fi password for first boot"
         default ""
 
+    config WINAMP_BOOT_DIAGNOSTICS
+        bool "Open the diagnostics screen at boot"
+        default y
+        help
+            Shows touch coordinates, encoder, color swatches, SD, power, Wi-Fi and audio state on boot, for
+            checking a new board. It is also reachable from CFG > Display > Diagnostics. Turn off once verified.
+
 endmenu

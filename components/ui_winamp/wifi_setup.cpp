@@ -11,19 +11,15 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "ui_internal.h"
 #include "wifi.h"
 
 namespace ui {
 namespace {
 
-// ponytail: local Winamp tokens (spec §4); move to a shared theme when Phase 6 adds one.
-const lv_color_t CHASSIS = lv_color_hex(0x29293D);
-const lv_color_t SUNKEN = lv_color_hex(0x0A0A12);
-const lv_color_t GREEN = lv_color_hex(0x00FF41);
-const lv_color_t AMBER = lv_color_hex(0xFFB000);
-
 lv_obj_t *s_scr, *s_prev, *s_status, *s_body, *s_close;
 lv_group_t *s_group, *s_prev_group, *s_prev_default;
+Page s_prev_page;
 lv_timer_t *s_poll;
 std::vector<wifi::Network> s_nets;
 std::string s_ssid;        // network being set up
@@ -36,10 +32,10 @@ void (*s_on_entry)(const std::string &);
 
 void defer(void (*fn)()) { lv_async_call([](void *p) { reinterpret_cast<void (*)()>(p)(); }, reinterpret_cast<void *>(fn)); }
 
-void set_status(const std::string &text, lv_color_t color = GREEN)
+void set_status(const std::string &text, uint32_t color = GREEN)
 {
     lv_label_set_text(s_status, text.c_str());
-    lv_obj_set_style_text_color(s_status, color, 0);
+    lv_obj_set_style_text_color(s_status, rgb(color), 0);
 }
 
 void show_list(bool rescan);
@@ -48,42 +44,22 @@ void start_connect(const std::string &password);
 lv_obj_t *new_list()
 {
     lv_obj_clean(s_body);
-    lv_obj_t *list = lv_obj_create(s_body);
-    lv_obj_set_size(list, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(list, 2, 0);
-    lv_obj_set_style_bg_color(list, SUNKEN, 0);
-    lv_obj_set_style_text_color(list, GREEN, 0);
-    lv_obj_set_style_radius(list, 0, 0);
-    return list;
+    return ui::list(s_body, 0, 0, 470, 254);
 }
 
 // One list row: icon + name on the left, detail on the right.
 lv_obj_t *add_row(lv_obj_t *list, const char *icon_and_name, const char *detail)
 {
-    lv_obj_t *btn = lv_button_create(list);
-    lv_obj_set_size(btn, LV_PCT(100), 36);
-    lv_obj_set_style_bg_color(btn, SUNKEN, 0);
-    lv_obj_set_style_text_color(btn, GREEN, 0);
-    lv_obj_t *name = lv_label_create(btn);
-    lv_label_set_text(name, icon_and_name);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(name, 300);
-    lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, 0);
-    lv_obj_t *info = lv_label_create(btn);
-    lv_label_set_text(info, detail);
-    lv_obj_align(info, LV_ALIGN_RIGHT_MID, 0, 0);
-    return btn;
+    return list_row(list, 0, icon_and_name, detail, false, 32);  // finger-sized rows
 }
 
 void ask(const char *prompt, bool password, void (*on_entry)(const std::string &))
 {
     s_on_entry = on_entry;
     lv_obj_clean(s_body);
-    lv_obj_t *label = lv_label_create(s_body);
-    lv_label_set_text(label, prompt);
-    lv_obj_set_style_text_color(label, GREEN, 0);
+    label(s_body, prompt, GREEN);
     lv_obj_t *ta = lv_textarea_create(s_body);
+    style_textarea(ta);
     lv_textarea_set_one_line(ta, true);
     lv_textarea_set_password_mode(ta, password);  // each character shows briefly as it is typed
     lv_obj_set_width(ta, LV_PCT(100));
@@ -92,6 +68,7 @@ void ask(const char *prompt, bool password, void (*on_entry)(const std::string &
     lv_obj_set_size(kb, LV_PCT(100), 180);
     lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(kb, ta);
+    style_keyboard(kb);
     lv_group_focus_obj(kb);
     // The keyboard forwards its OK/close keys to the textarea, and Enter in a one-line textarea also fires READY.
     lv_obj_add_event_cb(ta, [](lv_event_t *e) {
@@ -148,7 +125,7 @@ void scan_task(void *)
 void show_list(bool rescan)
 {
     if (!rescan && !s_scanning) return fill_list();
-    lv_label_set_text(lv_label_create(new_list()), "  Scanning...");
+    label(new_list(), "  Scanning...", GREEN);
     set_status("Scanning...");
     if (s_poll) lv_timer_delete(s_poll);  // a rescan abandons a connect attempt that is still being watched
     s_poll = nullptr;
@@ -168,6 +145,7 @@ void close_screen()
     lv_group_set_default(s_prev_default);
     if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), s_prev_group);
     lv_screen_load(s_prev);
+    set_page(s_prev_page);
     lv_obj_delete(s_scr);
     lv_group_delete(s_group);
     s_scr = nullptr;
@@ -201,10 +179,7 @@ void start_connect(const std::string &password)
         return;
     }
     lv_obj_clean(s_body);
-    lv_obj_t *label = lv_label_create(s_body);
-    lv_label_set_text_fmt(label, "Connecting to %s...", s_ssid.c_str());
-    lv_obj_set_style_text_color(label, GREEN, 0);
-    lv_obj_center(label);
+    lv_obj_center(label(s_body, ("Connecting to " + s_ssid + "...").c_str(), GREEN));
     set_status("Connecting...");
     lv_obj_set_hidden(s_close, false);  // a network is saved now
     s_connect_start = lv_tick_get();
@@ -214,16 +189,19 @@ void start_connect(const std::string &password)
 
 lv_obj_t *header_button(const char *text, int x, void (*on_click)())
 {
-    lv_obj_t *btn = lv_button_create(s_scr);
-    lv_obj_set_size(btn, 90, 36);
-    lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, x, 8);
-    lv_label_set_text(lv_label_create(btn), text);
+    lv_obj_t *btn = button(s_scr, text, 80, 22, FONT_SMALL);
+    lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, x, 29);
     lv_obj_add_event_cb(btn, [](lv_event_t *e) { defer(reinterpret_cast<void (*)()>(lv_event_get_user_data(e))); },
                         LV_EVENT_CLICKED, reinterpret_cast<void *>(on_click));
     return btn;
 }
 
 }  // namespace
+
+void wifi_back()
+{
+    if (s_scr && !lv_obj_is_hidden(s_close)) defer(close_screen);  // same rule as the Close button
+}
 
 void open_wifi_setup()
 {
@@ -235,27 +213,23 @@ void open_wifi_setup()
     lv_group_set_default(s_group);  // buttons, list items and keyboard created below join it for the encoder
     if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), s_group);
 
-    s_scr = lv_obj_create(nullptr);
-    lv_obj_set_style_bg_color(s_scr, CHASSIS, 0);
-    lv_obj_t *title = lv_label_create(s_scr);
-    lv_label_set_text(title, "WI-FI SETUP");
-    lv_obj_set_style_text_color(title, GREEN, 0);
-    lv_obj_set_pos(title, 8, 6);
-    s_status = lv_label_create(s_scr);
+    s_prev_page = page();
+    set_page(Page::WiFi);
+    s_scr = screen();
+    titlebar(s_scr, "WI-FI SETUP", Page::WiFi);
+    s_status = label(s_scr, "", GREEN);
     lv_label_set_long_mode(s_status, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(s_status, 270);
-    lv_obj_set_pos(s_status, 8, 28);
+    lv_obj_set_width(s_status, 300);
+    lv_obj_set_pos(s_status, 8, 33);
 
-    header_button(LV_SYMBOL_REFRESH " Scan", -104, [] { show_list(true); });
+    header_button(LV_SYMBOL_REFRESH " Scan", -91, [] { show_list(true); });
     s_close = header_button(LV_SYMBOL_CLOSE " Close", -8, close_screen);
     if (!wifi::has_saved_network()) lv_obj_set_hidden(s_close, true);  // nothing to fall back to yet
 
     s_body = lv_obj_create(s_scr);
-    lv_obj_set_size(s_body, 480, 264);
-    lv_obj_set_pos(s_body, 0, 56);
-    lv_obj_set_style_pad_all(s_body, 4, 0);
-    lv_obj_set_style_bg_opa(s_body, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_body, 0, 0);
+    lv_obj_remove_style_all(s_body);
+    lv_obj_set_size(s_body, 470, 258);
+    lv_obj_set_pos(s_body, 5, 57);
 
     lv_screen_load(s_scr);
     show_list(true);

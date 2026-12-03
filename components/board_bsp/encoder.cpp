@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "driver/pulse_cnt.h"
 #include "esp_check.h"
+#include "bsp.h"
 #include "internal.h"
 
 namespace bsp::detail {
@@ -14,6 +15,7 @@ const char *TAG = "encoder";
 pcnt_unit_handle_t s_unit;
 int s_last_detent;
 int s_sw_raw = 1, s_sw_stable = 1;
+bsp::EncoderFilter s_filter;
 
 constexpr int LIMIT = 1000;  // counter wraps here; accum_count keeps the total going
 
@@ -28,13 +30,16 @@ void read_cb(lv_indev_t *, lv_indev_data_t *data)
     const int detent = floor_div(count, board::ENCODER_STEPS_PER_DETENT);
     const int diff = detent - s_last_detent;
     s_last_detent = detent;
-    data->enc_diff = static_cast<int16_t>(board::ENCODER_REVERSE ? -diff : diff);
+    int steps = board::ENCODER_REVERSE ? -diff : diff;
 
     // Accept a switch level only after two equal reads in a row (one LVGL read period apart, ~33 ms).
     const int raw = gpio_get_level(board::ENCODER_SW_PIN);
     if (raw == s_sw_raw) s_sw_stable = raw;
     s_sw_raw = raw;
-    data->state = s_sw_stable == 0 ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    bool pressed = s_sw_stable == 0;
+    if (s_filter) s_filter(steps, pressed);
+    data->enc_diff = static_cast<int16_t>(steps);
+    data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
 
 }  // namespace
@@ -91,3 +96,5 @@ esp_err_t encoder_init(lv_display_t *disp, lv_indev_t **out)
 }
 
 }  // namespace bsp::detail
+
+void bsp::set_encoder_filter(EncoderFilter filter) { detail::s_filter = filter; }

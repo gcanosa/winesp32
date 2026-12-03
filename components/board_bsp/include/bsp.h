@@ -23,6 +23,10 @@ i2c_master_bus_handle_t i2c_bus();  // shared with the audio codec
 lv_display_t *display();
 lv_indev_t *touch();
 lv_indev_t *encoder();               // LV_INDEV_TYPE_ENCODER: attach a group with lv_indev_set_group()
+// Lets the UI see encoder input before LVGL does (e.g. rotation = volume on the player). Runs in the LVGL task on
+// every read with the detent steps and the debounced switch state; what it leaves in them goes on to LVGL.
+using EncoderFilter = void (*)(int &steps, bool &pressed);
+void set_encoder_filter(EncoderFilter filter);
 
 void set_brightness(int percent);    // 0..100
 int brightness();

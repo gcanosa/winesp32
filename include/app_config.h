@@ -25,7 +25,19 @@ inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...capped at this; also used when the bitrate is unknown
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
-inline constexpr char TEST_STREAM_URL[] = "http://ice1.somafm.com/groovesalad-128-mp3";  // bring-up screen's Play button
+// ponytail: built-in station list until media_dir (Phase 7) brings the station directory and favorites.
+struct StationDef {
+    const char *name, *genre, *url;
+};
+inline constexpr StationDef DEFAULT_STATIONS[] = {
+    {"Groove Salad", "Downtempo", "http://ice1.somafm.com/groovesalad-128-mp3"},
+    {"Drone Zone", "Ambient", "http://ice1.somafm.com/dronezone-128-mp3"},
+    {"Secret Agent", "Lounge", "http://ice1.somafm.com/secretagent-128-mp3"},
+    {"Underground 80s", "80s", "http://ice1.somafm.com/u80s-128-mp3"},
+    {"Deep Space One", "Space", "http://ice1.somafm.com/deepspaceone-128-mp3"},
+    {"DEF CON Radio", "Electronic", "http://ice1.somafm.com/defcon-128-mp3"},
+};
+inline constexpr const char *TEST_STREAM_URL = DEFAULT_STATIONS[0].url;  // diagnostics screen's Play button
 inline constexpr char STREAM_USER_AGENT[] = "winamp-esp32/1.0";  // some stream servers reject requests without one
 inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
 inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;

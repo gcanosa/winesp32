@@ -1,0 +1,99 @@
+// Navigation: one main screen holds the Player / Weather tileview; PL, POD, CFG and Diagnostics are separate
+// screens built on open and deleted on close, so only one submenu's objects exist at a time.
+#include "ui.h"
+
+#include "bsp.h"
+#include "ui_internal.h"
+#include "wifi_setup.h"
+
+namespace ui {
+namespace {
+
+lv_obj_t *s_main, *s_tv;
+Page s_page = Page::Player;
+lv_obj_t *s_sub;
+lv_group_t *s_sub_group;
+
+Page tile_page() { return lv_obj_get_x(lv_tileview_get_tile_active(s_tv)) == 0 ? Page::Player : Page::Weather; }
+
+void close_sub()
+{
+    if (!s_sub) return;
+    lv_screen_load(s_main);
+    lv_obj_delete_async(s_sub);  // may be called from one of its own buttons
+    lv_group_delete(s_sub_group);
+    if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), nullptr);
+    s_sub = nullptr;
+    s_sub_group = nullptr;
+    s_page = tile_page();
+}
+
+}  // namespace
+
+lv_obj_t *main_screen() { return s_main; }
+Page page() { return s_page; }
+void set_page(Page p) { s_page = p; }
+
+void show_tile(int column)
+{
+    lv_tileview_set_tile_by_index(s_tv, column, 0, LV_ANIM_ON);
+    if (!s_sub) s_page = column == 0 ? Page::Player : Page::Weather;
+}
+
+void submenu_opened(lv_obj_t *scr, lv_group_t *group)
+{
+    s_sub = scr;
+    s_sub_group = group;
+    lv_group_set_default(nullptr);
+    if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), group);
+    lv_screen_load(scr);
+}
+
+void nav(Page to)
+{
+    if (s_page == Page::WiFi) return;  // the Wi-Fi setup has its own exits
+    if (to == s_page && s_sub) return back();  // a lit title button closes its own menu
+    close_sub();
+    switch (to) {
+    case Page::Player: show_tile(0); break;
+    case Page::Weather: show_tile(1); break;
+    case Page::PL: s_page = to, pl_open(); break;
+    case Page::POD: s_page = to, pod_open(); break;
+    case Page::CFG: s_page = to, cfg_open(); break;
+    case Page::Diag: s_page = to, diag_open(); break;
+    case Page::WiFi: open_wifi_setup(); break;
+    }
+}
+
+void back()
+{
+    if (s_page == Page::WiFi) return wifi_back();
+    if (s_sub) {
+        close_sub();
+        show_tile(0);
+    } else if (s_page == Page::Weather) {
+        show_tile(0);
+    }
+}
+
+void start()
+{
+    s_main = screen();
+    s_tv = lv_tileview_create(s_main);
+    lv_obj_remove_style_all(s_tv);
+    lv_obj_set_size(s_tv, 480, 320);
+    lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_t *player = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
+    lv_obj_t *weather = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_LEFT);
+    lv_obj_add_event_cb(s_tv, [](lv_event_t *) {
+        if (!s_sub && s_page != Page::WiFi) s_page = tile_page();
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+    player_build(player);
+    weather_build(weather);
+    input_init();
+    lv_screen_load(s_main);
+}
+
+void open_diagnostics() { nav(Page::Diag); }
+
+}  // namespace ui

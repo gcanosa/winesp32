@@ -62,11 +62,21 @@ Builds clean; pure logic host-tested (`components/audio_engine/test/audio_logic_
 - Limits (for later if needed): HLS (.m3u8) unsupported; M4A/OGG files can't seek or resume (decoder needs the stream from the start); VBR MP3 seeks are approximate; ring size change applies after reboot.
 
 ## Phase 6: `ui_winamp` (port mockup to LVGL)
-- [ ] Theme/styles from `winamp.css` tokens, title bar, status icons
-- [ ] Main Player
-- [ ] PL / POD / CFG screens + keyboard
-- [ ] Weather tileview + screensaver timer
-- [ ] Encoder group binding per screen
+Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui_winamp/test/pixel_art_test.cpp`). Hardware check pending.
+- [x] Theme from `winamp.css` tokens (`theme.cpp`): bevels drawn per object, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum with peak caps, title bar with Wi-Fi / power mini icons
+- [x] Main Player: state, elapsed time, spectrum, marquee, readouts, VOL/BRI, transport, station preview list
+- [x] PL (built-in stations), POD (placeholder), CFG (Wi-Fi / Audio / Display / Weather / System tabs, auto-saved), Diagnostics (old bring-up screen; opens at boot while `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y`)
+- [x] Weather: vertical tileview of cities inside the second column, placeholders until Phase 8 calls `ui::set_weather()`
+- [x] Encoder (`input.cpp`, via `bsp::set_encoder_filter`): Player rotate = volume or station dial, press = play/pause, long = PL; Weather rotate = city; menus use LVGL groups, long press = back
+- [x] Screensaver: Weather after N idle minutes (setting), optional during playback, cycles cities every 20 s, first touch only wakes
+- [x] Wi-Fi setup restyled with the theme; reachable from CFG → Wi-Fi
+- [ ] Verify on hardware: layout vs mockup at 480×320, fonts readable, swipes (cards and cities), encoder routing, screensaver wake, frame rate with the spectrum running while audio plays
+- ponytail: `app::DEFAULT_STATIONS` (6 SomaFM streams) stands in for the station directory; FAV is disabled until Phase 7.
+
+## Phase 6b: HLS (.m3u8) streams (`audio_engine`)
+- [ ] Master playlist -> pick the lowest-bitrate audio variant; media playlist -> fetch new segments into the ring buffer, re-poll every target duration (track EXT-X-MEDIA-SEQUENCE)
+- [ ] Decode AAC-in-TS segments via `ESP_AUDIO_SIMPLE_DEC_TYPE_TS` (packed .aac segments via AAC)
+- [ ] Host test for the playlist parsing; out of scope: AES-128/SAMPLE-AES encryption, fMP4 segments
 
 ## Phase 7: `media_dir`
 - [ ] Station list (preloaded + user), favorites

@@ -1,0 +1,81 @@
+#pragma once
+// Shared by the ui_winamp sources: Winamp 2.x tokens (spec §4.1, same values as web/winamp.css), widget helpers
+// and navigation. Everything here runs in the LVGL task (or under bsp::lock()).
+
+#include <cstdint>
+#include <string>
+
+#include "lvgl.h"
+#include "pixel_art.h"
+
+namespace ui {
+
+inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0A12, GREEN = 0x00FF41, GHOST = 0x0A1E10,
+                          LABEL = 0xB8C0D0, AMBER = 0xFFB000, RED = 0xFF1E1E, WHITE = 0xFFFFFF, SEL_BG = 0x000080,
+                          BEV_HI = 0x5A5A7A, BEV_LO = 0x101018, TITLE_A = 0x1B2A4A, TITLE_B = 0x2E4472,
+                          SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E, UNLIT = 0x2A2A40, BTN_TOP = 0x323249;
+inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
+
+// Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts.
+inline const lv_font_t *const FONT_UI = &lv_font_montserrat_12;
+inline const lv_font_t *const FONT_SMALL = &lv_font_montserrat_10;
+inline const lv_font_t *const FONT_MONO = &lv_font_unscii_8;
+inline const lv_font_t *const FONT_BIG = &lv_font_unscii_16;
+
+// ------------------------------------------------------------------------------------------------ widgets
+enum class Bevel : uint8_t { Raised, Sunken };
+
+void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // absolute screen coords
+void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
+lv_obj_t *screen();                                 // a new chassis-colored screen
+lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, Bevel b, int bevel_width = 1);
+lv_obj_t *hbox(lv_obj_t *parent, int gap);  // transparent flex row sized to its content
+lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color = LABEL, const lv_font_t *font = FONT_UI);
+lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font_t *font = FONT_UI);
+lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns the (green) value label
+lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max);
+lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
+void seg7_set(lv_obj_t *obj, const char *text);
+lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);
+void sprite_set(lv_obj_t *obj, art::Icon icon);
+lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h);  // fed from audio::levels()
+void style_keyboard(lv_obj_t *kb);
+void style_textarea(lv_obj_t *ta);
+
+// Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
+lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
+lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
+
+// ------------------------------------------------------------------------------------------- navigation
+enum class Page : uint8_t { Player, Weather, PL, POD, CFG, WiFi, Diag };
+
+// Title bar: Wi-Fi and power mini icons, centered title, PL/POD/WTH/CFG buttons (or a PLAYER button on weather).
+lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active);
+
+void nav(Page to);        // title bar buttons, encoder long press
+void back();              // close the current submenu (or keyboard) and return to the player
+Page page();
+void set_page(Page p);    // for screens that manage themselves (Wi-Fi setup)
+void submenu_opened(lv_obj_t *scr, lv_group_t *group);  // binds the encoder, loads the screen
+lv_obj_t *main_screen();
+
+// ---------------------------------------------------------------------------------------------- screens
+void player_build(lv_obj_t *tile);
+void player_encoder(int steps, bool click, bool long_press);
+void player_tune(int station);
+int player_station();
+void weather_build(lv_obj_t *tile);
+void weather_encoder(int steps, bool click, bool long_press);
+void weather_show_city(int index, bool anim);
+void weather_rebuild();    // after a units change
+int weather_city_count();
+int weather_city();
+void show_tile(int column);  // 0 = player, 1 = weather
+lv_obj_t *cfg_open();
+lv_obj_t *pl_open();
+lv_obj_t *pod_open();
+lv_obj_t *diag_open();
+void wifi_back();          // encoder long press inside the Wi-Fi setup
+void input_init();           // encoder filter + idle screensaver
+
+}  // namespace ui

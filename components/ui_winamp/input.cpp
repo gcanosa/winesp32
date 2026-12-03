@@ -1,0 +1,125 @@
+// Encoder routing and idle screensaver (spec §2.3, §3.4).
+//   Player:   rotate = volume (or station dial), press = play/pause, long press = PL
+//   Weather:  rotate = city (wraps), press / long press = back to the player
+//   Menus:    rotate = move focus, press = activate (LVGL group), long press = back
+// The filter runs inside the encoder's read in the LVGL task; actions run right after via lv_async_call, so they
+// can change screens and groups freely.
+#include <algorithm>
+
+#include "app_config.h"
+#include "audio.h"
+#include "bsp.h"
+#include "settings.h"
+#include "ui_internal.h"
+
+namespace ui {
+namespace {
+
+bool s_down, s_long_sent, s_release_next;
+uint32_t s_down_at, s_last_input;
+int s_steps;
+bool s_click, s_long, s_action_pending;
+bool s_saver;
+uint32_t s_saver_cycled_at;
+lv_obj_t *s_saver_catcher;
+
+void wake()
+{
+    s_saver = false;
+    s_last_input = lv_tick_get();
+    if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
+    s_saver_catcher = nullptr;
+    show_tile(0);
+}
+
+void run_actions(void *)
+{
+    s_action_pending = false;
+    const int steps = s_steps;
+    const bool click = s_click, long_press = s_long;
+    s_steps = 0;
+    s_click = s_long = false;
+    if (s_saver) return wake();
+    switch (page()) {
+    case Page::Player: player_encoder(steps, click, long_press); break;
+    case Page::Weather: weather_encoder(steps, click, long_press); break;
+    default:
+        if (long_press) back();
+        break;
+    }
+}
+
+void filter(int &steps, bool &pressed)
+{
+    const uint32_t now = lv_tick_get();
+    bool click = false, long_press = false;
+    if (pressed && !s_down) {
+        s_down = true;
+        s_down_at = now;
+        s_long_sent = false;
+    } else if (pressed && !s_long_sent && now - s_down_at >= uint32_t(app::ENCODER_LONG_PRESS_MS)) {
+        s_long_sent = long_press = true;
+    } else if (!pressed && s_down) {
+        s_down = false;
+        click = !s_long_sent;
+    }
+    if (steps || pressed) s_last_input = now;
+
+    // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
+    const bool menu = !s_saver && page() != Page::Player && page() != Page::Weather;
+    const bool lvgl_click = menu && click;
+    if (!menu || long_press || click) {
+        s_steps += menu ? 0 : steps;
+        s_click |= click && !lvgl_click;
+        s_long |= long_press;
+        if ((s_steps || s_click || s_long || (s_saver && (steps || click))) && !s_action_pending) {
+            s_action_pending = true;
+            lv_async_call(run_actions, nullptr);
+        }
+    }
+    if (!menu) steps = 0;
+    pressed = lvgl_click;  // one read pressed ...
+    if (s_release_next) pressed = false;  // ... and the next one released
+    s_release_next = lvgl_click;
+}
+
+bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag; }
+
+void idle_tick(lv_timer_t *)
+{
+    const uint32_t now = lv_tick_get();
+    if (s_saver) {
+        if (settings::get().screensaver_cycle && now - s_saver_cycled_at >= uint32_t(app::SCREENSAVER_CITY_CYCLE_S) * 1000) {
+            s_saver_cycled_at = now;
+            if (weather_city_count() > 1) weather_show_city((weather_city() + 1) % weather_city_count(), true);
+        }
+        return;
+    }
+    const settings::Settings conf = settings::get();
+    if (conf.screensaver_min <= 0 || busy_with_setup()) return;
+    const audio::State st = audio::status().state;
+    const bool playing = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
+    if (playing && !conf.screensaver_during_playback) return;
+    const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
+    if (idle < uint32_t(conf.screensaver_min) * 60000) return;
+
+    nav(Page::Weather);  // closes any open submenu
+    s_saver = true;
+    s_saver_cycled_at = now;
+    // A transparent layer over everything: the tap that wakes the device must not also press a button.
+    s_saver_catcher = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_saver_catcher);
+    lv_obj_set_size(s_saver_catcher, 480, 320);
+    lv_obj_add_event_cb(s_saver_catcher, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
+}
+
+}  // namespace
+
+void input_init()
+{
+    s_last_input = lv_tick_get();
+    bsp::set_encoder_filter(filter);
+    lv_timer_create(idle_tick, 1000, nullptr);
+}
+
+}  // namespace ui
