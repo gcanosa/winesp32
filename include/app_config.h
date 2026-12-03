@@ -1,0 +1,74 @@
+#pragma once
+// Runtime defaults, API endpoints, task layout and buffer sizes. Pins live in board_config.h.
+// Values marked "default" are first-boot values; the user can change them later (stored on SD / NVS).
+
+#include <cstddef>
+#include <cstdint>
+#include "freertos/FreeRTOS.h"
+
+namespace app {
+
+// ---------------------------------------------------------------- identity
+inline constexpr char DEVICE_NAME[] = "winamp";            // mDNS: http://winamp.local
+inline constexpr char FALLBACK_AP_SSID[] = "WINAMP-SETUP";  // open AP when no Wi-Fi is configured
+
+// ---------------------------------------------------------------- audio
+enum class AudioOutput : uint8_t { OnboardCodec, ExternalI2S };  // see board_config.h for both pin sets
+enum class ChannelMode : uint8_t { Stereo, MonoDownmix };
+inline constexpr AudioOutput DEFAULT_AUDIO_OUTPUT = AudioOutput::OnboardCodec;
+inline constexpr ChannelMode DEFAULT_CHANNEL_MODE = ChannelMode::MonoDownmix;  // onboard speaker is mono
+inline constexpr int DEFAULT_VOLUME = 60;              // 0..100
+inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
+inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
+inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // start decoding once this much is buffered
+inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
+inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
+inline constexpr int STREAM_MAX_REDIRECTS = 5;
+inline constexpr int SPECTRUM_BANDS = 16;
+inline constexpr int PODCAST_SEEK_SHORT_S = 15;
+inline constexpr int PODCAST_SEEK_LONG_S = 30;
+inline constexpr int RESUME_SAVE_INTERVAL_S = 15;      // how often the playback position is persisted
+
+// ---------------------------------------------------------------- display / UI
+inline constexpr int DEFAULT_BRIGHTNESS = 80;          // 0..100
+inline constexpr int LVGL_DRAW_BUF_LINES = 40;         // 2 buffers x 480 x 40 x 2 B, internal DMA RAM
+inline constexpr int ENCODER_LONG_PRESS_MS = 600;
+inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
+inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
+inline constexpr int SCREENSAVER_CITY_CYCLE_S = 20;
+
+// ---------------------------------------------------------------- weather
+inline constexpr int MAX_CITIES = 4;                   // home + 3
+inline constexpr int DEFAULT_WEATHER_REFRESH_MIN = 30; // 30..60
+inline constexpr int FORECAST_DAYS = 4;
+inline constexpr char OPEN_METEO_FORECAST_URL[] = "https://api.open-meteo.com/v1/forecast";
+inline constexpr char OPEN_METEO_GEOCODING_URL[] = "https://geocoding-api.open-meteo.com/v1/search";
+inline constexpr char IP_GEO_URL[] = "https://ipwho.is/";
+inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // free tier is HTTP only
+
+// ---------------------------------------------------------------- podcasts
+inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
+inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
+inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
+inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
+inline constexpr int RSS_MAX_EPISODES = 50;
+
+// ---------------------------------------------------------------- storage
+inline constexpr char SD_MOUNT[] = "/sdcard";
+inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" partition: web assets + fallback DB
+inline constexpr char LFS_PARTITION[] = "storage";
+inline constexpr char NVS_NAMESPACE[] = "winamp";      // settings when no SD card
+
+// ---------------------------------------------------------------- web console / OTA
+inline constexpr uint16_t HTTP_PORT = 80;
+inline constexpr size_t OTA_CHUNK_BYTES = 4096;
+inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services are not up by then
+
+// ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
+struct TaskCfg { const char *name; uint32_t stack; UBaseType_t prio; BaseType_t core; };
+inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
+inline constexpr TaskCfg TASK_LVGL   {"lvgl",   8192,  4, 1};
+inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer
+inline constexpr TaskCfg TASK_NET    {"net",    8192,  3, 0};  // weather, podcasts, geo: one job queue
+
+}  // namespace app

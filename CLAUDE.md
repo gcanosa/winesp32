@@ -1,0 +1,61 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project status
+
+Spec: `plan/IMPLEMENTATION.md` (Winamp 2.x-style ESP32-S3 internet radio, podcast player, weather dashboard and web console). Progress: `plan/TODO.md`; tick items there as they land. Task/core/memory plan: `plan/ARCHITECTURE.md`.
+
+Done so far: the HTML mockup (`web/mockup.html` + shared theme `web/winamp.css`) and the IDF skeleton (`main/main.cpp` only boots). Components under `components/` are created as each phase starts.
+
+The mockup is the visual reference for the LVGL port. Its JS holds logic meant to be ported as-is: `seg7()` (7-segment digits drawn as rects), `sprite()`/`ICONS` (16×16 pixel-art weather icons from layers), `wmo()` (WMO code → label/icon), encoder focus/edit behavior (mirrors LVGL groups). Navigation is a 2D tileview: horizontal swipe switches cards (Player ↔ Weather), vertical swipe switches city inside Weather. Test the mockup by serving `web/` (`python3 -m http.server`) and opening `mockup.html`.
+
+## Hardware: LCDwiki ES3C40P (ESP32-S3-N16R8)
+
+Pinout source: https://www.lcdwiki.com/4.0inch_ESP32-S3_Display. Things that aren't obvious from the spec:
+- Onboard audio is an **ES8311 codec** (I2S with MCLK, set up over I2C) plus an FM8002E amp whose enable pin (IO1) is **active low**. Use `espressif/esp_codec_dev` for the codec; the standalone `espressif/es8311` component doesn't build on IDF 6.
+- One I2C bus (IO15/16) is shared by touch (0x38), the codec and the expansion header. IO15/16 are **not** free GPIOs.
+- LCD reset is tied to EN (no GPIO). SD is SDMMC 4-bit, not SPI. Battery ADC is IO9.
+- Free GPIOs: IO2/IO3/IO14 (encoder), IO21. External stereo I2S takes IO21 + UART0 header pins IO43/IO44 (console runs on USB Serial/JTAG).
+- Values marked `VERIFY` in `board_config.h` are guesses that need checking on the real board.
+
+## Toolchain and commands
+
+ESP-IDF **v6.1.1**, target `esp32s3`, C++17/20. The full toolchain is already installed in `../toolchain/` (shared by all ESP32 projects). Don't install ESP-IDF or tools again; ask the user before adding anything. Activate it in each shell, then use the standard `idf.py` flow:
+
+```sh
+. /Users/ethernet/coding/esp32/toolchain/activate.sh   # sets IDF_TOOLS_PATH, python, runs export.sh
+idf.py set-target esp32s3      # once per fresh checkout
+idf.py build
+idf.py -p <PORT> flash monitor
+idf.py menuconfig               # persist intended changes in sdkconfig.defaults, not sdkconfig
+idf.py partition-table          # print the parsed partition table
+```
+
+After editing `sdkconfig.defaults`, delete `sdkconfig` (or run `idf.py fullclean`) so the defaults are applied, then confirm each line appears in the regenerated `sdkconfig`; misspelled options are dropped without any warning. `dependencies.lock` pins the managed component versions; `sdkconfig`, `build/` and `managed_components/` are generated.
+
+Dependencies (e.g. `espressif/cjson`, LVGL) come from the IDF Component Manager via `idf_component.yml`, not vendored copies. Use only ESP-IDF v6.x driver APIs (`driver/i2s_std.h`, `esp_lcd`, `gptimer`/`pcnt`, etc.); legacy drivers were removed.
+
+## Architecture (planned; see plan/ARCHITECTURE.md)
+
+ESP-IDF components, each isolated:
+
+- `main/`: `app_main`, NVS/PSRAM init, SD mount, Wi-Fi manager, LVGL loop, web server start, and the **OTA rollback validation** (`esp_ota_mark_app_valid_cancel_rollback()` only after Wi-Fi, display and core services come up).
+- `components/board_bsp/`: LCD (ST7796S over SPI, `esp_lcd`), FT6336 touch, LEDC backlight, rotary encoder, MicroSD, `PowerStatus` (External5V / Battery / charging; the board runs on 5 V only for now, so "no battery" must not show as 0%).
+- `components/audio_engine/`: HTTP(S) streamer with redirects, PSRAM ring buffer, MP3/AAC decode, I2S output, spectrum analyzer. Output is either the onboard ES8311 codec or external I2S (MAX98357A / PCM5102A), chosen by `app::AudioOutput` with two pin sets in `board_config.h`, not separate code paths.
+- `components/media_dir/`: iTunes / Podcast Index / Fyyd clients, RSS parser, persistence of stations, favorites and resume positions.
+- `components/weather_service/`: IP geolocation, Open-Meteo geocoding and forecast, 4-city cache.
+- `components/ui_winamp/`: all LVGL screens, idle screensaver, encoder binding. Navigation is an `lv_tileview` grid: columns are cards (Player, Weather, later News), rows are pages within a card (cities).
+- `components/web_server/`: `esp_http_server` REST API, Web Console frontend, `POST /api/ota`.
+
+Cross-cutting rules:
+
+- **All** GPIOs, buses, audio settings, API endpoints and tunables live in `include/board_config.h` (namespace `board`) and `include/app_config.h` (namespace `app`), as `inline constexpr` values. The top-level `CMakeLists.txt` puts `include/` on every component's include path. Never hard-code a pin or a URL in component code.
+- Core pinning: Core 0 runs Wi-Fi, HTTP, web and weather; Core 1 runs audio decode, I2S and LVGL. Large buffers (audio ring, RSS/JSON, weather cache, web buffers, LVGL assets) go in PSRAM; keep internal SRAM for DMA and the real-time audio path.
+- Persistence: MicroSD JSON is primary, NVS is the fallback when no card is present.
+- OTA: stop audio and suspend non-essential tasks before writing flash. Partition table is 16 MB with two 4.5 MB OTA slots, `nvs`, `otadata` and a ~4 MB LittleFS `storage` partition (web assets plus fallback config).
+- ESP32-S3 has no Bluetooth Classic, so A2DP is out of scope.
+
+## Visual design rules (LVGL and Web Console)
+
+Strict Winamp 2.x look, no generic modern dark cards. Exact color tokens, bevel rules and `480 × 320` layout dimensions are in spec §4; use those values verbatim. Key tokens: chassis `#29293D`/`#1E1E2E`, sunken panels `#0A0A12`, phosphor green `#00FF41`, amber `#FFB000`. Raised bevel: top/left `#5A5A7A`, bottom/right `#101018`; sunken bevel is the reverse.

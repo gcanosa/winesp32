@@ -1,0 +1,82 @@
+# Implementation TODO
+
+Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add notes inline.
+
+## Board facts (resolved)
+- Board is the LCDwiki **ES3C40P** (https://www.lcdwiki.com/4.0inch_ESP32-S3_Display). Pins are in `include/board_config.h`.
+- Audio: ES8311 codec on I2S (MCLK IO4) + FM8002E amp (enable IO1, active low). The codec is set up over I2C (IO15/16, shared with touch).
+- Encoder: CLK IO2, DT IO3, SW IO14. External stereo I2S option: IO21 + UART0 header pins IO43/IO44.
+- Decoder: `espressif/esp_audio_codec`. ES8311 driver: `espressif/esp_codec_dev` (the standalone `es8311` component doesn't build on IDF 6).
+
+## Open questions / verify on hardware
+- [ ] SD data-line order D0..D3 (IO39/41/48/47 listed without mapping); fall back to 1-bit if 4-bit fails.
+- [ ] ES8311 I2C address (0x18 assumed) and battery divider ratio (2.0 assumed).
+- [ ] LCD orientation/mirror/inversion/BGR flags; touch axis flags.
+- [ ] 7-segment and UI fonts for LVGL (generate with `lv_font_conv` from a 7-seg TTF, or draw segments like the mockup does).
+
+## Phase 1: Visual prototype (`web/`)
+- [x] Shared Winamp theme `web/winamp.css` (tokens, bevels, buttons, sliders, lists, pills), reused later by the Web Console
+- [x] Main Player screen (title bar, LCD + spectrum, info + sliders, transport, playlist preview)
+- [x] `PL` submenu (Favorites / Stations / Saved Podcasts tabs)
+- [x] `POD` submenu (search, on-screen keyboard, results, episodes with resume)
+- [x] `CFG` submenu (Wi-Fi / Audio / Display / Weather / System tabs)
+- [x] Weather Dashboard (4 cities, pixel weather icons, 7-seg temp, forecast strip)
+- [x] 2D navigation: horizontal swipe = card (Player ↔ Weather), vertical swipe = city (spec §3.4/§4.3 updated)
+- [x] Idle screensaver logic, rotary encoder simulation, Wi-Fi + power status icons
+- [x] User sign-off on the look (approved implicitly; user moved on to Phase 2 after the 2D-navigation change)
+
+## Phase 2: Project skeleton and planning docs
+- [x] `plan/ARCHITECTURE.md`: FreeRTOS task table (core, priority, stack), SRAM vs PSRAM allocation plan
+- [x] Top-level `CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml` (LVGL, cJSON, LittleFS, codec)
+- [x] `partitions.csv` (16 MB: nvs, otadata, ota_0/ota_1 4.5 MB each, storage LittleFS ~4 MB)
+- [x] `sdkconfig.defaults` (240 MHz, octal PSRAM 8 MB, 16 MB flash, rollback, HTTP server, LVGL)
+- [x] `include/board_config.h` and `include/app_config.h`
+- [x] Skeleton builds clean with `idf.py build` (all managed components compile on IDF 6.1.1). Component dirs get created as each phase starts.
+
+## Phase 3: `board_bsp` bring-up
+- [ ] SPI LCD via `esp_lcd` + LVGL display driver (draw buffers, DMA)
+- [ ] FT6336G touch + LVGL input device
+- [ ] LEDC backlight 0–100 %
+- [ ] Rotary encoder (pcnt or GPIO ISR, debounce, short/long press) + LVGL encoder indev
+- [ ] MicroSD mount (FATFS)
+- [ ] `PowerStatus` (External5V now; ADC/charge-sense GPIO optional for later)
+
+## Phase 4: Core services
+- [ ] Wi-Fi manager (STA, reconnect, scan, provisioning fallback AP)
+- [ ] Settings persistence: SD JSON primary, NVS fallback
+- [ ] OTA rollback validation in `app_main`
+
+## Phase 5: `audio_engine`
+- [ ] HTTP/HTTPS streamer with 301/302 redirects, ICY metadata parsing
+- [ ] PSRAM ring buffer, reconnect with backoff, state machine (CONNECTING/BUFFERING/PLAYING/RECONNECTING/ERROR)
+- [ ] MP3 + AAC/AAC+ decode
+- [ ] I2S output: onboard / MAX98357A / PCM5102A, stereo vs mono downmix, software volume, amp mute GPIO
+- [ ] Spectrum (16 bands) + VU levels for the UI
+
+## Phase 6: `ui_winamp` (port mockup to LVGL)
+- [ ] Theme/styles from `winamp.css` tokens, title bar, status icons
+- [ ] Main Player
+- [ ] PL / POD / CFG screens + keyboard
+- [ ] Weather tileview + screensaver timer
+- [ ] Encoder group binding per screen
+
+## Phase 7: `media_dir`
+- [ ] Station list (preloaded + user), favorites
+- [ ] iTunes Search, Podcast Index, Fyyd clients; manual RSS URL
+- [ ] RSS/XML parser (PSRAM), episode list
+- [ ] Resume positions + history persistence
+
+## Phase 8: `weather_service`
+- [ ] IP geolocation (ipwho.is / ip-api.com)
+- [ ] Open-Meteo geocoding search
+- [ ] Forecast fetch + PSRAM cache, 30–60 min refresh, 4-city manager
+
+## Phase 9: `web_server`
+- [ ] Static Web Console from LittleFS (reuses `winamp.css`)
+- [ ] REST API: player, stations (incl. JSON/M3U import/export), podcasts, weather, system, Wi-Fi
+- [ ] Status push (WebSocket or polling)
+- [ ] `POST /api/ota` streaming upload (stop audio, suspend tasks, reboot)
+
+## Phase 10: Hardening and docs
+- [ ] Bring-up guide (build, flash, OTA test, hardware checks)
+- [ ] Long-run stability test (heap/PSRAM watermarks, stream reconnects)

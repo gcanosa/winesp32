@@ -1,0 +1,741 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WINAMP // ESP32-S3 · 480x320 UI mockup</title>
+<link rel="stylesheet" href="winamp.css">
+<style>
+/* Device geometry (spec §4.3). Only the mockup needs these; the theme lives in winamp.css. */
+body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+#stage { width: calc(480px * var(--z, 1)); height: calc(320px * var(--z, 1)); flex: none; }
+#device { position: relative; width: 480px; height: 320px; overflow: hidden; transform: scale(var(--z, 1)); transform-origin: 0 0;
+  background: var(--chassis); outline: 1px solid #000; touch-action: none; image-rendering: pixelated; }
+#track { position: absolute; inset: 0; display: flex; transition: transform .35s ease; }
+/* 2D tileview: columns = cards (player, weather, …), rows inside a card = its pages (cities). */
+#wcol { overflow: hidden; }
+#vtrack .tile { flex: 0 0 320px; }
+#vtrack { position: absolute; inset: 0; display: flex; flex-direction: column; transition: transform .35s ease; }
+.vdots { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 5px; }
+.vdots i { width: 6px; height: 6px; background: #2A2A40; }
+.vdots i.on { background: var(--green); }
+.tile { position: relative; flex: 0 0 480px; height: 320px; }
+.screen { position: absolute; inset: 0; z-index: 5; }
+.screen[hidden], #kbd[hidden], #toast[hidden] { display: none; }
+#dim { position: absolute; inset: 0; background: #000; pointer-events: none; z-index: 30; opacity: 0; }
+
+/* main player */
+#lcd { position: absolute; left: 5px; top: 29px; width: 210px; height: 135px; }
+.lcd-top { display: flex; align-items: center; gap: 8px; padding: 6px 7px 0; height: 40px; }
+#stglyph svg { fill: var(--green); }
+#ststate { margin-left: auto; font: bold 9px var(--mono); text-align: right; line-height: 12px; }
+#spec { position: absolute; left: 8px; bottom: 6px; }
+#info { position: absolute; left: 221px; top: 29px; width: 254px; height: 135px; padding: 5px; display: flex; flex-direction: column; gap: 5px; }
+#stname { height: 14px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pills { display: flex; gap: 4px; }
+.srow { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; }
+.srow .slab { width: 22px; font-weight: bold; }
+.srow input { flex: 1; }
+.srow .pill { width: 32px; justify-content: flex-end; }
+#transport { position: absolute; left: 0; top: 169px; width: 480px; height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 7px; }
+.tgroup { display: flex; }
+.tgroup .btn + .btn { border-left-width: 0; }
+.tbtn { height: 40px; min-width: 42px; }
+#b-fav { width: 54px; }
+#b-mode { margin-left: auto; width: 92px; color: var(--amber); }
+#plprev { position: absolute; left: 5px; top: 230px; width: 470px; height: 85px; }
+#plprev .row { height: 27px; }
+
+/* submenus */
+.sub-tabs { position: absolute; left: 5px; top: 29px; width: 470px; }
+.sub-body { position: absolute; left: 5px; top: 54px; width: 470px; height: 226px; }
+.bbar { position: absolute; left: 5px; top: 285px; width: 470px; height: 30px; display: flex; align-items: center; gap: 4px; }
+.bbar .btn { height: 26px; min-width: 64px; }
+.bbar .pill { margin-left: auto; }
+#pod-top { position: absolute; left: 5px; top: 29px; width: 470px; display: flex; gap: 4px; height: 21px; }
+#pod-q { flex: 1; height: 21px; padding: 0 6px; line-height: 19px; color: var(--green); font: 11px var(--mono); cursor: text; overflow: hidden; white-space: nowrap; }
+#pod-q.ph { color: #4A5060; }
+.cfg-body { padding: 4px 6px; display: flex; flex-direction: column; gap: 3px; overflow-y: auto; }
+.crow { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 4px; }
+.crow .clab { width: 108px; flex: none; font-weight: bold; }
+.crow .cval { flex: 1; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.crow input[type=range] { flex: 1; }
+#wifi-list { height: 96px; width: 100%; }
+
+/* keyboard */
+#kbd { position: absolute; left: 0; bottom: 0; width: 480px; height: 172px; z-index: 15; padding: 4px; display: flex; flex-direction: column; gap: 3px; }
+.kbd-top { display: flex; gap: 6px; align-items: center; height: 20px; }
+.kbd-top .label { font-weight: bold; width: 70px; }
+#kbd-field { flex: 1; height: 20px; padding: 0 6px; line-height: 18px; color: var(--green); font: 11px var(--mono); overflow: hidden; white-space: nowrap; }
+.krow { display: flex; gap: 3px; justify-content: center; }
+.krow .btn { width: 44px; height: 25px; text-transform: none; font-size: 11px; }
+.krow .btn.wide { width: 140px; }
+.krow .btn.mid { width: 70px; }
+
+/* weather tile */
+.wnow { position: absolute; left: 5px; top: 29px; width: 470px; height: 150px; }
+.wicon { position: absolute; left: 12px; top: 14px; }
+.wmain { position: absolute; left: 124px; top: 10px; right: 10px; }
+.wcity { font-weight: bold; letter-spacing: 1px; height: 14px; }
+.wtemp { margin: 6px 0 6px; }
+.wcond { font: bold 13px var(--font); letter-spacing: 1px; }
+.wfeels { margin-top: 2px; }
+.wpills { position: absolute; left: 124px; bottom: 9px; display: flex; gap: 4px; }
+.wfc { position: absolute; left: 5px; top: 185px; width: 470px; height: 130px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.wday { display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; }
+.wdow { font-weight: bold; font-size: 12px; letter-spacing: 2px; }
+.wdicon { width: 56px; height: 56px; display: flex; align-items: center; justify-content: center; }
+.wtemps { font: bold 14px var(--mono); }
+
+#toast { position: absolute; right: 8px; bottom: 8px; z-index: 25; height: 20px; color: var(--amber); }
+
+/* simulator panel (not part of the device) */
+#sim { width: 300px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+#sim h3 { margin: 0 0 2px; font-size: 11px; color: #FFF; letter-spacing: 1px; }
+#sim .r { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+#sim select { background: var(--lcd); color: var(--green); border: 1px solid var(--bev-hi); font: 10px var(--mono); }
+#sim .note { color: #7A8090; line-height: 1.4; }
+</style>
+</head>
+<body class="wa">
+<div id="stage">
+ <div id="device">
+  <div id="track">
+   <!-- tile 0: main player; weather tiles get appended by renderWeather() -->
+   <div class="tile chassis" id="tile-player">
+    <header class="titlebar" data-title="Winamp // ESP32-S3"></header>
+    <div id="lcd" class="sunken bev2">
+     <div class="lcd-top"><span id="stglyph"></span><span id="timer"></span><span id="ststate"></span></div>
+     <canvas id="spec" width="190" height="84"></canvas>
+    </div>
+    <div id="info" class="raised">
+     <div class="marquee sunken" id="marq"><span></span></div>
+     <div id="stname"></div>
+     <div class="pills" id="pills"></div>
+     <div class="srow"><span class="slab">VOL</span><input type="range" class="wa-range" min="0" max="100" data-k="vol"><span class="pill" data-v="vol"></span></div>
+     <div class="srow"><span class="slab">BRI</span><input type="range" class="wa-range" min="5" max="100" data-k="bri"><span class="pill" data-v="bri"></span></div>
+    </div>
+    <div id="transport" class="raised">
+     <div class="tgroup">
+      <button class="btn tbtn" data-act="prev" title="Previous"></button>
+      <button class="btn tbtn" data-act="play" title="Play"></button>
+      <button class="btn tbtn" data-act="pause" title="Pause"></button>
+      <button class="btn tbtn" data-act="stop" title="Stop"></button>
+      <button class="btn tbtn" data-act="next" title="Next"></button>
+     </div>
+     <div class="tgroup">
+      <button class="btn tbtn pod" data-act="seek" data-s="-15">«15</button>
+      <button class="btn tbtn pod" data-act="seek" data-s="30">30»</button>
+     </div>
+     <button class="btn tbtn" id="b-fav" data-act="fav">FAV ★</button>
+     <button class="btn tbtn" id="b-mode" data-act="mode"></button>
+    </div>
+    <div id="plprev" class="list sunken"></div>
+   </div>
+   <!-- tile 1: weather card; one row per city, filled by renderWeather() -->
+   <div class="tile" id="wcol"><div id="vtrack"></div></div>
+  </div>
+
+  <!-- PL -->
+  <div class="screen chassis" id="scr-pl" hidden>
+   <header class="titlebar" data-title="Winamp Playlist" data-active="pl"></header>
+   <div class="tabs sub-tabs">
+    <button class="btn" data-act="pltab" data-t="fav">Favorites</button>
+    <button class="btn" data-act="pltab" data-t="all">Stations</button>
+    <button class="btn" data-act="pltab" data-t="pod">Saved Podcasts</button>
+   </div>
+   <div class="sub-body list sunken" id="pl-list"></div>
+   <div class="bbar">
+    <button class="btn" data-act="close">◄ Player</button>
+    <button class="btn" data-act="plgo">▶ Play</button>
+    <button class="btn" data-act="plfav">★ Fav</button>
+    <span class="pill" id="pl-count"></span>
+   </div>
+  </div>
+
+  <!-- POD -->
+  <div class="screen chassis" id="scr-pod" hidden>
+   <header class="titlebar" data-title="Winamp Podcasts" data-active="pod"></header>
+   <div id="pod-top">
+    <div id="pod-q" class="sunken" data-act="podkbd"></div>
+    <span class="seg" id="pod-src"></span>
+   </div>
+   <div class="sub-body list sunken" id="pod-list"></div>
+   <div class="bbar" id="pod-bar"></div>
+  </div>
+
+  <!-- CFG -->
+  <div class="screen chassis" id="scr-cfg" hidden>
+   <header class="titlebar" data-title="Winamp Preferences" data-active="cfg"></header>
+   <div class="tabs sub-tabs" id="cfg-tabs"></div>
+   <div class="sub-body raised cfg-body" id="cfg-body"></div>
+   <div class="bbar">
+    <button class="btn" data-act="close">◄ Player</button>
+    <button class="btn" data-act="save">Save</button>
+    <span class="pill"><b>STORE</b>SD CARD</span>
+   </div>
+  </div>
+
+  <div id="kbd" class="raised bev2" hidden>
+   <div class="kbd-top"><span class="label" id="kbd-label"></span><div class="sunken" id="kbd-field"></div></div>
+  </div>
+  <div id="toast" class="pill" hidden></div>
+  <div id="dim"></div>
+ </div>
+</div>
+
+<aside id="sim" class="raised">
+ <h3>SIMULATOR</h3>
+ <div class="note">Swipe (mouse drag works): left/right switches Player ↔ Weather, up/down switches city. Keys: ←/→ rotate, Enter = short press, Esc = long press.</div>
+ <div class="r"><span>ENCODER</span>
+  <button class="btn" data-enc="ccw">⟲ CCW</button><button class="btn" data-enc="press">PRESS</button>
+  <button class="btn" data-enc="cw">CW ⟳</button><button class="btn" data-enc="long">HOLD</button></div>
+ <div class="r"><span>ZOOM</span><span class="seg"><button class="btn on" data-zoom="1">1×</button><button class="btn" data-zoom="2">2×</button></span></div>
+ <div class="r"><span>WI-FI</span><select id="sim-wifi">
+  <option value="4">4 bars</option><option value="3">3 bars</option><option value="2">2 bars</option><option value="1">1 bar</option>
+  <option value="conn">connecting</option><option value="off">disconnected</option></select></div>
+ <div class="r"><span>POWER</span><select id="sim-pwr">
+  <option value="5V">External 5 V (no battery)</option><option value="BAT72">Battery 72 %</option>
+  <option value="BAT12">Battery 12 %</option><option value="CHG64">Charging 64 %</option></select></div>
+ <div class="r"><span>STREAM</span><select id="sim-stream">
+  <option>CONNECTING</option><option>BUFFERING</option><option selected>PLAYING</option><option>RECONNECTING</option><option>ERROR</option></select>
+  <span class="note">(while playing)</span></div>
+ <div class="r"><button class="btn" id="sim-ss">Start screensaver now</button>
+  <label><input type="checkbox" id="sim-fast"> timeout in seconds</label></div>
+ <div class="note" id="sim-idle"></div>
+</aside>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* ------------------------------------------------------------------ mock data */
+const ST = [
+  ['Groove Lounge', 'Downtempo', 128, 44, 'MP3', 'STEREO', 1, 'Nightlights - Slow Orbit'],
+  ['Jazz 24/7', 'Jazz', 96, 44, 'AAC+', 'STEREO', 1, 'The Blue Quartet - Late Hour'],
+  ['Classic Rock 101', 'Rock', 128, 44, 'MP3', 'STEREO', 0, 'Iron Valley - Highway Lights'],
+  ['Ambient Drift', 'Ambient', 256, 48, 'MP3', 'STEREO', 1, 'Lumen - Tidal Memory'],
+  ['City News Talk', 'News', 64, 32, 'AAC', 'MONO', 0, 'Morning Briefing'],
+  ['Synthwave Radio', 'Synthwave', 192, 44, 'MP3', 'STEREO', 0, 'Neon Grid - Night Drive'],
+  ['Chillhop Cafe', 'Lo-fi', 128, 44, 'AAC', 'STEREO', 1, 'Paper Moons - Rainy Window'],
+  ['Deep House Mix', 'House', 320, 44, 'MP3', 'STEREO', 0, 'Kairo - Underwater'],
+  ['Baroque Classical', 'Classical', 128, 48, 'AAC+', 'STEREO', 0, 'Suite No. 3 in D - Air'],
+  ['Indie Pop Now', 'Indie', 128, 44, 'MP3', 'STEREO', 0, 'The Paper Kites - Spring'],
+].map(([name, genre, kbps, khz, codec, ch, fav, icy]) => ({ name, genre, kbps, khz, codec, ch, fav: !!fav, icy }));
+
+const PODS = [
+  ['The Solder Joint', 'Maker Media', 1], ['Embedded Hour', 'Firmware Folks', 1], ['Night Signals', 'Radio Lab Co', 0],
+  ['Deep Space Radio', 'Orbit Audio', 1], ['History in 20', 'Archive FM', 0], ['Kitchen Physics', 'Small Science', 0],
+].map(([title, author, sub], k) => ({
+  title, author, sub: !!sub,
+  eps: Array.from({ length: 7 }, (_, i) => {
+    const dur = 1500 + ((k * 7 + i) * 997) % 2400;
+    return { t: `Ep ${140 - i}: ${['Reflow on a budget', 'Signals and noise', 'Under the hood', 'Q&A special', 'Interview', 'Field notes', 'Year in review'][i]}`,
+      date: `2026-11-${String(28 - i * 4).padStart(2, '0')}`, dur, pos: i === 0 ? 0 : i === 1 ? Math.round(dur * .45) : i > 3 ? dur : 0 };
+  }),
+}));
+
+const CITIES = [
+  { name: 'London', cc: 'GB', home: true, temp: 11.5, feels: 9.8, hum: 81, wind: 18, code: 61, day: true, upd: '14:05',
+    fc: [['TUE', 3, 13, 8], ['WED', 2, 14, 7], ['THU', 61, 12, 9], ['FRI', 45, 11, 6]] },
+  { name: 'Tokyo', cc: 'JP', temp: 16.2, feels: 15.9, hum: 58, wind: 9, code: 1, day: false, upd: '14:05',
+    fc: [['TUE', 0, 19, 11], ['WED', 1, 18, 12], ['THU', 80, 15, 10], ['FRI', 3, 16, 9]] },
+  { name: 'New York', cc: 'US', temp: 4.0, feels: -1.5, hum: 70, wind: 27, code: 95, day: true, upd: '14:04',
+    fc: [['TUE', 71, 3, -4], ['WED', 73, 1, -6], ['THU', 3, 5, -2], ['FRI', 0, 7, 0]] },
+  { name: 'Sydney', cc: 'AU', temp: 26.4, feels: 27.1, hum: 49, wind: 14, code: 0, day: true, upd: '14:05',
+    fc: [['TUE', 0, 29, 19], ['WED', 2, 27, 18], ['THU', 95, 24, 17], ['FRI', 1, 26, 18]] },
+];
+
+const WIFI = [['HomeNet', -58, 1], ['Office-2G', -67, 1], ['Neighbor_5', -79, 1], ['Guest', -84, 0]];
+
+/* ------------------------------------------------------------------ state */
+const S = {
+  play: 'stop', stream: 'IDLE', mode: 'RADIO', elapsed: 0, vol: 72, bri: 85, cur: 0, sel: 0, ep: [0, 1],
+  tile: 0, city: 0, screen: null, fi: -1, edit: null,
+  plTab: 'fav', plSel: 0, pod: { view: 'shows', show: 0, sel: 0, q: '', src: 'ITUNES' },
+  cfgTab: 'wifi', wifiSel: 0, wifi: '4', power: '5V',
+  units: 'C', refresh: 30, homeMode: 'AUTO-IP', ssMin: 5, ssPlay: false, ssCycle: true,
+  encMode: 'VOLUME', out: 'ONBOARD', chan: 'STEREO', buf: '512K', ampMute: true,
+  ss: false, last: Date.now(), ssNext: 0, fast: false, boot: Date.now(),
+};
+
+/* ------------------------------------------------------------------ drawing helpers */
+// 7-segment readout as crisp SVG rects; unlit segments drawn as a dim "ghost" like a real LCD.
+const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', C: 'adef', F: 'aefg', ' ': '' };
+function seg7(str, h, on = '#00FF41', off = '#0A1E10') {
+  const t = Math.max(2, Math.round(h / 9)), w = Math.round(h * .55), gap = Math.max(2, Math.round(t * 1.2)), m = h >> 1, ht = t >> 1;
+  let x = 0, r = '';
+  const R = (X, Y, W, H, c) => { r += `<rect x="${X}" y="${Y}" width="${W}" height="${H}" fill="${c}"/>`; };
+  for (const ch of String(str)) {
+    if (ch === ':') { R(x, Math.round(h * .28), t, t, on); R(x, Math.round(h * .66), t, t, on); x += t + gap; continue; }
+    if (ch === '.') { R(x, h - t, t, t, on); x += t + gap; continue; }
+    if (ch === '°') { R(x, 0, 3 * t, t, on); R(x, 2 * t, 3 * t, t, on); R(x, 0, t, 3 * t, on); R(x + 2 * t, 0, t, 3 * t, on); x += 3 * t + gap; continue; }
+    const s = { a: [x + t, 0, w - 2 * t, t], b: [x + w - t, t, t, m - ht - t], c: [x + w - t, m - ht + t, t, h - t - (m - ht + t)],
+      d: [x + t, h - t, w - 2 * t, t], e: [x, m - ht + t, t, h - t - (m - ht + t)], f: [x, t, t, m - ht - t], g: [x + t, m - ht, w - 2 * t, t] };
+    const lit = SEG[ch] ?? '';
+    for (const k in s) R(...s[k], lit.includes(k) ? on : off);
+    x += w + gap;
+  }
+  return `<svg class="seg7" width="${x - gap}" height="${h}" shape-rendering="crispEdges">${r}</svg>`;
+}
+
+// 16x16 pixel-art weather sprites, composed from layers [rows, dx, dy].
+const PAL = { Y: '#FFE600', O: '#FFB000', W: '#E8ECF4', G: '#B8C0D0', D: '#5A5A7A', B: '#3FA9FF', S: '#FFFFFF', M: '#F4E8A0', L: '#FFE600' };
+const SP = {
+  sun: ['................', '.......YY.......', '..Y....YY....Y..', '...Y........Y...', '......OOOO......', '.....OYYYYO.....', '....OYYYYYYO....', '.YY.OYYYYYYO.YY.',
+        '.YY.OYYYYYYO.YY.', '....OYYYYYYO....', '.....OYYYYO.....', '......OOOO......', '...Y........Y...', '..Y....YY....Y..', '.......YY.......'],
+  moon: ['................', '......MMMM......', '....MMMM........', '...MMM.....S....', '..MMM...........', '..MMM...........', '.MMMM.......S...', '.MMMM...........',
+         '.MMMM...........', '.MMMMM..........', '..MMMMM......M..', '..MMMMMMM..MMM..', '...MMMMMMMMMM...', '....MMMMMMMM....', '......MMMM......'],
+  ssun: ['....Y...........', '.Y..Y..Y........', '..OOOOO.........', '.OYYYYYO........', 'YOYYYYYOY.......', '.OYYYYYO........', '..OOOOO.........', '.Y..Y..Y........', '....Y...........'],
+  smoon: ['..MMM...........', '.MM.............', 'MM..............', 'MM..............', 'MMM.............', '.MMMM.MM........', '..MMMMM.........'],
+  cloud: ['........WWW.....', '......WWWWWW....', '.....WWWWWWWW...', '...WWWWWWWWWWW..', '..WWWWWWWWWWWWW.', '.WWWWWWWWWWWWWWG', '.WWWWWWWWWWWWWWG', '..GGGGGGGGGGGGG.'],
+  back: ['...DDD..', '.DDDDDD.', 'DDDDDDDD'],
+  drops: ['...B...B...B....', '..B...B...B.....', '.B...B...B......'],
+  snow: ['..S....S....S...', '.SSS..SSS..SSS..', '..S....S....S...'],
+  bolt: ['..LLL.', '.LLL..', 'LLLLL.', '..LL..', '.LL...', '.L....'],
+  fog: ['.GGGGGGGGGGGG...', '................', '...GGGGGGGGGGGG.', '................', '.GGGGGGGGGGGG...'],
+};
+const ICONS = {
+  sun: [[SP.sun, 0, 0]], moon: [[SP.moon, 0, 0]],
+  psun: [[SP.ssun, 0, 1], [SP.cloud, 0, 6]], pmoon: [[SP.smoon, 1, 1], [SP.cloud, 0, 6]],
+  cloud: [[SP.back, 1, 3], [SP.cloud, 0, 5]], rain: [[SP.cloud, 0, 2], [SP.drops, 0, 11]],
+  storm: [[SP.cloud, 0, 1], [SP.bolt, 6, 9], [SP.drops, 0, 12]], snow: [[SP.cloud, 0, 2], [SP.snow, 0, 11]],
+  fog: [[SP.cloud, 0, 1], [SP.fog, 0, 10]],
+};
+function sprite(name, size) {
+  const pal = name === 'storm' ? { ...PAL, W: '#8A90A8', G: '#5A5A7A' } : PAL;
+  const g = Array.from({ length: 16 }, () => Array(16).fill(null));
+  for (const [rows, dx, dy] of ICONS[name]) rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c !== '.' && y + dy < 16 && x + dx < 16) g[y + dy][x + dx] = pal[c];
+  }));
+  let r = '';
+  g.forEach((row, y) => { for (let x = 0; x < 16;) { const c = row[x]; if (!c) { x++; continue; } let e = x; while (e < 16 && row[e] === c) e++;
+    r += `<rect x="${x}" y="${y}" width="${e - x}" height="1" fill="${c}"/>`; x = e; } });
+  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges">${r}</svg>`;
+}
+// WMO weather code -> [label, icon]. Same table goes into weather_service.
+function wmo(c, day) {
+  if (c === 0) return ['CLEAR SKY', day ? 'sun' : 'moon'];
+  if (c <= 2) return ['PARTLY CLOUDY', day ? 'psun' : 'pmoon'];
+  if (c === 3) return ['OVERCAST', 'cloud'];
+  if (c === 45 || c === 48) return ['FOG', 'fog'];
+  if (c >= 51 && c <= 57) return ['DRIZZLE', 'rain'];
+  if (c >= 61 && c <= 67) return ['RAIN', 'rain'];
+  if (c >= 71 && c <= 77) return ['SNOW', 'snow'];
+  if (c >= 80 && c <= 82) return ['SHOWERS', 'rain'];
+  if (c === 85 || c === 86) return ['SNOW SHOWERS', 'snow'];
+  if (c >= 95) return ['THUNDERSTORM', 'storm'];
+  return ['UNKNOWN', 'cloud'];
+}
+
+const TI = { // transport icons, crisp geometry
+  prev: '<svg width="16" height="12" viewBox="0 0 16 12" shape-rendering="crispEdges"><rect x="1" y="0" width="2" height="12"/><path d="M15 0V12L4 6Z"/></svg>',
+  play: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="M1 0V12L12 6Z"/></svg>',
+  pause: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect x="1" width="4" height="12"/><rect x="7" width="4" height="12"/></svg>',
+  stop: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect x="0" y="0" width="12" height="12"/></svg>',
+  next: '<svg width="16" height="12" viewBox="0 0 16 12" shape-rendering="crispEdges"><path d="M1 0V12L12 6Z"/><rect x="13" y="0" width="2" height="12"/></svg>',
+};
+
+function wifiIcon() {
+  const st = S.wifi, n = +st || 0;
+  let r = '<rect x="0" y="0" width="1" height="2"/><rect x="4" y="0" width="1" height="2"/><rect x="1" y="2" width="3" height="1"/><rect x="2" y="3" width="1" height="9"/>';
+  [3, 5, 8, 11].forEach((h, i) => {
+    const lit = st === 'conn' || i < n;
+    r += `<rect x="${6 + i * 3}" y="${12 - h}" width="2" height="${h}" fill="${lit ? '#00FF41' : '#2A2A40'}"${st === 'conn' ? ` class="blink${i + 1}"` : ''}/>`;
+  });
+  if (st === 'off') r += '<path d="M7 3L16 12M16 3L7 12" stroke="#FF1E1E" stroke-width="1.5"/>';
+  return `<span class="mini sunken" title="Wi-Fi"><svg width="18" height="12" viewBox="0 0 18 12" shape-rendering="crispEdges" fill="${st === 'off' ? '#5A5A7A' : '#B8C0D0'}">${r}</svg></span>`;
+}
+function powerIcon() {
+  const p = S.power;
+  if (p === '5V') return '<span class="mini sunken" title="External 5 V"><svg width="7" height="12" viewBox="0 0 7 12" shape-rendering="crispEdges" fill="#B8C0D0"><rect x="1" width="1" height="3"/><rect x="5" width="1" height="3"/><rect y="3" width="7" height="4"/><rect x="3" y="7" width="1" height="5"/></svg>5V</span>';
+  const pct = +p.slice(3), chg = p.startsWith('CHG'), col = pct < 20 ? '#FF1E1E' : pct < 40 ? '#FFB000' : '#00FF41';
+  let r = '<rect x="0" y="0" width="18" height="1"/><rect x="0" y="9" width="18" height="1"/><rect x="0" y="0" width="1" height="10"/><rect x="17" y="0" width="1" height="10"/><rect x="18" y="3" width="2" height="4"/>';
+  for (let i = 0; i < 4; i++) r += `<rect x="${2 + i * 4}" y="2" width="3" height="6" fill="${pct > i * 25 ? col : '#2A2A40'}"/>`;
+  if (chg) r += '<path d="M10 0L6 5H9L7 10L13 4H10L12 0Z" fill="#FFB000"/>';
+  return `<span class="mini sunken" title="${chg ? 'Charging' : 'Battery'}"><svg width="20" height="10" viewBox="0 0 20 10" shape-rendering="crispEdges" fill="#B8C0D0">${r}</svg>${chg ? 'CHG' : pct + '%'}</span>`;
+}
+
+const fmt = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+const toU = c => S.units === 'C' ? c : c * 9 / 5 + 32;
+const tStr = c => `${toU(c).toFixed(1)}°${S.units}`;
+
+/* ------------------------------------------------------------------ rendering */
+function titlebars() {
+  $$('header.titlebar[data-title]').forEach(h => {
+    const a = h.dataset.active;
+    h.innerHTML = `${wifiIcon()}${powerIcon()}<span class="title">${h.dataset.title}</span>` +
+      ['pl', 'pod', 'wth', 'cfg'].map(k => `<button class="btn ${a === k ? 'on' : ''}" data-act="nav" data-to="${k}">${k.toUpperCase()}</button>`).join('');
+  });
+  $$('.wtile .ico').forEach(e => { e.innerHTML = wifiIcon() + powerIcon(); });
+}
+
+const curEp = () => PODS[S.ep[0]].eps[S.ep[1]];
+function renderPlayer() {
+  const pod = S.mode === 'PODCAST', st = ST[S.cur], ep = curEp();
+  $('#stglyph').innerHTML = TI[S.play === 'pause' ? 'pause' : S.play];
+  $('#timer').innerHTML = seg7(fmt(pod ? ep.pos : S.elapsed), 26);
+  const state = S.play === 'stop' ? 'STOPPED' : S.play === 'pause' ? 'PAUSED' : S.stream;
+  const col = { PLAYING: 'green', ERROR: 'red', STOPPED: 'label', PAUSED: 'label' }[state] || 'amber';
+  $('#ststate').innerHTML = `<span class="${col}">${state}</span><br><span class="label">${S.out}</span>`;
+  const text = pod ? `${PODS[S.ep[0]].title} — ${ep.t}` : `${S.cur + 1}. ${st.name} — ${st.icy}`;
+  const m = $('#marq span');
+  if (m.textContent !== text) { m.textContent = text; m.style.setProperty('--dur', `${4 + text.length * .18}s`); }
+  $('#stname').innerHTML = pod ? `<span class="amber">POD</span> ${fmt(ep.pos)} / ${fmt(ep.dur)} · ${ep.date}` : `<span class="amber">${st.genre.toUpperCase()}</span> ${st.name}`;
+  const [kbps, khz, codec, ch] = pod ? [128, 44, 'MP3', 'STEREO'] : [st.kbps, st.khz, st.codec, st.ch];
+  $('#pills').innerHTML = `<span class="pill">${kbps} kbps</span><span class="pill">${khz} kHz</span><span class="pill">${S.chan === 'MONO' ? 'MONO' : ch}</span><span class="pill amber">${codec}</span>`;
+  $$('#transport [data-act]').forEach(b => { if (TI[b.dataset.act]) b.innerHTML = TI[b.dataset.act]; });
+  $('[data-act=play]').classList.toggle('on', S.play === 'play');
+  $('[data-act=pause]').classList.toggle('on', S.play === 'pause');
+  $$('.tbtn.pod').forEach(b => b.classList.toggle('dis', !pod));
+  $('#b-fav').classList.toggle('on', !pod && st.fav);
+  $('#b-fav').classList.toggle('dis', pod);
+  $('#b-mode').textContent = S.mode;
+  syncRanges();
+  const items = pod ? PODS[S.ep[0]].eps.map((e, i) => [e.t, epMeta(e), i === S.ep[1]]) : ST.map((s, i) => [s.name, `${s.genre} · ${s.kbps}k`, i === S.cur]);
+  $('#plprev').innerHTML = items.map(([n, meta, cur], i) => rowHTML('sel', i, n, meta, cur, 'prevgo')).join('');
+  scrollSel($('#plprev'));
+}
+const epMeta = e => e.pos >= e.dur ? 'DONE' : e.pos ? `<span class="res"><i style="width:${Math.round(e.pos / e.dur * 100)}%"></i></span> ${fmt(e.pos)}` : `NEW ${fmt(e.dur)}`;
+const rowHTML = (key, i, name, meta, cur, act) =>
+  `<div class="row enc ${S_get(key) === i ? 'sel' : ''} ${cur ? 'cur' : ''}" data-row="${key}" data-i="${i}" data-act="${act}"><span class="num">${i + 1}.</span><span class="name">${name}</span><span class="meta">${meta}</span></div>`;
+const S_get = k => k.includes('.') ? S.pod[k.split('.')[1]] : S[k];
+const S_set = (k, v) => { if (k.includes('.')) S.pod[k.split('.')[1]] = v; else S[k] = v; };
+const scrollSel = el => { const s = el.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' }); };
+
+function syncRanges() {
+  $$('input[data-k]').forEach(i => { i.value = S[i.dataset.k]; i.style.setProperty('--p', `${(i.value - i.min) / (i.max - i.min) * 100}%`); });
+  $$('[data-v]').forEach(e => { e.textContent = S[e.dataset.v]; });
+  $('#dim').style.opacity = (100 - S.bri) / 100 * .85;
+}
+
+function plItems() {
+  if (S.plTab === 'pod') return PODS.map((p, i) => [p, i]).filter(([p]) => p.sub).map(([p, i]) => ({ name: p.title, meta: p.author, go: () => { openScreen('pod'); S.pod.view = 'eps'; S.pod.show = i; S.pod.sel = 0; render(); } }));
+  return ST.map((s, i) => [s, i]).filter(([s]) => S.plTab === 'all' || s.fav).map(([s, i]) => ({ name: (s.fav ? '★ ' : '') + s.name, meta: `${s.genre} · ${s.kbps}k ${s.codec}`, i, cur: S.mode === 'RADIO' && i === S.cur,
+    go: () => { S.mode = 'RADIO'; tune(i); closeScreen(); } }));
+}
+function renderPL() {
+  $$('#scr-pl [data-act=pltab]').forEach(b => b.classList.toggle('on', b.dataset.t === S.plTab));
+  const it = plItems(); S.plSel = Math.min(S.plSel, Math.max(0, it.length - 1));
+  $('#pl-list').innerHTML = it.map((x, k) => rowHTML('plSel', k, x.name, x.meta, x.cur, 'plgo')).join('');
+  $('#pl-count').innerHTML = `<b>ITEMS</b>${it.length}`;
+  scrollSel($('#pl-list'));
+}
+
+function podShows() { const q = S.pod.q.toLowerCase(); return PODS.map((p, i) => [p, i]).filter(([p]) => q ? (p.title + p.author).toLowerCase().includes(q) : p.sub); }
+function renderPOD() {
+  const P = S.pod, q = $('#pod-q');
+  q.textContent = P.q || (P.src === 'RSS' ? 'Tap to enter feed URL…' : 'Tap to search podcasts…'); q.classList.toggle('ph', !P.q);
+  $('#pod-src').innerHTML = ['ITUNES', 'PODIDX', 'FYYD', 'RSS'].map(s => `<button class="btn ${P.src === s ? 'on' : ''}" data-act="podsrc" data-s="${s}">${s}</button>`).join('');
+  if (P.view === 'shows') {
+    const sh = podShows();
+    $('#pod-list').innerHTML = sh.map(([p, i], k) => rowHTML('pod.sel', k, (p.sub ? '★ ' : '') + p.title, p.author, false, 'podopen')).join('') ||
+      '<div class="row label">No results</div>';
+    const sel = sh[P.sel];
+    $('#pod-bar').innerHTML = `<button class="btn" data-act="close">◄ Player</button><button class="btn" data-act="podopen">Episodes</button>` +
+      `<button class="btn" data-act="podsub">${sel && sel[0].sub ? 'Unsubscribe' : 'Subscribe'}</button><span class="pill"><b>${P.q ? P.src : 'SUBSCRIBED'}</b>${sh.length}</span>`;
+  } else {
+    const p = PODS[P.show];
+    $('#pod-list').innerHTML = p.eps.map((e, i) => rowHTML('pod.sel', i, e.t, `${e.date.slice(5)} ${epMeta(e)}`, S.mode === 'PODCAST' && S.ep[0] === P.show && S.ep[1] === i, 'epplay')).join('');
+    const e = p.eps[P.sel];
+    $('#pod-bar').innerHTML = `<button class="btn" data-act="podback">◄ Shows</button><button class="btn" data-act="epplay">▶ ${e && e.pos && e.pos < e.dur ? 'Resume' : 'Play'}</button>` +
+      `<button class="btn" data-act="podsub">${p.sub ? 'Unsubscribe' : 'Subscribe'}</button><span class="pill" style="max-width:190px;overflow:hidden">${p.title}</span>`;
+  }
+  scrollSel($('#pod-list'));
+}
+
+const seg = (k, opts) => `<span class="seg">${opts.map(o => { const [v, l] = Array.isArray(o) ? o : [o, o];
+  return `<button class="btn ${String(S[k]) === String(v) ? 'on' : ''}" data-act="set" data-k="${k}" data-val="${v}">${l}</button>`; }).join('')}</span>`;
+const chk = k => `<button class="check ${S[k] ? 'on' : ''}" data-act="tog" data-k="${k}"></button>`;
+const rng = (k, min, max) => `<input type="range" class="wa-range" min="${min}" max="${max}" data-k="${k}"><span class="pill" data-v="${k}"></span>`;
+const crow = (label, html) => `<div class="crow enc"><span class="clab">${label}</span><span class="cval">${html}</span></div>`;
+const pill = (k, v) => `<span class="pill"><b>${k}</b>${v}</span>`;
+function renderCFG() {
+  const tabs = { wifi: 'Wi-Fi', audio: 'Audio', disp: 'Display', wth: 'Weather', sys: 'System' };
+  $('#cfg-tabs').innerHTML = Object.entries(tabs).map(([k, l]) => `<button class="btn ${S.cfgTab === k ? 'on' : ''}" data-act="cfgtab" data-t="${k}">${l}</button>`).join('');
+  const p = S.power, bat = p !== '5V';
+  const up = Math.floor((Date.now() - S.boot) / 1000);
+  const body = {
+    wifi: () => crow('STATUS', S.wifi === 'off' ? '<span class="red">DISCONNECTED</span>' : S.wifi === 'conn' ? '<span class="amber">CONNECTING…</span>' :
+        pill('SSID', 'HomeNet') + pill('RSSI', '-58') + pill('IP', '192.168.1.42')) +
+      `<div class="list sunken" id="wifi-list">${WIFI.map(([s, r, sec], i) => rowHTML('wifiSel', i, (sec ? '🔒 ' : '') + s, `${r} dBm`, i === 0, 'wificonn')).join('')}</div>` +
+      crow('NETWORK', '<button class="btn" data-act="toast" data-m="SCANNING…">Scan</button><button class="btn" data-act="wifipw">Password…</button><button class="btn" data-act="wificonn">Connect</button>'),
+    audio: () => crow('OUTPUT', seg('out', ['ONBOARD', 'MAX98357A', 'PCM5102A'])) + crow('CHANNELS', seg('chan', ['STEREO', 'MONO'])) +
+      crow('AMP MUTE PIN', chk('ampMute')) + crow('ENCODER DIAL', seg('encMode', ['VOLUME', 'STATION'])) +
+      crow('RING BUFFER', seg('buf', ['256K', '512K', '1M'])) + crow('VOLUME', rng('vol', 0, 100)),
+    disp: () => crow('BRIGHTNESS', rng('bri', 5, 100)) + crow('POWER SOURCE', pill('SRC', bat ? 'BATTERY' : 'EXT 5V') + powerIcon()) +
+      crow('BATTERY', bat ? pill('V', (3.3 + +p.slice(3) / 100 * .9).toFixed(2)) + pill('LEVEL', p.slice(3) + '%') : '<span class="label">NO CELL DETECTED</span>') +
+      crow('CHARGER', pill('STATE', p.startsWith('CHG') ? 'CHARGING' : bat ? 'DISCHARGING' : 'IDLE')),
+    wth: () => crow('UNITS', seg('units', [['C', '°C'], ['F', '°F']])) + crow('REFRESH', seg('refresh', [[30, '30 MIN'], [60, '60 MIN']])) +
+      crow('HOME', seg('homeMode', ['AUTO-IP', 'MANUAL']) + '<button class="btn" data-act="detect">Detect</button>') +
+      crow('CITIES', CITIES.map((c, i) => c.home ? `<span class="pill amber">⌂ ${c.name.toUpperCase()}</span>` : `<button class="btn" data-act="delcity" data-i="${i}">${c.name} ✕</button>`).join('') +
+        (CITIES.length < 4 ? '<button class="btn" data-act="addcity">+ Add</button>' : '')) +
+      crow('SCREENSAVER', seg('ssMin', [[0, 'OFF'], 1, 5, 10, 30]) + '<span>MIN</span>') + crow('DURING PLAYBACK', chk('ssPlay')) + crow('AUTO-CYCLE 20S', chk('ssCycle')),
+    sys: () => crow('FIRMWARE', pill('VER', '0.1.0-mock') + pill('SLOT', 'ota_0 VALID')) + crow('WEB CONSOLE', pill('URL', 'http://winamp.local')) +
+      crow('MEMORY', pill('HEAP', '182 KB') + pill('PSRAM', '6.9 MB')) + crow('UPTIME', pill('UP', fmt(up))) +
+      crow('STORAGE', pill('SD', '14.8 GB') + pill('LFS', '3.2 MB')) + crow('OTA', '<span class="label">UPLOAD .BIN FROM WEB CONSOLE</span>') +
+      crow('POWER', '<button class="btn" data-act="toast" data-m="REBOOTING…">Reboot</button>'),
+  };
+  $('#cfg-body').innerHTML = body[S.cfgTab]();
+  syncRanges();
+}
+
+function renderWeather() {
+  $$('.wtile').forEach(e => e.remove());
+  CITIES.forEach((c, i) => {
+    const [label, icon] = wmo(c.code, c.day);
+    const dots = CITIES.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
+    const wind = S.units === 'C' ? `${c.wind} km/h` : `${Math.round(c.wind * .621)} mph`;
+    $('#vtrack').insertAdjacentHTML('beforeend', `<div class="tile chassis wtile">
+      <header class="titlebar"><span class="ico"></span><span class="title">Winamp Weather // ${c.name}</span>
+        <button class="btn" data-act="tile" data-to="0">Player</button></header>
+      <div class="wnow sunken bev2">
+        <div class="wicon">${sprite(icon, 96)}</div>
+        <div class="wmain"><div class="wcity amber">${c.name.toUpperCase()}, ${c.cc}${c.home ? ' · HOME' : ''}</div>
+          <div class="wtemp">${seg7(tStr(c.temp), 44)}</div>
+          <div class="wcond green">${label}</div><div class="wfeels">FEELS LIKE ${tStr(c.feels)}</div></div>
+        <div class="wpills">${pill('HUM', c.hum + '%')}${pill('WIND', wind)}${pill('UPDATED', c.upd)}</div>
+        <div class="vdots">${dots}</div>
+      </div>
+      <div class="wfc">${c.fc.map(([d, code, hi, lo]) => `<div class="wday raised"><div class="wdow">${d}</div>
+        <div class="wdicon sunken">${sprite(wmo(code, true)[1], 48)}</div>
+        <div class="wtemps"><span class="amber">${Math.round(toU(hi))}°</span> <span class="label">${Math.round(toU(lo))}°</span></div></div>`).join('')}</div>
+    </div>`);
+  });
+  titlebars();
+  goCity(Math.min(S.city, CITIES.length - 1));
+}
+
+function render() {
+  renderPlayer();
+  if (S.screen === 'pl') renderPL();
+  if (S.screen === 'pod') renderPOD();
+  if (S.screen === 'cfg') renderCFG();
+  applyFocus();
+}
+
+/* ------------------------------------------------------------------ navigation */
+function goTile(i) { S.tile = i; $('#track').style.transform = `translateX(${-i * 480}px)`; }
+function goCity(i) { S.city = i; $('#vtrack').style.transform = `translateY(${-i * 320}px)`; }
+function openScreen(n) { S.screen = n; S.fi = -1; S.edit = null; hideKbd(); $$('.screen').forEach(e => { e.hidden = e.id !== 'scr-' + n; }); render(); }
+function closeScreen() { S.screen = null; S.edit = null; hideKbd(); $$('.screen').forEach(e => { e.hidden = true; }); goTile(0); render(); }
+function nav(to) {
+  if (to === 'wth') { closeScreen(); goTile(1); return; }
+  S.screen === to ? closeScreen() : openScreen(to);
+}
+function back() {
+  if (!$('#kbd').hidden) return hideKbd();
+  if (S.screen === 'pod' && S.pod.view === 'eps') { S.pod.view = 'shows'; S.pod.sel = 0; return render(); }
+  closeScreen();
+}
+const curScreen = () => S.screen || (S.tile ? 'weather' : 'player');
+
+/* ------------------------------------------------------------------ playback (simulated) */
+let tmr;
+function play() {
+  if (S.play === 'pause') { S.play = 'play'; return render(); }
+  S.play = 'play'; S.stream = 'CONNECTING'; render();
+  clearTimeout(tmr);
+  tmr = setTimeout(() => { S.stream = 'BUFFERING'; render(); tmr = setTimeout(() => { S.stream = $('#sim-stream').value; render(); }, 700); }, 500);
+}
+function togglePlay() { S.play === 'play' ? (S.play = 'pause', render()) : play(); }
+function stop() { clearTimeout(tmr); S.play = 'stop'; S.elapsed = 0; S.stream = 'IDLE'; render(); } // podcast keeps its resume position
+function tune(i) { S.cur = S.sel = i; S.elapsed = 0; play(); }
+function playEp(show, i) { S.mode = 'PODCAST'; S.ep = [show, i]; S.sel = i; if (curEp().pos >= curEp().dur) curEp().pos = 0; S.play = 'stop'; play(); }
+function step(d) {
+  if (S.mode === 'RADIO') return tune((S.cur + d + ST.length) % ST.length);
+  const n = PODS[S.ep[0]].eps.length; playEp(S.ep[0], (S.ep[1] + d + n) % n);
+}
+function setVol(v) { S.vol = Math.max(0, Math.min(100, v)); syncRanges(); }
+
+/* ------------------------------------------------------------------ on-screen keyboard */
+let kbdOk = null;
+function showKbd(label, val, ok) {
+  kbdOk = ok; $('#kbd').hidden = false; $('#kbd-label').textContent = label; $('#kbd-field').textContent = val;
+}
+function hideKbd() { $('#kbd').hidden = true; }
+(function buildKbd() {
+  const rows = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm./'];
+  let h = rows.map((r, i) => `<div class="krow">${[...r].map(c => `<button class="btn" data-key="${c}">${c}</button>`).join('')}${i === 3 ? '<button class="btn" data-key="BS">⌫</button>' : ''}</div>`).join('');
+  h += '<div class="krow"><button class="btn mid" data-key="CLR">CLR</button><button class="btn wide" data-key=" ">SPACE</button><button class="btn mid" data-key="OK">✓ OK</button><button class="btn mid" data-key="HIDE">▼ HIDE</button></div>';
+  $('#kbd').insertAdjacentHTML('beforeend', h);
+})();
+function kbdKey(k) {
+  const f = $('#kbd-field');
+  if (k === 'BS') f.textContent = f.textContent.slice(0, -1);
+  else if (k === 'CLR') f.textContent = '';
+  else if (k === 'HIDE') hideKbd();
+  else if (k === 'OK') { hideKbd(); kbdOk(f.textContent.trim()); }
+  else f.textContent += k;
+}
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 1800); }
+
+/* ------------------------------------------------------------------ actions */
+const ACT = {
+  nav: d => nav(d.to), close: closeScreen, tile: d => goTile(+d.to),
+  play, pause: () => { if (S.play !== 'stop') togglePlay(); }, stop, prev: () => step(-1), next: () => step(1),
+  seek: d => { const e = curEp(); e.pos = Math.max(0, Math.min(e.dur, e.pos + +d.s)); render(); },
+  fav: () => { ST[S.cur].fav = !ST[S.cur].fav; render(); },
+  mode: () => { stop(); S.mode = S.mode === 'RADIO' ? 'PODCAST' : 'RADIO'; S.sel = S.mode === 'RADIO' ? S.cur : S.ep[1]; render(); },
+  prevgo: d => S.mode === 'RADIO' ? tune(+d.i) : playEp(S.ep[0], +d.i),
+  pltab: d => { S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); },
+  plgo: () => { const x = plItems()[S.plSel]; if (x) x.go(); },
+  plfav: () => { const x = plItems()[S.plSel]; if (x && x.i !== undefined) { ST[x.i].fav = !ST[x.i].fav; render(); } },
+  podkbd: () => showKbd(S.pod.src === 'RSS' ? 'FEED URL' : 'SEARCH', S.pod.q, v => {
+    if (S.pod.src === 'RSS' && v) { toast('FEED ADDED'); v = ''; }
+    S.pod.q = v; S.pod.view = 'shows'; S.pod.sel = 0; render();
+  }),
+  podsrc: d => { S.pod.src = d.s; render(); },
+  podopen: () => { const s = podShows()[S.pod.sel]; if (s) { S.pod.view = 'eps'; S.pod.show = s[1]; S.pod.sel = 0; S.fi = -1; render(); } },
+  podback: () => { S.pod.view = 'shows'; S.pod.sel = 0; render(); },
+  podsub: () => { const p = S.pod.view === 'eps' ? PODS[S.pod.show] : (podShows()[S.pod.sel] || [])[0]; if (p) { p.sub = !p.sub; toast(p.sub ? 'SUBSCRIBED' : 'UNSUBSCRIBED'); render(); } },
+  epplay: () => { playEp(S.pod.show, S.pod.sel); closeScreen(); },
+  cfgtab: d => { S.cfgTab = d.t; S.fi = -1; S.edit = null; render(); },
+  set: d => { S[d.k] = typeof S[d.k] === 'number' ? +d.val : d.val; if (d.k === 'units') renderWeather(); render(); },
+  tog: d => { S[d.k] = !S[d.k]; render(); },
+  wificonn: () => { S.wifi = 'conn'; titlebars(); render(); toast('CONNECTING ' + WIFI[S.wifiSel][0]); setTimeout(() => { S.wifi = '4'; titlebars(); render(); }, 2000); },
+  wifipw: () => showKbd('PASSWORD', '', () => toast('PASSWORD SET')),
+  detect: () => { toast('IP GEO: LONDON, GB'); },
+  addcity: () => showKbd('CITY', '', v => { if (!v) return;
+    CITIES.push({ name: v.replace(/\b\w/g, c => c.toUpperCase()), cc: '--', temp: 18.3, feels: 17.0, hum: 60, wind: 11, code: 2, day: true, upd: 'NOW',
+      fc: [['TUE', 1, 20, 12], ['WED', 3, 19, 11], ['THU', 63, 16, 10], ['FRI', 0, 21, 12]] });
+    renderWeather(); render(); toast('CITY ADDED'); }),
+  delcity: d => { CITIES.splice(+d.i, 1); renderWeather(); render(); },
+  save: () => toast('SAVED TO SD'), toast: d => toast(d.m),
+};
+
+function selRow(el) {
+  $$('.row.sel', el.parentNode).forEach(r => r.classList.remove('sel'));
+  el.classList.add('sel'); S_set(el.dataset.row, +el.dataset.i);
+  if (S.screen === 'pod') renderPOD(); // bottom bar depends on selection
+}
+
+let woke = false;
+document.addEventListener('click', e => {
+  if (woke) { e.stopPropagation(); e.preventDefault(); woke = false; return; }
+  const k = e.target.closest('[data-key]'); if (k) return kbdKey(k.dataset.key);
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  if (el.dataset.row && !el.classList.contains('sel')) {
+    selRow(el);
+    if (el.dataset.row !== 'sel') return; // preview rows play on first tap
+  }
+  ACT[el.dataset.act]?.(el.dataset);
+}, true);
+
+document.addEventListener('input', e => {
+  const k = e.target.dataset.k; if (!k) return;
+  S[k] = +e.target.value; syncRanges();
+});
+
+/* ------------------------------------------------------------------ rotary encoder */
+const focusables = () => { const scr = $('#scr-' + S.screen); return scr ? $$('.enc', scr).filter(e => e.offsetParent && $('#kbd').hidden) : []; };
+function applyFocus() {
+  $$('.focus,.edit').forEach(e => e.classList.remove('focus', 'edit'));
+  const it = focusables()[S.fi];
+  if (it && !it.dataset.row) it.classList.add(S.edit ? 'edit' : 'focus');
+}
+function enc(kind) {
+  S.last = Date.now();
+  if (S.ss) return wake();
+  const scr = curScreen(), d = kind === 'cw' ? 1 : -1, rot = kind === 'cw' || kind === 'ccw';
+  if (scr === 'weather') return rot ? goCity((S.city + d + CITIES.length) % CITIES.length) : goTile(0);
+  if (scr === 'player') {
+    if (kind === 'long') return openScreen('pl');
+    if (kind === 'press') return S.encMode === 'STATION' && S.sel !== (S.mode === 'RADIO' ? S.cur : S.ep[1]) ? ACT.prevgo({ i: S.sel }) : togglePlay();
+    if (S.encMode === 'VOLUME') return setVol(S.vol + d * 2);
+    const rows = $$('#plprev .row'); S.sel = Math.max(0, Math.min(rows.length - 1, S.sel + d)); selRow(rows[S.sel]); return scrollSel($('#plprev'));
+  }
+  if (kind === 'long') return back();
+  const it = focusables();
+  if (S.edit) {
+    if (rot) { S[S.edit] = Math.max(0, Math.min(100, S[S.edit] + d * 5)); return syncRanges(); }
+    S.edit = null; return applyFocus();
+  }
+  if (rot) {
+    const cur = S.fi >= 0 ? S.fi : it.findIndex(e => e.classList.contains('sel'));
+    S.fi = Math.max(0, Math.min(it.length - 1, cur + d));
+    const el = it[S.fi]; if (el.dataset.row) selRow(el);
+    const el2 = focusables()[S.fi]; el2.scrollIntoView({ block: 'nearest' }); return applyFocus();
+  }
+  const el = it[S.fi >= 0 ? S.fi : it.findIndex(e => e.classList.contains('sel'))]; if (!el) return;
+  if (el.dataset.act) return el.click();
+  const c = el.querySelector('.check'); if (c) return c.click();
+  const sg = el.querySelector('.seg'); if (sg) { const b = [...sg.children], i = b.findIndex(x => x.classList.contains('on')); return b[(i + 1) % b.length].click(); }
+  const r = el.querySelector('input[type=range]'); if (r) { S.edit = r.dataset.k; return applyFocus(); }
+  el.querySelector('.btn')?.click();
+}
+
+/* ------------------------------------------------------------------ swipe + idle screensaver */
+function wake() { S.ss = false; S.last = Date.now(); goTile(0); }
+function startSS() { S.ss = true; S.ssNext = Date.now(); if (S.screen) closeScreen(); goTile(1); }
+let px = null, py = 0;
+const dev = $('#device');
+dev.addEventListener('pointerdown', e => {
+  S.last = Date.now(); woke = S.ss; if (S.ss) { wake(); return; }
+  px = e.target.closest('input,.list,#kbd') ? null : e.clientX; py = e.clientY;
+}, true);
+dev.addEventListener('pointerup', e => {
+  if (px === null || S.screen) return;
+  const dx = e.clientX - px, dy = e.clientY - py; px = null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 40) return;
+  if (Math.abs(dx) >= Math.abs(dy)) return goTile(dx < 0 ? 1 : 0);            // horizontal: switch card
+  if (S.tile === 1) goCity(Math.max(0, Math.min(CITIES.length - 1, S.city + (dy < 0 ? 1 : -1)))); // vertical: city, no wrap
+});
+addEventListener('keydown', e => {
+  const k = { ArrowRight: 'cw', ArrowUp: 'cw', ArrowLeft: 'ccw', ArrowDown: 'ccw', Enter: 'press', Escape: 'long' }[e.key];
+  if (k && e.target.tagName !== 'SELECT') { e.preventDefault(); enc(k); }
+});
+
+setInterval(() => {
+  const now = Date.now();
+  if (S.play === 'play' && S.stream === 'PLAYING') { if (S.mode === 'RADIO') S.elapsed++; else { const e = curEp(); if (e.pos < e.dur) e.pos++; } renderPlayer(); }
+  const unit = S.fast ? 1000 : 60000, limit = S.ssMin * unit, idle = now - S.last;
+  if (!S.ss && limit && (S.play !== 'play' || S.ssPlay) && idle > limit) startSS();
+  if (S.ss && S.ssCycle && now - S.ssNext >= (S.fast ? 5000 : 20000)) { S.ssNext = now; goCity((S.city + 1) % CITIES.length); }
+  $('#sim-idle').textContent = S.ss ? 'Screensaver ACTIVE · any tap or encoder action wakes' :
+    limit ? `Idle ${Math.floor(idle / 1000)} s · screensaver after ${S.ssMin} ${S.fast ? 's' : 'min'}${S.play === 'play' && !S.ssPlay ? ' (blocked: playing)' : ''}` : 'Screensaver OFF';
+  if (S.screen === 'cfg' && S.cfgTab === 'sys' && !S.edit) { renderCFG(); applyFocus(); }
+}, 1000);
+
+/* ------------------------------------------------------------------ spectrum analyzer (fake levels) */
+const cv = $('#spec'), cx = cv.getContext('2d'), lvl = new Float32Array(16), peak = new Float32Array(16), pv = new Float32Array(16);
+const grad = cx.createLinearGradient(0, cv.height, 0, 0);
+grad.addColorStop(0, '#00E640'); grad.addColorStop(.5, '#FFE600'); grad.addColorStop(1, '#FF1E1E');
+let lastF = 0, beat = 0;
+(function draw(t) {
+  requestAnimationFrame(draw);
+  if (t - lastF < 33) return; lastF = t;
+  const live = S.play === 'play' && S.stream === 'PLAYING', H = cv.height;
+  beat = Math.max(0, beat - .08); if (live && Math.random() < .07) beat = 1;
+  if (S.play !== 'pause') for (let i = 0; i < 16; i++) {
+    const tgt = live ? Math.min(1, (.8 - i * .028) * (.45 + .55 * Math.random()) + (i < 5 ? beat * .3 : 0)) : 0;
+    lvl[i] = Math.max(tgt, lvl[i] * .86);
+    if (lvl[i] >= peak[i]) { peak[i] = lvl[i]; pv[i] = 0; } else { pv[i] += .0025; peak[i] = Math.max(0, peak[i] - pv[i]); }
+  }
+  cx.fillStyle = '#0A0A12'; cx.fillRect(0, 0, cv.width, H);
+  cx.fillStyle = '#14141F'; for (let y = H - 3; y > 0; y -= 6) cx.fillRect(0, y, cv.width, 1);
+  for (let i = 0; i < 16; i++) {
+    const x = i * 12, h = Math.round(lvl[i] * (H - 2));
+    cx.fillStyle = grad; cx.fillRect(x, H - h, 10, h);
+    const p = H - 2 - Math.round(peak[i] * (H - 2));
+    cx.fillStyle = '#B8C0D0'; if (peak[i] > 0) cx.fillRect(x, p, 10, 2);
+  }
+})(0);
+
+/* ------------------------------------------------------------------ simulator wiring */
+$$('[data-enc]').forEach(b => b.addEventListener('click', () => enc(b.dataset.enc)));
+$$('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+  document.body.style.setProperty('--z', b.dataset.zoom); $$('[data-zoom]').forEach(x => x.classList.toggle('on', x === b));
+}));
+$('#sim-wifi').onchange = e => { S.wifi = e.target.value; titlebars(); render(); };
+$('#sim-pwr').onchange = e => { S.power = e.target.value; titlebars(); render(); };
+$('#sim-stream').onchange = e => { if (S.play === 'play') { S.stream = e.target.value; render(); } };
+$('#sim-ss').onclick = startSS;
+$('#sim-fast').onchange = e => { S.fast = e.target.checked; S.last = Date.now(); };
+
+renderWeather();
+render();
+</script>
+</body>
+</html>

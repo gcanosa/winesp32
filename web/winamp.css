@@ -1,0 +1,146 @@
+/* Winamp 2.x theme. Shared by the 480x320 device mockup (mockup.html) and the Web Console.
+   Color tokens and bevel rules are spec §4.1 verbatim; the LVGL styles mirror these values. */
+:root {
+  --chassis: #29293D;
+  --chassis-dk: #1E1E2E;
+  --lcd: #0A0A12;
+  --green: #00FF41;
+  --green-ghost: #0A1E10;
+  --label: #B8C0D0;
+  --amber: #FFB000;
+  --red: #FF1E1E;
+  --sel-bg: #000080;
+  --sel-fg: #FFFFFF;
+  --bev-hi: #5A5A7A;
+  --bev-lo: #101018;
+  --title-a: #1B2A4A;
+  --title-b: #2E4472;
+  --spec-lo: #00E640;
+  --spec-mid: #FFE600;
+  --spec-hi: #FF1E1E;
+  --font: Tahoma, Verdana, "DejaVu Sans", sans-serif;
+  --mono: "Lucida Console", Consolas, "DejaVu Sans Mono", monospace;
+}
+
+.wa, .wa * { box-sizing: border-box; }
+.wa {
+  font: 10px/1.2 var(--font);
+  color: var(--label);
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wa button { font: inherit; color: inherit; margin: 0; }
+
+/* ---- 3D bevels ---- */
+.raised { background: var(--chassis); border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi); }
+.sunken { background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); }
+.bev2 { border-width: 2px; }
+.chassis { background: linear-gradient(var(--chassis), var(--chassis-dk)); }
+
+.green { color: var(--green); }
+.amber { color: var(--amber); }
+.label { color: var(--label); }
+.red { color: var(--red); }
+
+/* ---- title bar ---- */
+.titlebar {
+  height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 3px;
+  background: linear-gradient(90deg, var(--title-a), var(--title-b));
+  border-bottom: 1px solid var(--bev-lo);
+  color: #FFFFFF; font-weight: bold; letter-spacing: 1px; text-transform: uppercase;
+}
+.titlebar .title { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.titlebar .btn { height: 18px; min-width: 30px; padding: 0 4px; font-size: 9px; letter-spacing: 0; }
+
+/* ---- buttons ---- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 20px; padding: 0 6px; cursor: pointer; white-space: nowrap;
+  background: linear-gradient(#323249, var(--chassis));
+  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+  color: var(--label); font-weight: bold; text-transform: uppercase;
+}
+.btn:active, .btn.on {
+  background: var(--chassis-dk);
+  border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+  color: var(--green);
+}
+.btn.dis { opacity: .35; pointer-events: none; }
+.btn svg { display: block; fill: currentColor; }
+.seg { display: inline-flex; }
+.seg .btn + .btn { border-left-width: 0; }
+
+/* ---- readouts ---- */
+.pill {
+  display: inline-flex; align-items: center; height: 16px; padding: 0 5px; white-space: nowrap;
+  background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+  color: var(--green); font: bold 10px var(--mono);
+}
+.pill b { color: var(--label); font-weight: normal; margin-right: 4px; }
+.seg7 { display: block; }
+
+.marquee {
+  overflow: hidden; white-space: nowrap; height: 20px; line-height: 18px;
+  color: var(--green); font: bold 12px var(--mono);
+}
+.marquee span { display: inline-block; padding-left: 100%; animation: wa-marquee var(--dur, 12s) linear infinite; }
+@keyframes wa-marquee { to { transform: translateX(-100%); } }
+
+/* ---- lists (playlist style) ---- */
+.list { overflow-y: auto; overflow-x: hidden; color: var(--green); font: 11px var(--font); }
+.list .row {
+  height: 22px; display: flex; align-items: center; gap: 6px; padding: 0 6px;
+  white-space: nowrap; cursor: pointer;
+}
+.list .row .num { width: 22px; text-align: right; flex: none; }
+.list .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.list .row .meta { color: var(--label); flex: none; font: 10px var(--mono); }
+.list .row.cur { color: #FFFFFF; }
+.list .row.sel { background: var(--sel-bg); color: var(--sel-fg); }
+.list .row.sel .meta { color: var(--sel-fg); }
+.list::-webkit-scrollbar { width: 10px; }
+.list::-webkit-scrollbar-track { background: var(--lcd); }
+.list::-webkit-scrollbar-thumb { background: var(--chassis); border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi); }
+
+/* resume indicator: sunken bar with green fill */
+.res { display: inline-block; width: 40px; height: 6px; background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); vertical-align: middle; }
+.res i { display: block; height: 100%; background: var(--green); }
+
+/* ---- tabs ---- */
+.tabs { display: flex; gap: 2px; }
+.tabs .btn { flex: 1; height: 20px; }
+
+/* ---- slider: native range, Winamp skin ---- */
+input[type=range].wa-range {
+  -webkit-appearance: none; appearance: none; height: 10px; margin: 0; cursor: pointer;
+  background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid) 70%, var(--spec-hi)) 0 0 / var(--p, 50%) 100% no-repeat, var(--lcd);
+  border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+}
+input[type=range].wa-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 16px; background: var(--chassis);
+  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+}
+input[type=range].wa-range::-moz-range-thumb {
+  width: 10px; height: 14px; border-radius: 0; background: var(--chassis);
+  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+}
+
+/* ---- checkbox ---- */
+.check {
+  width: 14px; height: 14px; padding: 0; cursor: pointer; position: relative;
+  background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+}
+.check.on::after { content: ""; position: absolute; inset: 2px; background: var(--green); }
+
+/* encoder focus (LVGL: LV_STATE_FOCUSED / LV_STATE_EDITED) */
+.focus { outline: 1px dotted var(--green); outline-offset: -2px; }
+.edit { outline: 1px solid var(--amber); outline-offset: -2px; }
+
+/* ---- mini status icons ---- */
+.mini { display: inline-flex; align-items: center; gap: 2px; height: 16px; padding: 0 3px; font: bold 9px var(--mono); color: var(--green); }
+.mini svg { display: block; }
+.blink1, .blink2, .blink3, .blink4 { animation: wa-blink 1.2s steps(1) infinite; }
+.blink2 { animation-delay: .3s; } .blink3 { animation-delay: .6s; } .blink4 { animation-delay: .9s; }
+@keyframes wa-blink { 50% { fill: #2A2A40; } }
