@@ -70,3 +70,8 @@ Every minute the log prints one `health` line: internal heap free, its minimum a
 audio state, buffer level and uptime. For a long-run test, play a stream overnight with `idf.py monitor | tee run.log`, then
 look at the trend. Steady `min` and `largest` values mean no leak and no fragmentation. Pull the router's plug once to
 check that the stream reconnects. Core dumps are written to flash, and `idf.py coredump-info` reads them after a crash.
+
+## License
+
+MIT, see `LICENSE`. Bundled fonts keep their own terms: Montserrat under the SIL Open Font License (`fonts/OFL.txt`),
+Unscii in the public domain. Winamp is a trademark of its owners; this project is an unofficial tribute to its look.
