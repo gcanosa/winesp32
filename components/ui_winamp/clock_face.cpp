@@ -162,7 +162,7 @@ void draw_lcd(lv_layer_t *L, const lv_area_t &a, const Face &f)
     grad(L, x, y, w, h, 0xD0D5CA, 0xB9BFB3, 4);                            // reflective LCD
     const auto ink = [](int) { return INK; };
     if (!f.h24 && f.valid) text(L, x + 10, y + 14, 30, f.pm ? "PM" : "AM", FONT_UI, INK);
-    seg(L, x + 36, y + 14, 96, hhmm(f).c_str(), GHOST, ink);
+    seg(L, x + 36, y + 18, 88, hhmm(f).c_str(), GHOST, ink);  // 250 px wide: ends 30 px before the readouts
     const int rx = x + w - 130;
     const int tw = seg(L, rx, y + 16, 36, f.temp.empty() ? "--.-" : f.temp.c_str(), GHOST, ink);
     text(L, rx + tw + 3, y + 14, 24, f.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C", FONT_UI, INK);
@@ -276,7 +276,7 @@ bool update(Face &f)
     char digits[5] = "----";
     if (valid) {
         const int h = conf.clock_24h ? now.tm_hour : (now.tm_hour + 11) % 12 + 1;
-        snprintf(digits, sizeof digits, "%02d%02d", h, now.tm_min);
+        snprintf(digits, sizeof digits, conf.clock_24h ? "%02d%02d" : "%2d%02d", h, now.tm_min);  // 12 h: " 3:08", dark tube
     }
     std::string temp, hum, next;
     const std::vector<weather::Report> wx = weather::reports();

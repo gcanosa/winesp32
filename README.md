@@ -15,6 +15,17 @@ A Winamp 2.x-style internet radio, podcast player and weather dashboard for the 
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 
+### Clock skins
+
+| RGB LED | Grey LCD |
+|---|---|
+| ![RGB LED clock](docs/screenshots/clock-led.png) | ![Grey LCD clock](docs/screenshots/clock-lcd.png) |
+| **Flip cards** (here mid-flip, 10:08 to 10:10) | **Nixie tubes** |
+| ![Flip clock changing digits](docs/screenshots/clock-flip-anim.png) | ![Nixie tube clock](docs/screenshots/clock-nixie.png) |
+
+Rendered from the firmware's own drawing code (`components/ui_winamp/clock_face.cpp`) with LVGL on a desktop, in the
+panel's 16-bit color; the real screen's colors and glow will differ a little.
+
 ## Build and flash
 
 ```sh
