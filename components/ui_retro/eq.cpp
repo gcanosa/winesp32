@@ -1,4 +1,4 @@
-// Equalizer submenu (Page::EQ), laid out like Winamp 2.x's: ON toggle with an LED, the response curve, PRESETS,
+// Equalizer submenu (Page::EQ), laid out like a classic 90s player: ON toggle with an LED, the response curve, PRESETS,
 // then the preamp and ten band sliders (+/-12 dB). Every change goes to audio::set_eq() at once, so it is heard
 // while dragging; settings save it (debounced). Coordinates match web/mockup.html.
 #include <cstdio>
@@ -134,7 +134,7 @@ lv_obj_t *eq_open()
     s_eq = audio::eq();
     lv_obj_t *scr = s_scr = screen();
     s_group = lv_group_create();
-    titlebar(scr, "WINAMP EQUALIZER", Page::EQ);
+    titlebar(scr, "WINESP EQUALIZER", Page::EQ);
     lv_group_set_default(s_group);
 
     s_on = led_button(scr, "ON", 52, 20);

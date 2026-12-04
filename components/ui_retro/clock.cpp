@@ -164,7 +164,7 @@ void build_card()
 {
     if (s_title) lv_obj_delete(s_title);
     if (s_body) lv_obj_delete(s_body);
-    s_title = titlebar(s_tile, "WINAMP CLOCK", Page::Clock);
+    s_title = titlebar(s_tile, "WINESP CLOCK", Page::Clock);
     s_body = box(s_tile, 0, 24, 480, 296);
     lv_obj_t *frame = panel(s_body, 5, 5, 470, 240, Bevel::Sunken, 2);
     lv_obj_set_pos(clock_face(frame, 466, 236), 2, 2);

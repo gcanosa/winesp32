@@ -9,7 +9,7 @@
 set -e
 cd "$(dirname "$0")/.."
 LATIN=0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122
-OUT=components/ui_winamp/fonts
+OUT=components/ui_retro/fonts
 mkdir -p "$OUT"
 conv() { npx --yes lv_font_conv@1.5.3 --format lvgl --lv-include lvgl.h --no-compress "$@"; }
 for size in 10 12 16; do

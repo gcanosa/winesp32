@@ -1,5 +1,5 @@
 // News card (third tileview column): the newest headlines from every feed, by publication date, styled like the
-// Winamp playlist. Knob: move the selection; press: open the story; long press: back to the player.
+// classic playlist. Knob: move the selection; press: open the story; long press: back to the player.
 // The story is a submenu screen: title, source, age and summary on the left, a QR code of the link on the right (scan
 // it to read the article on a phone), Prev / Next to page through without going back.
 #include <algorithm>
@@ -215,7 +215,7 @@ void story_open(int index)
 void news_build(lv_obj_t *tile)
 {
     s_tile = tile;
-    s_title = titlebar(tile, "WINAMP NEWS", Page::News);
+    s_title = titlebar(tile, "WINESP NEWS", Page::News);
     s_list = list(tile, 5, 29, 470, 260);
     lv_obj_set_style_pad_all(s_list, 2, 0);
     s_footer = hbox(tile, 4);
@@ -224,7 +224,7 @@ void news_build(lv_obj_t *tile)
     rebuild();
     lv_timer_create([](lv_timer_t *) {
         const Page p = page();
-        if (p == Page::News || p == Page::Story) {
+        if ((p == Page::News || p == Page::Story) && !screensaver_on()) {  // a Tour passing by doesn't count as read
             s_viewing = true;
         } else if (s_viewing) {
             s_viewing = false;
@@ -238,7 +238,7 @@ void news_build(lv_obj_t *tile)
 void news_rebuild()
 {
     lv_obj_delete(s_title);  // the title too, for a language change
-    s_title = titlebar(s_tile, "WINAMP NEWS", Page::News);
+    s_title = titlebar(s_tile, "WINESP NEWS", Page::News);
     rebuild();
 }
 

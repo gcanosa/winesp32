@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 16 px
  * Bpp: 1
- * Opts: --format lvgl --lv-include lvgl.h --no-compress --font fonts/unscii-8.ttf -r 0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122 --size 16 --bpp 1 --no-prefilter --force-fast-kern-format --lv-fallback font_latin_16 --lv-font-name font_unscii_latin_16 -o components/ui_winamp/fonts/font_unscii_latin_16.c
+ * Opts: --format lvgl --lv-include lvgl.h --no-compress --font fonts/unscii-8.ttf -r 0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122 --size 16 --bpp 1 --no-prefilter --force-fast-kern-format --lv-fallback font_latin_16 --lv-font-name font_unscii_latin_16 -o components/ui_retro/fonts/font_unscii_latin_16.c
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE

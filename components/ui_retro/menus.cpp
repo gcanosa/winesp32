@@ -507,7 +507,7 @@ lv_obj_t *pl_open()
 {
     lv_obj_t *scr = s_pl_scr = screen();
     s_pl_group = lv_group_create();
-    titlebar(scr, "WINAMP PLAYLIST", Page::PL);
+    titlebar(scr, "WINESP PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
     s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse"}, s_pl_tab, [](int tab) {
         if (tab == BROWSE && s_pl_tab == BROWSE) s_bview = BView::Home;  // the lit tab goes back to the top
@@ -528,7 +528,7 @@ lv_obj_t *pod_open()
 {
     lv_obj_t *scr = s_pod_scr = screen();
     s_pod_group = lv_group_create();
-    titlebar(scr, "WINAMP PODCASTS", Page::POD);
+    titlebar(scr, "WINESP PODCASTS", Page::POD);
     s_pod_body = box(scr, 5, 29, 470, 251);
     lv_group_set_default(s_pod_group);
     bottom_back(scr);

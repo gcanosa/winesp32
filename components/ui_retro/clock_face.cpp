@@ -430,7 +430,7 @@ void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
         const float r1 = d.r - 6, r0 = r1 - (hour ? 20 : 6);
         line(L, d.cx + sx * r0, d.cy + cy * r0, d.cx + sx * r1, d.cy + cy * r1, hour ? 6 : 2, 0x1C1C20);
     }
-    text(L, d.cx - 60, d.cy - d.r / 2 - 4, 120, "WINAMP", FONT_SMALL, 0x8A8478, LV_TEXT_ALIGN_CENTER);
+    text(L, d.cx - 60, d.cy - d.r / 2 - 4, 120, "WINESP", FONT_SMALL, 0x8A8478, LV_TEXT_ALIGN_CENTER);
     text(L, d.cx - 60, d.cy + d.r / 3, 120, "ESP32-S3", FONT_SMALL, 0xA8A090, LV_TEXT_ALIGN_CENTER);
     if (f.valid) {
         const float hr = (f.now.tm_hour % 12 + f.now.tm_min / 60.0f) * 30, mn = (f.now.tm_min + f.now.tm_sec / 60.0f) * 6,

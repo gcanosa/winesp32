@@ -1,18 +1,19 @@
-# Winamp ESP32
+# WinESP32
 
-A Winamp 2.x-style internet radio, podcast player and weather dashboard for the LCDwiki ES3C40P
+A retro 90s desktop-player style internet radio, podcast player and weather dashboard for the LCDwiki ES3C40P
 (ESP32-S3-N16R8, 4.0" 480 × 320 ST7796S, FT6336 touch, ES8311 codec), with a rotary encoder and a browser Web Console.
 
 - Radio: MP3 / AAC / AAC+ / OGG streams, `.m3u` / `.pls` playlists, HLS (`.m3u8`, packed AAC or MPEG-TS), ICY titles, favorites.
 - Podcasts: search iTunes, Podcast Index (free key) or Fyyd, or paste an RSS URL. Subscriptions, resume positions, history.
-- Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities. Also the idle screensaver.
+- Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities.
 - News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
   view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
 - Clock: a fourth card with seven skins (RGB LED, grey LCD, flip cards, Nixie tubes, a weather station with forecast,
-  analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable
-  as the screensaver.
+  analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable as the screensaver.
   Up to 8 alarms (once or on chosen weekdays) that play a station or beep, snooze, and a countdown timer. Time from NTP
   (server configurable), time zone automatic from the Home city or picked from a list / any POSIX TZ string.
+- Screensaver after 1-30 idle minutes (optionally also while playing): the Weather card cycling its cities, the Clock,
+  or a Tour that slides through every city, News and the Clock in turn, every 20 s, 1 min or 5 min.
 - Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, clock and alarms, settings, Wi-Fi, OTA.
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
@@ -29,7 +30,7 @@ The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 | **News ticker** (exchange rates with daily change, scrolling headlines; needs a news feed) | **Tap the time to change its colors** (kept until changed again) |
 | ![LED news ticker clock](docs/screenshots/clock-ticker.png) | ![The ticker's eight color palettes](docs/screenshots/clock-ticker-palettes.png) |
 
-Rendered from the firmware's own drawing code (`components/ui_winamp/clock_face.cpp`) with LVGL on a desktop, in the
+Rendered from the firmware's own drawing code (`components/ui_retro/clock_face.cpp`) with LVGL on a desktop, in the
 panel's 16-bit color; the real screen's colors and glow will differ a little.
 
 ## Build and flash
@@ -46,14 +47,14 @@ The console runs on USB Serial/JTAG, so use the board's native USB port.
 
 ## First boot
 
-1. The device boots into **Diagnostics** (`CONFIG_WINAMP_BOOT_DIAGNOSTICS`, on by default). Work through the checks below, then
+1. The device boots into **Diagnostics** (`CONFIG_WINESP_BOOT_DIAGNOSTICS`, on by default). Work through the checks below, then
    press Exit to reach the Player.
 2. With no saved network, the **Wi-Fi setup** opens: pick a scanned network, or type a hidden one, and enter the password.
-   For bench work you can also set a first-boot network in `idf.py menuconfig` → *Winamp ESP32* (it is saved in `sdkconfig`,
+   For bench work you can also set a first-boot network in `idf.py menuconfig` → *WinESP32* (it is saved in `sdkconfig`,
    which is not committed).
 3. Once connected, the title bar shows the IP. Open `http://<ip>/` for the Web Console.
 
-Data lives on the microSD card under `/sdcard/winamp/` (`settings.json`, `stations.json`, `podcasts.json`, `resume.json`).
+Data lives on the microSD card under `/sdcard/winesp/` (`settings.json`, `stations.json`, `podcasts.json`, `resume.json`).
 With no card it falls back to LittleFS (`storage` partition) and NVS. Wi-Fi credentials are only ever stored in NVS.
 
 ## Hardware checks
@@ -94,5 +95,5 @@ check that the stream reconnects. Core dumps are written to flash, and `idf.py c
 ## License
 
 MIT, see `LICENSE`. Bundled fonts keep their own terms: Montserrat under the SIL Open Font License (`fonts/OFL.txt`),
-Unscii in the public domain. Country flags (`components/ui_winamp/countries.cpp`, generated from flagcdn.com)
-are public domain. Winamp is a trademark of its owners; this project is an unofficial tribute to its look.
+Unscii in the public domain. Country flags (`components/ui_retro/countries.cpp`, generated from flagcdn.com)
+are public domain.

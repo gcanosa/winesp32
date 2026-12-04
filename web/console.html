@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Winamp ESP32 Web Console</title>
-<link rel="stylesheet" href="winamp.css">
+<title>WinESP32 Web Console</title>
+<link rel="stylesheet" href="retro.css">
 <style>
   body { margin: 0; background: #101018; display: flex; justify-content: center; }
   .wa.console { width: 100%; max-width: 760px; min-height: 100vh; font-size: 11px; }
@@ -53,7 +53,7 @@
 <div class="wa console chassis window">
   <div class="titlebar">
     <span class="mini" id="wifiMini">WIFI</span>
-    <span class="ridge"></span><span class="title">Winamp // ESP32-S3 Web Console</span><span class="ridge"></span>
+    <span class="ridge"></span><span class="title">WinESP32 // ESP32-S3 Web Console</span><span class="ridge"></span>
     <span class="mini" id="verMini"></span>
   </div>
   <div class="tabs" id="tabs">
@@ -167,7 +167,7 @@
         <option value="flip">Flip</option><option value="nixie">Nixie</option><option value="weather">Weather station</option>
         <option value="analog">Analog + calendar</option><option value="ticker" id="ckTicker">News ticker</option></select>
         <label><input type="checkbox" data-set="clock_24h"> 24-hour</label></div>
-      <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option></select></div>
+      <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option></select></div>
       <div class="rowf"><span class="k">TIME ZONE</span><select id="ckTz"></select>
         <input type="text" id="ckPosix" class="grow" placeholder="POSIX TZ, e.g. CET-1CEST,M3.5.0,M10.5.0/3"></div>
       <div class="rowf"><span class="k">NTP SERVER</span><input type="text" data-set="ntp_server" class="grow" placeholder="pool.ntp.org"></div>
@@ -201,7 +201,8 @@
       <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
       <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_min" data-num><option value="0">Off</option><option>1</option><option>5</option><option>10</option><option>30</option></select> min
         <label><input type="checkbox" data-set="screensaver_during_playback"> during playback</label>
-        <label><input type="checkbox" data-set="screensaver_cycle"> cycle cities</label></div>
+        <label><input type="checkbox" data-set="screensaver_cycle"> cycle cities</label>
+        every <select data-set="screensaver_cycle_s" data-num><option value="20">20 s</option><option value="60">1 min</option><option value="300">5 min</option></select></div>
       <div class="rowf"><span class="k">PODCAST INDEX</span><input type="text" data-set="podcast_index_key" placeholder="API key" class="grow">
         <input type="password" data-set="podcast_index_secret" placeholder="API secret" class="grow"></div>
     </div>

@@ -25,7 +25,8 @@ int main()
     s.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
     s.clock_skin = ClockSkin::Ticker;
     s.ticker_palette = 3;
-    s.screensaver_mode = SaverMode::Clock;
+    s.screensaver_mode = SaverMode::Tour;
+    s.screensaver_cycle_s = 60;
     s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", ""}};
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";

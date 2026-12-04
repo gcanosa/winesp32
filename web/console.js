@@ -1,4 +1,4 @@
-// Winamp ESP32 Web Console. Talks to the REST API in components/web_server/web.cpp; dev is polled every second.
+// WinESP32 Web Console. Talks to the REST API in components/web_server/web.cpp; dev is polled every second.
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -18,7 +18,7 @@ const clock = ms => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
 };
 // ------------------------------------------------------------------------------------------------- i18n
-// English text is the key (same rule as ui_winamp/i18n.cpp). The static page is translated once at load, before any
+// English text is the key (same rule as ui_retro/i18n.cpp). The static page is translated once at load, before any
 // device data is shown, so station names and headlines are never touched; script text goes through t() / tf().
 // Changing the language saves it on the device (settings.language, shared with the screen) and reloads the page.
 const LANG = {
@@ -65,7 +65,7 @@ const LANG = {
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
     'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
     'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'Off': 'No',
-    'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'API key': 'Clave API', 'API secret': 'Secreto API',
+    'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'API key': 'Clave API', 'API secret': 'Secreto API',
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
     'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
     'Flash %s (%d KB) and reboot?': '¿Grabar %s (%d KB) y reiniciar?', 'Done, rebooting. Reload in ~20 s.': 'Listo, reiniciando. Recarga en ~20 s.',

@@ -1,5 +1,5 @@
 #pragma once
-// Winamp 2.x UI: Player and Weather cards in a tileview (swipe left/right), cities stacked vertically inside
+// Retro UI: Player and Weather cards in a tileview (swipe left/right), cities stacked vertically inside
 // Weather, PL / POD / CFG submenus, idle screensaver and encoder handling.
 
 namespace ui {

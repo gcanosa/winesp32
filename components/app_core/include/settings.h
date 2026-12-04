@@ -14,7 +14,7 @@ namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
-enum class SaverMode : uint8_t { Weather, Clock };
+enum class SaverMode : uint8_t { Weather, Clock, Tour };  // Tour: cities, News (with feeds), Clock in turn
 
 struct Alarm {
     int hour = 7, minute = 0;
@@ -72,7 +72,8 @@ struct Settings {
     std::vector<City> cities;  // [0] is home; at most app::MAX_CITIES
     int screensaver_min = app::DEFAULT_SCREENSAVER_MIN;  // 0 = off
     bool screensaver_during_playback = app::DEFAULT_SCREENSAVER_DURING_PLAYBACK;
-    bool screensaver_cycle = true;
+    bool screensaver_cycle = true;  // Weather mode: rotate through the cities
+    int screensaver_cycle_s = app::DEFAULT_SCREENSAVER_CYCLE_S;
     SaverMode screensaver_mode = SaverMode::Weather;
     // news
     std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS

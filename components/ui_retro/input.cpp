@@ -22,6 +22,7 @@ int s_steps;
 bool s_click, s_long, s_action_pending;
 bool s_saver;
 uint32_t s_saver_cycled_at;
+int s_tour_step;
 lv_obj_t *s_saver_catcher;
 
 void wake()
@@ -89,16 +90,32 @@ void filter(int &steps, bool &pressed)
     s_release_next = lvgl_click;
 }
 
+// Tour: each Weather city in turn, then News (when there are feeds), then the Clock, and around again.
+void tour_next()
+{
+    const int cities = std::max(1, weather_city_count());
+    const bool news = !settings::get().news_feeds.empty();
+    s_tour_step = (s_tour_step + 1) % (cities + news + 1);
+    if (s_tour_step < cities) {
+        if (weather_city_count() > 1) weather_show_city(s_tour_step, page() == Page::Weather);  // slide only when visible
+        show_tile(1);
+    } else {
+        show_tile(news && s_tour_step == cities ? 2 : 3);
+    }
+}
+
 bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag; }
 
 void idle_tick(lv_timer_t *)
 {
     const uint32_t now = lv_tick_get();
     if (s_saver) {
-        if (settings::get().screensaver_mode == settings::SaverMode::Weather && settings::get().screensaver_cycle && now - s_saver_cycled_at >= uint32_t(app::SCREENSAVER_CITY_CYCLE_S) * 1000) {
-            s_saver_cycled_at = now;
-            if (weather_city_count() > 1) weather_show_city((weather_city() + 1) % weather_city_count(), true);
-        }
+        const settings::Settings conf = settings::get();
+        if (now - s_saver_cycled_at < uint32_t(conf.screensaver_cycle_s) * 1000) return;
+        s_saver_cycled_at = now;
+        if (conf.screensaver_mode == settings::SaverMode::Tour) tour_next();
+        else if (conf.screensaver_mode == settings::SaverMode::Weather && conf.screensaver_cycle && weather_city_count() > 1)
+            weather_show_city((weather_city() + 1) % weather_city_count(), true);
         return;
     }
     const settings::Settings conf = settings::get();
@@ -113,6 +130,10 @@ void idle_tick(lv_timer_t *)
     nav(conf.screensaver_mode == settings::SaverMode::Clock ? Page::Clock : Page::Weather);  // closes any open submenu
     s_saver = true;
     s_saver_cycled_at = now;
+    if (conf.screensaver_mode == settings::SaverMode::Tour) {
+        s_tour_step = -1;
+        tour_next();
+    }
     // A transparent layer over everything: the tap that wakes the device must not also press a button.
     s_saver_catcher = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_saver_catcher);
@@ -123,6 +144,7 @@ void idle_tick(lv_timer_t *)
 }  // namespace
 
 void wake_screensaver() { wake(); }
+bool screensaver_on() { return s_saver; }
 
 void input_init()
 {

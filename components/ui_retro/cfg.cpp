@@ -1,4 +1,4 @@
-// CFG: tabbed Winamp preferences (spec §4.3.2). Every control writes settings immediately; settings saves itself
+// CFG: tabbed preferences (spec §4.3.2). Every control writes settings immediately; settings saves itself
 // (debounced), so there is no Save button.
 #include <cstdio>
 
@@ -168,7 +168,12 @@ void tab_weather(const settings::Settings &s)
     label(ss, "MIN", LABEL, FONT_SMALL);
     check(row("DURING PLAYBACK"), s.screensaver_during_playback,
           [](bool on) { set([on](settings::Settings &s) { s.screensaver_during_playback = on; }); });
-    check(row("AUTO-CYCLE 20S"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
+    check(row("CYCLE CITIES"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
+    static const int cycle_s[] = {20, 60, 300};
+    int step = 0;
+    for (int i = 0; i < 3; i++)
+        if (cycle_s[i] == s.screensaver_cycle_s) step = i;
+    seg(row("EVERY"), {"20 S", "1 MIN", "5 MIN"}, step, [](int i) { set([i](settings::Settings &s) { s.screensaver_cycle_s = cycle_s[i]; }); });
 }
 
 int index_of(std::initializer_list<int> values, int v, int fallback)
@@ -369,7 +374,7 @@ lv_obj_t *cfg_open()
 {
     lv_obj_t *scr = screen();
     s_group = lv_group_create();
-    titlebar(scr, "WINAMP PREFERENCES", Page::CFG);
+    titlebar(scr, "WINESP PREFERENCES", Page::CFG);
     lv_group_set_default(s_group);
     lv_obj_t *tabs = hbox(scr, 2);
     lv_obj_set_pos(tabs, 5, 29);

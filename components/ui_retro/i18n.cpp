@@ -1,7 +1,7 @@
 // UI translations. Keys are the exact English text (without the leading/trailing spaces and LVGL symbols tr()
 // strips), so a missing entry just shows English. Keep translations short: buttons and CFG labels have fixed
 // widths (CFG row labels 108 px, tab buttons 76-92 px, all in 10 px Montserrat). The title bar buttons (PL, EQ, POD,
-// WTH, NEWS, CFG, PLAYER) are Winamp's own labels and stay untranslated: never add them as keys.
+// WTH, NEWS, CFG, PLAYER) are the classic player labels and stay untranslated: never add them as keys.
 #include "i18n.h"
 
 #include <algorithm>
@@ -22,7 +22,7 @@ struct Pair {
 
 constexpr Pair ES[] = {
     // weather card (WMO labels, weekdays, readouts)
-    {"WINAMP WEATHER", "WINAMP CLIMA"},
+    {"WINESP WEATHER", "WINESP CLIMA"},
     {"NO DATA YET", "SIN DATOS"},
     {"FEELS LIKE %.1f %c", "SENSACI\xC3\x93N %.1f %c"},
     {"WIND", "VIENTO"},
@@ -74,7 +74,7 @@ constexpr Pair ES[] = {
     {"Add city...", "Agregar..."},
     {"Add feed...", "Agregar..."},
     // CFG
-    {"WINAMP PREFERENCES", "WINAMP PREFERENCIAS"},
+    {"WINESP PREFERENCES", "WINESP PREFERENCIAS"},
     {"Display", "Pantalla"},
     {"Weather", "Clima"},
     {"News", "Noticias"},
@@ -112,7 +112,9 @@ constexpr Pair ES[] = {
     {"SCREENSAVER", "SALVAPANTALLA"},
     {"OFF", "NO"},
     {"DURING PLAYBACK", "AL REPRODUCIR"},
-    {"AUTO-CYCLE 20S", "ROTAR CADA 20S"},
+    {"CYCLE CITIES", "ROTAR CIUDADES"},
+    {"EVERY", "CADA"},
+    {"TOUR", "RECORRIDO"},
     {"HEADLINES", "TITULARES"},
     {"NEW MARKS", "MARCAR NUEVAS"},
     {"FEEDS", "FUENTES"},
@@ -138,7 +140,7 @@ constexpr Pair ES[] = {
     {"Checking the feed...", "Revisando la fuente..."},
     {"Not added: %s", "No se agreg\xC3\xB3: %s"},
     // PL
-    {"WINAMP PLAYLIST", "WINAMP LISTA"},
+    {"WINESP PLAYLIST", "WINESP LISTA"},
     {"ITEMS", "TOTAL"},
     {"Favorites", "Favoritas"},
     {"Stations", "Emisoras"},
@@ -171,14 +173,14 @@ constexpr Pair ES[] = {
     {"Unsubscribe", "Desuscribir"},
     {"%d episodes", "%d episodios"},
     // EQ
-    {"WINAMP EQUALIZER", "WINAMP ECUALIZADOR"},
+    {"WINESP EQUALIZER", "WINESP ECUALIZADOR"},
     {"FLAT", "PLANO"},
     {"Flat", "Plano"},
     {"Bass", "Graves"},
     {"Treble", "Agudos"},
     {"Speech", "Voz"},
     // News
-    {"WINAMP NEWS", "WINAMP NOTICIAS"},
+    {"WINESP NEWS", "WINESP NOTICIAS"},
     {"NEWS // %s", "NOTICIAS // %s"},
     {"NEW", "NUEVO"},
     {"NO FEEDS YET", "SIN FUENTES"},
@@ -198,7 +200,7 @@ constexpr Pair ES[] = {
     {"Aug", "Ago"},
     {"Dec", "Dic"},
     // Clock card, alarms, timer
-    {"WINAMP CLOCK", "WINAMP RELOJ"},
+    {"WINESP CLOCK", "WINESP RELOJ"},
     {"Sunday", "Domingo"},
     {"Monday", "Lunes"},
     {"Tuesday", "Martes"},
@@ -211,7 +213,7 @@ constexpr Pair ES[] = {
     {"OFFICIAL", "OFICIAL"},
     {"LATEST NEWS", "\xC3\x9ALTIMAS NOTICIAS"},
     {"WAITING FOR HEADLINES", "ESPERANDO TITULARES"},
-    {"WINAMP ALARMS", "WINAMP ALARMAS"},
+    {"WINESP ALARMS", "WINESP ALARMAS"},
     {"TIME'S UP", "TIEMPO CUMPLIDO"},
     {"ALARM", "ALARMA"},
     {"SNOOZE %d MIN", "POSPONER %d MIN"},

@@ -1,4 +1,4 @@
-/* Winamp 2.x theme. Shared by the 480x320 device mockup (mockup.html) and the Web Console.
+/* Retro theme. Shared by the 480x320 device mockup (mockup.html) and the Web Console.
    Color tokens and bevel rules are spec §4.1 verbatim; the LVGL styles mirror these values. */
 :root {
   --chassis: #29293D;
@@ -18,7 +18,7 @@
   --spec-lo: #00E640;
   --spec-mid: #FFE600;
   --spec-hi: #FF1E1E;
-  /* window chrome (Winamp 2.x look: black-edged steel buttons, gold title ridges) */
+  /* window chrome (retro 90s player look: black-edged steel buttons, gold title ridges) */
   --edge: #06060A;
   --btn-hi: #7A7AA0;
   --btn-top: #4A4A66;
@@ -129,7 +129,7 @@
 .tabs { display: flex; gap: 2px; }
 .tabs .btn { flex: 1; height: 20px; }
 
-/* ---- slider: native range, Winamp skin ---- */
+/* ---- slider: native range, retro skin ---- */
 input[type=range].wa-range {
   -webkit-appearance: none; appearance: none; height: 10px; margin: 0; cursor: pointer;
   background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid) 70%, var(--spec-hi)) 0 0 / var(--p, 50%) 100% no-repeat, var(--lcd);

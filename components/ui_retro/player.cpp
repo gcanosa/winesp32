@@ -172,7 +172,7 @@ lv_obj_t *slider_row(lv_obj_t *parent, int y, const char *name, int min, int max
 
 void player_build(lv_obj_t *tile)
 {
-    titlebar(tile, "WINAMP // ESP32-S3", Page::Player);
+    titlebar(tile, "WINESP32 // ESP32-S3", Page::Player);
 
     // Left LCD: state glyph, elapsed time, state text, spectrum.
     lv_obj_t *lcd = panel(tile, 5, 29, 210, 135, Bevel::Sunken, 2);

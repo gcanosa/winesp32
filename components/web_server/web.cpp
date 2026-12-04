@@ -34,8 +34,8 @@ extern const uint8_t console_html_start[] asm("_binary_console_html_start");
 extern const uint8_t console_html_end[] asm("_binary_console_html_end");
 extern const uint8_t console_js_start[] asm("_binary_console_js_start");
 extern const uint8_t console_js_end[] asm("_binary_console_js_end");
-extern const uint8_t winamp_css_start[] asm("_binary_winamp_css_start");
-extern const uint8_t winamp_css_end[] asm("_binary_winamp_css_end");
+extern const uint8_t retro_css_start[] asm("_binary_retro_css_start");
+extern const uint8_t retro_css_end[] asm("_binary_retro_css_end");
 
 namespace web {
 namespace {
@@ -187,7 +187,7 @@ esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, cons
 
 esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8"); }
 esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript"); }
-esp_err_t get_css(httpd_req_t *req) { return asset(req, winamp_css_start, winamp_css_end, "text/css"); }
+esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css"); }
 
 // ------------------------------------------------------------------------------------------------- status
 
@@ -756,7 +756,7 @@ esp_err_t start()
     static const Route routes[] = {
         {"/", HTTP_GET, get_index},
         {"/console.js", HTTP_GET, get_js},
-        {"/winamp.css", HTTP_GET, get_css},
+        {"/retro.css", HTTP_GET, get_css},
         {"/api/status", HTTP_GET, get_status},
         {"/api/player", HTTP_POST, post_player},
         {"/api/stations", HTTP_GET, get_stations},

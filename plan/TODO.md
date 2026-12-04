@@ -15,7 +15,7 @@ Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add n
 - [x] 7-segment and UI fonts for LVGL: segments drawn as rects (`ui::seg7`), Montserrat + Unscii built-in fonts.
 
 ## Phase 1: Visual prototype (`web/`)
-- [x] Shared Winamp theme `web/winamp.css` (tokens, bevels, buttons, sliders, lists, pills), reused later by the Web Console
+- [x] Shared retro theme `web/retro.css` (tokens, bevels, buttons, sliders, lists, pills), reused later by the Web Console
 - [x] Main Player screen (title bar, LCD + spectrum, info + sliders, transport, playlist preview)
 - [x] `PL` submenu (Favorites / Stations / Saved Podcasts tabs)
 - [x] `POD` submenu (search, on-screen keyboard, results, episodes with resume)
@@ -44,10 +44,10 @@ Code written and builds clean; each item still needs checking on the board with 
 
 ## Phase 4: Core services (`components/app_core`)
 Builds clean; hardware check pending.
-- [x] Wi-Fi manager: STA with exponential-backoff reconnect, scan, hostname `winamp`, SNTP. Open setup AP `WINAMP-SETUP` when no network is saved. First-boot credentials come from menuconfig ("Winamp ESP32" menu).
-- [x] Settings: one struct ↔ JSON (`/sdcard/winamp/settings.json`), with an NVS copy as fallback. Saves are debounced 2 s in their own task. Wi-Fi credentials stay in esp_wifi's own NVS storage, not in the JSON. Host test: `components/app_core/test/settings_json_test.cpp` (passing).
+- [x] Wi-Fi manager: STA with exponential-backoff reconnect, scan, hostname `winesp`, SNTP. Open setup AP `WINESP-SETUP` when no network is saved. First-boot credentials come from menuconfig ("WinESP32" menu).
+- [x] Settings: one struct ↔ JSON (`/sdcard/winesp/settings.json`), with an NVS copy as fallback. Saves are debounced 2 s in their own task. Wi-Fi credentials stay in esp_wifi's own NVS storage, not in the JSON. Host test: `components/app_core/test/settings_json_test.cpp` (passing).
 - [x] OTA rollback validation in `app_main`: keep the new image only if Wi-Fi connects within 60 s (or the setup AP is up); otherwise roll back.
-- [x] On-device Wi-Fi setup screen (`components/ui_winamp/wifi_setup.cpp`): scan list sorted by signal, password on the on-screen keyboard, "Hidden network..." for typed SSIDs, clear failure messages (wrong password / not found / no answer). Opens automatically on first boot; Wi-Fi button on the bring-up screen. Phase 6 restyles it into CFG → Wi-Fi.
+- [x] On-device Wi-Fi setup screen (`components/ui_retro/wifi_setup.cpp`): scan list sorted by signal, password on the on-screen keyboard, "Hidden network..." for typed SSIDs, clear failure messages (wrong password / not found / no answer). Opens automatically on first boot; Wi-Fi button on the bring-up screen. Phase 6 restyles it into CFG → Wi-Fi.
 - [ ] Verify on hardware: setup screen scan/pick/password/hidden flow, connects, reconnects after router reboot, the settings file appears on SD, brightness survives a reboot.
 
 ## Phase 5: `audio_engine`
@@ -61,11 +61,11 @@ Builds clean; pure logic host-tested (`components/audio_engine/test/audio_logic_
 - [ ] Verify on hardware: bring-up Play button plays SomaFM through the speaker, title shows, no dropouts over 10 min, volume, external I2S pins
 - Limits (for later if needed): M4A/OGG files can't seek or resume (decoder needs the stream from the start); VBR MP3 seeks are approximate; ring size change applies after reboot.
 
-## Phase 6: `ui_winamp` (port mockup to LVGL)
-Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui_winamp/test/pixel_art_test.cpp`). Hardware check pending.
-- [x] Theme from `winamp.css` tokens (`theme.cpp`): bevels drawn per object, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum with peak caps, title bar with Wi-Fi / power mini icons
+## Phase 6: `ui_retro` (port mockup to LVGL)
+Builds clean; `pixel_art` (seg7, sprites, WMO table) host-tested (`components/ui_retro/test/pixel_art_test.cpp`). Hardware check pending.
+- [x] Theme from `retro.css` tokens (`theme.cpp`): bevels drawn per object, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum with peak caps, title bar with Wi-Fi / power mini icons
 - [x] Main Player: state, elapsed time, spectrum, marquee, readouts, VOL/BRI, transport, station preview list
-- [x] PL (built-in stations), POD (placeholder), CFG (Wi-Fi / Audio / Display / Weather / System tabs, auto-saved), Diagnostics (old bring-up screen; opens at boot while `CONFIG_WINAMP_BOOT_DIAGNOSTICS=y`)
+- [x] PL (built-in stations), POD (placeholder), CFG (Wi-Fi / Audio / Display / Weather / System tabs, auto-saved), Diagnostics (old bring-up screen; opens at boot while `CONFIG_WINESP_BOOT_DIAGNOSTICS=y`)
 - [x] Weather: vertical tileview of cities inside the second column, placeholders until Phase 8 calls `ui::set_weather()`
 - [x] Encoder (`input.cpp`, via `bsp::set_encoder_filter`): Player rotate = volume or station dial, press = play/pause, long = PL; Weather rotate = city; menus use LVGL groups, long press = back
 - [x] Screensaver: Weather after N idle minutes (setting), optional during playback, cycles cities every 20 s, first touch only wakes
@@ -85,7 +85,7 @@ Builds clean; pure logic host-tested (`components/media_dir/test/media_logic_tes
 - [x] iTunes Search, Podcast Index (SHA-1 auth via PSA, key/secret in settings), Fyyd; manual RSS URL
 - [x] RSS parser (CDATA, entities, itunes:duration, enclosure), newest 50 episodes even for oldest-first feeds
 - [x] Resume positions (saved every 15 s and on pause/stop, cleared when finished) and history, `resume.json`
-- [x] Files on SD (`/sdcard/winamp/`), LittleFS `/storage` when there is no card (NVS is too small for these)
+- [x] Files on SD (`/sdcard/winesp/`), LittleFS `/storage` when there is no card (NVS is too small for these)
 - [x] UI: Player runs on `media::` (RADIO / PODCAST mode, FAV, preview = stations or episodes), PL tabs (Favorites / Stations / Podcasts), POD (keyboard search, directory choice, RSS URL, episodes with resume marks, subscribe)
 - [ ] Verify on hardware: search + play an episode, resume after reboot, 5 MB feed loads (truncated at 2 MB, newest kept), redirect chains (podtrac/spotify, 5 hops) play
 
@@ -99,7 +99,7 @@ Builds clean; parsing host-tested (`components/weather_service/test/weather_logi
 
 ## Phase 9: `web_server`
 Builds clean; page tested in a browser against a mock of the API (every tab, no JS errors).
-- [x] Web Console (`web/console.html` + `console.js` + `winamp.css`), embedded in the firmware rather than LittleFS, so OTA updates it too
+- [x] Web Console (`web/console.html` + `console.js` + `retro.css`), embedded in the firmware rather than LittleFS, so OTA updates it too
 - [x] REST API: status, player, stations (PUT whole list, JSON/M3U import/export), podcasts (search, feed, subscribe, play, history), weather (cities, search, refresh, locate), settings (merged patch, Podcast Index secret write-only), Wi-Fi scan/connect, reboot
 - [x] Status by polling `/api/status` every 1 s (no WebSocket needed); slow calls run as net jobs on async requests
 - [x] `POST /api/ota`: raw .bin upload, stops playback, flushes settings, `esp_ota_end` checks the image, reboots; rollback via `validate_ota`
@@ -120,18 +120,18 @@ Builds clean; parsing, dates, link normalization and merge host-tested (`compone
 - [x] Accented Latin text: `font_latin_*` (Montserrat) and `font_unscii_latin_*` (pixel readouts, same grid as LVGL's Unscii) fallback fonts from `tools/gen_fonts.sh`; shared `app_core/xml` helpers with HTML named entities
 - [ ] Verify on hardware: add a feed from CFG (keyboard) and from the console, headlines and ages after SNTP, QR scans on a phone, accents render, knob scrolling, memory (`health` log) with 8 feeds x 50 headlines
 
-## Phase 12: Equalizer, station search, Winamp window chrome
+## Phase 12: Equalizer, station search, retro window chrome
 Builds clean; EQ filters host-tested (`audio_logic_test.cpp`: flat passthrough, +12 dB at the band, neighbours untouched, preamp, Nyquist skip, clipping), radio-browser.info parsing host-tested and checked against a live "jazz" search; mockup and Web Console checked in a browser.
-- [x] Graphic EQ: Winamp's ten bands (60 Hz..16 kHz, +/-12 dB) + preamp, peaking biquads in the audio task after downmix, before volume; spectrum shows the EQ'd signal. ON toggle, 10 presets (`app::EQ_PRESETS`), settings `eq_on` / `eq_preamp` / `eq_bands`
-- [x] EQ screen (`ui_winamp/eq.cpp`, title bar `EQ`), Web Console EQ panel on the Player tab
+- [x] Graphic EQ: ten classic bands (60 Hz..16 kHz, +/-12 dB) + preamp, peaking biquads in the audio task after downmix, before volume; spectrum shows the EQ'd signal. ON toggle, 10 presets (`app::EQ_PRESETS`), settings `eq_on` / `eq_preamp` / `eq_bands`
+- [x] EQ screen (`ui_retro/eq.cpp`, title bar `EQ`), Web Console EQ panel on the Player tab
 - [x] Station directory (radio-browser.info, no key, ~65k stations): PL > Browse tab: Popular / Trending / Top voted, 16 curated genres (`app::RADIO_GENRES`), name search, all filtered by one country (home country first, top 80 by station count); pick = add to Stations + play. Web Console Stations tab: same filters (play / add). `GET /api/stations/search?q&tag&country&order`, `GET /api/stations/countries`, player cmd `add_station`
-- [x] Window chrome: black-edged steel buttons, gold title-bar ridges, window frame on every screen, steel slider knobs with a grip groove, LEDs on toggles (LVGL theme + `winamp.css`)
+- [x] Window chrome: black-edged steel buttons, gold title-bar ridges, window frame on every screen, steel slider knobs with a grip groove, LEDs on toggles (LVGL theme + `retro.css`)
 - [ ] Verify on hardware: EQ CPU load on core 1 with all bands at 44.1 kHz (audio must not underrun; esp-dsp biquads if it does), audible bands on the speaker, presets, browse a genre in a country + play a found station, countries list loads, new chrome legibility on the panel
 
 ## Phase 13: Languages (English / Spanish) and flags on the Weather card
-Builds clean; translations, format arguments, affix handling and the country table host-tested (`components/ui_winamp/test/i18n_test.cpp`); Spanish Web Console checked in a browser against a mock API.
+Builds clean; translations, format arguments, affix handling and the country table host-tested (`components/ui_retro/test/i18n_test.cpp`); Spanish Web Console checked in a browser against a mock API.
 - [x] `settings.language` (`app::LANGUAGES`: `en`, `es`), set from CFG > Display > LANGUAGE or the Web Console (System tab); the device redraws the cards and the open menu without a reboot
-- [x] `ui::tr()` with the English text as key (`ui_winamp/i18n.cpp`); `label()`, `button()`, `pill()` keys, titles and prompts translate themselves, network text (stations, headlines, cities) never does. Short Spanish words for the fixed-width buttons; title bar PL/EQ/POD/WTH/NEWS/CFG stay Winamp's
+- [x] `ui::tr()` with the English text as key (`ui_retro/i18n.cpp`); `label()`, `button()`, `pill()` keys, titles and prompts translate themselves, network text (stations, headlines, cities) never does. Short Spanish words for the fixed-width buttons; title bar PL/EQ/POD/WTH/NEWS/CFG stay as the classic player labels
 - [x] Weather card: 3x pixel-art flag, city in big amber text and country name (in the UI language) top right; geocoding results in the UI language; weekdays, conditions and news ages translated
 - [x] `tools/gen_flags.py` -> `countries.cpp`: 252 flags (21.5 KB, palette + run-length) and English/Spanish country names from flagcdn.com (public domain); PL > Browse shows country names in the UI language
 - [x] Web Console: dictionary in `console.js` (static page translated at load, script text through `t()`), language selector reloads the page, flag emoji on weather cards
@@ -151,3 +151,5 @@ Builds clean; alarm schedule and POSIX offsets host-tested (`components/app_core
 - [x] Ticker face: exchange-rate tiles (EUR/USD from Frankfurter, USD/ARS official and blue from dolarapi.com, previous business day from argentinadatos.com) with flags and the daily change (green up, red down); `rates::` in weather_service, parsers host-tested (`rates_logic_test.cpp`); fetched every 30 min, only while the Ticker face is selected
 - [ ] Verify on hardware: the three rate fetches over TLS (memory while audio plays), previous-day lookup over a weekend
 - [x] Ticker face: tapping the time or date cycles 8 color palettes (LEDs + contrasting text), saved as `settings.ticker_palette`
+- [x] Screensaver Tour mode (`SaverMode::Tour`): each Weather city, News (with feeds), then the Clock; step every 20 s / 1 min / 5 min (`settings.screensaver_cycle_s`, also the city-cycle interval); a Tour passing the News card doesn't mark headlines read. Device: CFG > Weather (EVERY), Clock > Setup (TOUR); Web Console: Clock and System tabs
+- [x] Product name out of code, UI and docs: `ui_retro` component, `web/retro.css`, `CONFIG_WINESP_*`, mDNS `winesp.local`, AP `WINESP-SETUP`, data folder `/sdcard/winesp/`

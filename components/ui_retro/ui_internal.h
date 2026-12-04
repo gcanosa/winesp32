@@ -1,5 +1,5 @@
 #pragma once
-// Shared by the ui_winamp sources: Winamp 2.x tokens (spec §4.1, same values as web/winamp.css), widget helpers
+// Shared by the ui_retro sources: retro tokens (spec §4.1, same values as web/retro.css), widget helpers
 // and navigation. Everything here runs in the LVGL task (or under bsp::lock()).
 
 #include <cstdint>
@@ -17,7 +17,7 @@ inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0
                           LABEL = 0xB8C0D0, AMBER = 0xFFB000, RED = 0xFF1E1E, WHITE = 0xFFFFFF, SEL_BG = 0x000080,
                           BEV_HI = 0x5A5A7A, BEV_LO = 0x101018, SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E,
                           UNLIT = 0x2A2A40;
-// Window chrome (same as web/winamp.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
+// Window chrome (same as web/retro.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
 inline constexpr uint32_t EDGE = 0x06060A, BTN_HI = 0x7A7AA0, BTN_TOP = 0x4A4A66, BTN_BOT = 0x2A2A40, BTN_LO = 0x191926,
                           BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xC8A850, GRIP_LO = 0x3A301C, LED_OFF = 0x0E3018;
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
@@ -113,6 +113,7 @@ int clock_timer_left();               // seconds, -1 when no timer runs
 lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, live
 lv_obj_t *clock_menu_open();
 void wake_screensaver();
+bool screensaver_on();
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();

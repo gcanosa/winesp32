@@ -1,5 +1,5 @@
-// Winamp 2.x widgets: bevels, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum and the
-// title bar with its Wi-Fi / power mini icons. Ported from web/mockup.html + web/winamp.css.
+// Retro widgets: bevels, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum and the
+// title bar with its Wi-Fi / power mini icons. Ported from web/mockup.html + web/retro.css.
 #include <algorithm>
 #include <span>
 #include <vector>
@@ -161,7 +161,7 @@ void spectrum_tick(lv_timer_t *)
 {
     if (!s_spectrum) return;
     const audio::Status st = audio::status();
-    if (st.state == audio::State::Paused) return;  // freeze, like Winamp
+    if (st.state == audio::State::Paused) return;  // freeze, like the classic players
     const audio::Levels lv = audio::levels();
     const bool live = st.state == audio::State::Playing;
     bool moving = false;

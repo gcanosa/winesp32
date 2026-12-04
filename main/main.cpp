@@ -76,7 +76,7 @@ extern "C" void app_main()
     if (web::start() != ESP_OK) ESP_LOGE(TAG, "Web Console failed to start");
     if (bsp::lock()) {
         ui::start();
-#if CONFIG_WINAMP_BOOT_DIAGNOSTICS
+#if CONFIG_WINESP_BOOT_DIAGNOSTICS
         ui::open_diagnostics();
 #endif
         if (!wifi::has_saved_network()) ui::open_wifi_setup();  // first boot: pick a network on screen

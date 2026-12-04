@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates components/ui_winamp/countries.cpp: a 16 px tall pixel-art flag and the English and Spanish name of
+"""Generates components/ui_retro/countries.cpp: a 16 px tall pixel-art flag and the English and Spanish name of
 every ISO 3166-1 alpha-2 country, from flagcdn.com (flag images are public domain). Needs network; the output is
 committed, so normal builds don't. Stdlib only (own PNG decoder).
 
@@ -19,7 +19,7 @@ FLAG_H = 16
 MAX_W = 32
 SRC = "https://flagcdn.com"
 CACHE = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/tmp/winesp32_flags")
-OUT = Path(__file__).resolve().parent.parent / "components/ui_winamp/countries.cpp"
+OUT = Path(__file__).resolve().parent.parent / "components/ui_retro/countries.cpp"
 
 
 def fetch(path):

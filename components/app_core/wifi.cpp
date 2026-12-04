@@ -112,11 +112,11 @@ esp_err_t init()
     ESP_RETURN_ON_ERROR(esp_timer_create(&retry, &s_retry_timer), TAG, "retry timer");
 
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "STA mode");
-    // First boot: take the network from menuconfig ("Winamp ESP32" menu) if one was set there.
-    if (saved_ssid().empty() && strlen(CONFIG_WINAMP_WIFI_SSID) > 0) {
+    // First boot: take the network from menuconfig ("WinESP32" menu) if one was set there.
+    if (saved_ssid().empty() && strlen(CONFIG_WINESP_WIFI_SSID) > 0) {
         wifi_config_t cfg = {};
-        strncpy(reinterpret_cast<char *>(cfg.sta.ssid), CONFIG_WINAMP_WIFI_SSID, sizeof cfg.sta.ssid);
-        strncpy(reinterpret_cast<char *>(cfg.sta.password), CONFIG_WINAMP_WIFI_PASSWORD, sizeof cfg.sta.password);
+        strncpy(reinterpret_cast<char *>(cfg.sta.ssid), CONFIG_WINESP_WIFI_SSID, sizeof cfg.sta.ssid);
+        strncpy(reinterpret_cast<char *>(cfg.sta.password), CONFIG_WINESP_WIFI_PASSWORD, sizeof cfg.sta.password);
         ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "default STA config");
     }
     if (saved_ssid().empty()) ESP_RETURN_ON_ERROR(start_setup_ap(), TAG, "setup AP");

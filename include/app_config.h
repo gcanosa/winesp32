@@ -8,8 +8,8 @@
 namespace app {
 
 // ---------------------------------------------------------------- identity
-inline constexpr char DEVICE_NAME[] = "winamp";            // mDNS: http://winamp.local
-inline constexpr char FALLBACK_AP_SSID[] = "WINAMP-SETUP";  // open AP when no Wi-Fi is configured
+inline constexpr char DEVICE_NAME[] = "winesp";            // mDNS: http://winesp.local
+inline constexpr char FALLBACK_AP_SSID[] = "WINESP-SETUP";  // open AP when no Wi-Fi is configured
 inline constexpr int WIFI_RECONNECT_MIN_MS = 1000;     // backoff doubles up to the max
 inline constexpr int WIFI_RECONNECT_MAX_MS = 30000;
 inline constexpr char NTP_SERVER[] = "pool.ntp.org";  // default; settings.ntp_server overrides it
@@ -39,14 +39,14 @@ inline constexpr StationDef DEFAULT_STATIONS[] = {
     {"FIP", "Eclectic", "https://stream.radiofrance.fr/fip/fip.m3u8?id=radiofrance"},  // HLS, AAC in MPEG-TS
 };
 inline constexpr const char *TEST_STREAM_URL = DEFAULT_STATIONS[0].url;  // diagnostics screen's Play button
-inline constexpr char STREAM_USER_AGENT[] = "winamp-esp32/1.0";  // some stream servers reject requests without one
+inline constexpr char STREAM_USER_AGENT[] = "winesp32/1.0";  // some stream servers reject requests without one
 inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
 inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
 inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chains (podtrac, spotify...) run to 5
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
-// Graphic equalizer: Winamp 2.x's ten bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
+// Graphic equalizer: ten classic bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
 inline constexpr int EQ_BANDS = 10;
 inline constexpr int EQ_FREQS[EQ_BANDS] = {60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000};
 inline constexpr int EQ_MAX_DB = 12;
@@ -74,9 +74,9 @@ inline constexpr int LVGL_DRAW_BUF_LINES = 40;         // 2 buffers x 480 x 40 x
 inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
 inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
-inline constexpr int SCREENSAVER_CITY_CYCLE_S = 20;
+inline constexpr int DEFAULT_SCREENSAVER_CYCLE_S = 20;  // screensaver step: next city, or next card in Tour mode
 // UI languages (device and Web Console). [0] is the default and the fallback for missing text. Adding one: a table
-// in ui_winamp/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
+// in ui_retro/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
 struct Language { const char *code, *name; };
 inline constexpr Language LANGUAGES[] = {{"en", "English"}, {"es", "Espa\xC3\xB1ol"}};
 
@@ -160,9 +160,9 @@ inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 inline constexpr char SD_MOUNT[] = "/sdcard";
 inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" partition: data files without an SD card
 inline constexpr char LFS_PARTITION[] = "storage";
-inline constexpr char NVS_NAMESPACE[] = "winamp";      // settings when no SD card
-inline constexpr char SETTINGS_DIR[] = "/sdcard/winamp";
-inline constexpr char SETTINGS_FILE[] = "/sdcard/winamp/settings.json";  // editable on a PC
+inline constexpr char NVS_NAMESPACE[] = "winesp";      // settings when no SD card
+inline constexpr char SETTINGS_DIR[] = "/sdcard/winesp";
+inline constexpr char SETTINGS_FILE[] = "/sdcard/winesp/settings.json";  // editable on a PC
 inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (volume knob) into one flash write
 
 // ---------------------------------------------------------------- web console / OTA

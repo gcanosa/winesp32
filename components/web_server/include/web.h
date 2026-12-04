@@ -1,5 +1,5 @@
 #pragma once
-// Web Console: embedded Winamp-style page + REST API (see web.cpp for the routes) + POST /api/ota.
+// Web Console: embedded retro-style page + REST API (see web.cpp for the routes) + POST /api/ota.
 
 #include "esp_err.h"
 

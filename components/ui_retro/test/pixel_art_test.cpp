@@ -1,6 +1,6 @@
 // Host check for the ported mockup drawing data. Run from the repo root:
-//   c++ -std=c++20 -Wall -Wextra -Icomponents/ui_winamp components/ui_winamp/test/pixel_art_test.cpp \
-//       components/ui_winamp/pixel_art.cpp -o /tmp/pixel_art_test && /tmp/pixel_art_test
+//   c++ -std=c++20 -Wall -Wextra -Icomponents/ui_retro components/ui_retro/test/pixel_art_test.cpp \
+//       components/ui_retro/pixel_art.cpp -o /tmp/pixel_art_test && /tmp/pixel_art_test
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
