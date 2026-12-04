@@ -9,7 +9,8 @@ A Winamp 2.x-style internet radio, podcast player and weather dashboard for the 
 - News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
   view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
 - Clock: a fourth card with seven skins (RGB LED, grey LCD, flip cards, Nixie tubes, a weather station with forecast,
-  analog dial + calendar, and an LED news ticker), also usable as the screensaver.
+  analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable
+  as the screensaver.
   Up to 8 alarms (once or on chosen weekdays) that play a station or beep, snooze, and a countdown timer. Time from NTP
   (server configurable), time zone automatic from the Home city or picked from a list / any POSIX TZ string.
 - Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, clock and alarms, settings, Wi-Fi, OTA.
@@ -25,7 +26,7 @@ The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 | ![Flip clock](docs/screenshots/clock-flip.png) | ![Nixie tube clock](docs/screenshots/clock-nixie.png) |
 | **Weather station** (Home city, 3-day forecast) | **Analog + calendar** |
 | ![Weather station clock](docs/screenshots/clock-weather.png) | ![Analog clock with calendar page](docs/screenshots/clock-analog.png) |
-| **News ticker** (scrolling headlines, needs a news feed) | |
+| **News ticker** (exchange rates with daily change, scrolling headlines; needs a news feed) | |
 | ![LED news ticker clock](docs/screenshots/clock-ticker.png) | |
 
 Rendered from the firmware's own drawing code (`components/ui_winamp/clock_face.cpp`) with LVGL on a desktop, in the

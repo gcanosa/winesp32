@@ -208,6 +208,7 @@ constexpr Pair ES[] = {
     {"Saturday", "S\xC3\xA1" "bado"},
     {"FEELS", "SENS"},
     {"NO WEATHER YET", "SIN CLIMA A\xC3\x9AN"},
+    {"OFFICIAL", "OFICIAL"},
     {"LATEST NEWS", "\xC3\x9ALTIMAS NOTICIAS"},
     {"WAITING FOR HEADLINES", "ESPERANDO TITULARES"},
     {"WINAMP ALARMS", "WINAMP ALARMAS"},

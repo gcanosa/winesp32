@@ -141,6 +141,12 @@ inline constexpr Genre RADIO_GENRES[] = {
 inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
 inline constexpr int RSS_MAX_EPISODES = 50;
 
+// ---------------------------------------------------------------- exchange rates (Ticker clock face, rates.h)
+inline constexpr int RATES_REFRESH_MIN = 30;
+inline constexpr char FRANKFURTER_URL[] = "https://api.frankfurter.dev/v1/";                         // + "2026-11-24..?base=EUR&symbols=USD"
+inline constexpr char DOLAR_API_URL[] = "https://dolarapi.com/v1/dolares/";                         // + "oficial" / "blue"
+inline constexpr char ARGENTINA_DATOS_URL[] = "https://api.argentinadatos.com/v1/cotizaciones/dolares/";  // + "blue/2026/12/03"
+
 // ---------------------------------------------------------------- news
 inline constexpr int NEWS_MAX_FEEDS = 8;
 inline constexpr int DEFAULT_NEWS_REFRESH_MIN = 30;    // 15, 30, 60 or 120

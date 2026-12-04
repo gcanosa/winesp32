@@ -5,13 +5,15 @@
 //   Nixie:   glass tubes with a mesh anode, ghost numerals and an orange glow
 //   Weather: cyan VFD weather station: time, date, conditions and a 3-day forecast for the Home city
 //   Analog:  railway-style dial with a sweeping red second hand, next to a tear-off calendar page
-//   Ticker:  red LED sign: time, date and weather on top, the newest headlines scrolling below (needs news feeds)
+//   Ticker:  red LED sign: time, date and weather, exchange rates with their daily change, and the newest
+//            headlines scrolling below (needs news feeds)
 // A face redraws only when what it shows changes: the flip animation, the second hand's dial and the ticker strip
 // are the only parts that redraw more often than once a minute.
 #include <cstring>
 #include <ctime>
 
 #include "news.h"
+#include "rates.h"
 #include "settings.h"
 #include "timekeep.h"
 #include "ui_internal.h"
@@ -36,7 +38,8 @@ struct Face {
     uint32_t checked_at = 0;
     std::string temp, humidity, next_alarm;  // "" when unknown
     weather::Report wx;                      // Home; wx.valid false when unknown
-    uint32_t wx_rev = ~0u, news_rev = ~0u;
+    std::vector<rates::Rate> fx;             // Ticker only
+    uint32_t wx_rev = ~0u, news_rev = ~0u, fx_rev = ~0u;
     std::string ticker;                      // LED-font text, scrolled one dot column per TICKER_STEP_MS
     int ticker_pos = 0;
     uint32_t ticker_at = 0;
@@ -475,7 +478,7 @@ void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
     grad(L, a.x1, a.y1, W, H, 0x161012, 0x070506);
     const int x = a.x1 + 16, y = a.y1 + 14;
-    const int tw = glow_seg(L, x, y, 84, hhmm(f).c_str(), LIT, GHOST);
+    const int tw = glow_seg(L, x, y, 76, hhmm(f).c_str(), LIT, GHOST);
     const int rx = x + tw + 24, rw = a.x2 - 12 - rx;
     if (!f.h24 && f.valid) text(L, rx, y - 2, 40, f.pm ? "PM" : "AM", FONT_UI, LIT);
     glow_text(L, rx, y + 16, rw, date_text(f).c_str(), FONT_BIG, AMBER);
@@ -485,6 +488,33 @@ void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
         text(L, rx, y + 42, rw, b, FONT_UI, AMBER);
     }
     if (!f.next_alarm.empty()) text(L, rx, y + 62, rw, (LV_SYMBOL_BELL "  " + f.next_alarm).c_str(), FONT_UI, AMBER_DIM);
+
+    // Exchange rates: flags, rate, and the change since the previous business day (green up, red down).
+    const int n = int(f.fx.size()), gap = 6, ty = a.y1 + 100, th = 50;
+    for (int i = 0; i < n; i++) {
+        const rates::Rate &r = f.fx[i];
+        const int tw = (W - 16 - gap * (n - 1)) / n, tx = a.x1 + 8 + i * (tw + gap);
+        grad(L, tx, ty, tw, th, 0x1E1414, 0x0C0808, 4, 0x3A2218, 1);
+        int fx = tx + 6;
+        for (const char *code : {r.from, r.to}) {
+            if (const Country *c = country(code)) {
+                flag_runs(*c, [&](int px, int py, int len, uint32_t rgb) { fill(L, fx + px, ty + 5 + py, len, 1, rgb); });
+                fx += c->flag_w + 3;
+            }
+        }
+        text(L, fx + 1, ty + 7, tw - (fx - tx) - 4, tr(r.label).c_str(), FONT_SMALL, AMBER_DIM);
+        char v[32] = "--";
+        if (r.valid) snprintf(v, sizeof v, "%.*f", r.decimals, r.value);
+        glow_seg(L, tx + 7, ty + 27, 17, v, r.valid ? AMBER : GHOST, GHOST);
+        if (r.valid && r.prev > 0) {
+            const double pct = (r.value - r.prev) / r.prev * 100;
+            const bool flat = std::fabs(pct) < 0.005;
+            const uint32_t color = flat ? 0x9A8A80 : pct > 0 ? 0x3CF060 : 0xFF4A40;
+            char c[32];
+            snprintf(c, sizeof c, "%s %.2f%%", flat ? "=" : pct > 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, std::fabs(pct));
+            text(L, tx, ty + 29, tw - 7, c, FONT_UI, color, LV_TEXT_ALIGN_RIGHT);
+        }
+    }
 
     const lv_area_t s = ticker_strip(a);
     text(L, s.x1 + 2, s.y1 - 18, 200, (LV_SYMBOL_LIST "  " + tr("LATEST NEWS")).c_str(), FONT_SMALL, AMBER_DIM);
@@ -550,11 +580,17 @@ bool update(Face &f)
         f.wx_rev = wx_rev;
         f.wx = wx.empty() ? weather::Report{} : wx[0];
     }
+    bool fx_changed = false;
+    if (skin == settings::ClockSkin::Ticker && rates::revision() != f.fx_rev) {
+        f.fx_rev = rates::revision();
+        f.fx = rates::rates();
+        fx_changed = true;
+    }
     if (skin == settings::ClockSkin::Ticker && news::revision() != f.news_rev) {
         f.news_rev = news::revision();
         f.ticker = ticker_text();
     }
-    const bool changed = skin != f.skin || wx_changed || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
+    const bool changed = skin != f.skin || wx_changed || fx_changed || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
                          temp != f.temp || hum != f.humidity || next != f.next_alarm || now.tm_mday != f.now.tm_mday;
     if (strcmp(digits, f.digits)) {
         memcpy(f.from, f.digits, sizeof f.from);
