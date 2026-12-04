@@ -2,6 +2,7 @@
 //   c++ -std=c++20 -Wall -Wextra -Iinclude -Icomponents/audio_engine components/audio_engine/test/audio_logic_test.cpp \
 //       components/audio_engine/audio_logic.cpp -o /tmp/audio_logic_test && /tmp/audio_logic_test
 #undef NDEBUG
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -156,6 +157,43 @@ void test_hls()
     assert(!parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").encrypted);
 }
 
+// RMS of the second half (filters settled) of a stereo sine run through the EQ.
+static double eq_rms(Equalizer &eq, double freq, int rate, double amp = 8000)
+{
+    std::vector<int16_t> buf(rate / 5 * 2);
+    for (size_t i = 0; i < buf.size() / 2; i++) buf[2 * i] = buf[2 * i + 1] = int16_t(amp * std::sin(2 * M_PI * freq * i / rate));
+    eq.process(buf.data(), buf.size() / 2);
+    double sum = 0;
+    for (size_t i = buf.size() / 2; i < buf.size(); i++) sum += double(buf[i]) * buf[i];
+    return std::sqrt(sum / (buf.size() / 2));
+}
+
+static void test_eq()
+{
+    const double ref = 8000 / std::sqrt(2.0);
+    int flat[app::EQ_BANDS] = {}, boost[app::EQ_BANDS] = {}, cut[app::EQ_BANDS] = {};
+    boost[4] = 12;  // 1 kHz
+    cut[9] = -12;   // 16 kHz
+    Equalizer eq;
+    eq.configure(44100, 0, flat);
+    assert(std::fabs(eq_rms(eq, 1000, 44100) - ref) < 1);  // flat: untouched
+    eq.configure(44100, 0, boost);
+    const double up = 20 * std::log10(eq_rms(eq, 1000, 44100, 2000) / (2000 / std::sqrt(2.0)));
+    assert(up > 11.5 && up < 12.5);
+    assert(std::fabs(20 * std::log10(eq_rms(eq, 60, 44100) / ref)) < 0.5);  // far from the band: unchanged
+    eq.configure(44100, -6, flat);
+    assert(std::fabs(20 * std::log10(eq_rms(eq, 440, 44100) / ref) + 6) < 0.1);  // preamp only
+    eq.configure(22050, 0, cut);  // 16 kHz is above Nyquist at 22.05 kHz: skipped, passes through
+    assert(std::fabs(eq_rms(eq, 1000, 22050) - ref) < 1);
+    eq.configure(44100, 12, boost);  // +24 dB on a loud tone clips cleanly instead of wrapping
+    std::vector<int16_t> loud(2000);
+    for (size_t i = 0; i < loud.size(); i++) loud[i] = int16_t(20000 * std::sin(2 * M_PI * 1000 * (i / 2) / 44100.0));
+    eq.process(loud.data(), loud.size() / 2);
+    int peak = 0;
+    for (int16_t v : loud) peak = std::max(peak, std::abs(int(v)));
+    assert(peak == 32767 || peak == 32768);
+}
+
 int main()
 {
     test_format();
@@ -165,5 +203,6 @@ int main()
     test_id3();
     test_demux();
     test_spectrum();
+    test_eq();
     puts("audio_logic: OK");
 }

@@ -18,6 +18,15 @@
   --spec-lo: #00E640;
   --spec-mid: #FFE600;
   --spec-hi: #FF1E1E;
+  /* window chrome (Winamp 2.x look: black-edged steel buttons, gold title ridges) */
+  --edge: #06060A;
+  --btn-hi: #7A7AA0;
+  --btn-top: #4A4A66;
+  --btn-bot: #2A2A40;
+  --btn-lo: #191926;
+  --grip-hi: #C8A850;
+  --grip-lo: #3A301C;
+  --led-off: #0E3018;
   --font: Tahoma, Verdana, "DejaVu Sans", sans-serif;
   --mono: "Lucida Console", Consolas, "DejaVu Sans Mono", monospace;
 }
@@ -38,39 +47,47 @@
 .sunken { background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); }
 .bev2 { border-width: 2px; }
 .chassis { background: linear-gradient(var(--chassis), var(--chassis-dk)); }
+/* a window frame drawn over its content (like the LVGL DRAW_POST bevel): black edge, then a raised 1 px bevel */
+.window { position: relative; }
+.window::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 20;
+  box-shadow: inset 0 0 0 1px var(--edge), inset 2px 2px 0 0 var(--bev-hi), inset -2px -2px 0 0 var(--bev-lo); }
 
 .green { color: var(--green); }
 .amber { color: var(--amber); }
 .label { color: var(--label); }
 .red { color: var(--red); }
 
-/* ---- title bar ---- */
+/* ---- title bar: gold ridges either side of the title ---- */
 .titlebar {
   height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 3px;
-  background: linear-gradient(90deg, var(--title-a), var(--title-b));
-  border-bottom: 1px solid var(--bev-lo);
-  color: #FFFFFF; font-weight: bold; letter-spacing: 1px; text-transform: uppercase;
+  background: linear-gradient(#34344E, var(--chassis-dk));
+  border-bottom: 1px solid var(--edge); box-shadow: inset 0 1px 0 var(--bev-hi);
+  color: #E8E8F4; font-weight: bold; letter-spacing: 1px; text-transform: uppercase;
 }
-.titlebar .title { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.titlebar .btn { height: 18px; min-width: 30px; padding: 0 4px; font-size: 9px; letter-spacing: 0; }
+.titlebar .title { flex: 0 1 auto; min-width: 0; padding: 0 3px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.titlebar .ridge { flex: 1 1 8px; height: 7px; background: repeating-linear-gradient(var(--grip-hi) 0 1px, var(--grip-lo) 1px 2px); }
+.titlebar .btn { height: 18px; min-width: 28px; padding: 0 4px; font-size: 9px; letter-spacing: 0; }
 
-/* ---- buttons ---- */
+/* ---- buttons: black edge, steel face, light top-left / dark bottom-right inner bevel ---- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   height: 20px; padding: 0 6px; cursor: pointer; white-space: nowrap;
-  background: linear-gradient(#323249, var(--chassis));
-  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+  background: linear-gradient(var(--btn-top), var(--btn-bot));
+  border: 1px solid var(--edge); box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo);
   color: var(--label); font-weight: bold; text-transform: uppercase;
 }
 .btn:active, .btn.on {
-  background: var(--chassis-dk);
-  border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+  background: linear-gradient(var(--chassis-dk), #262638);
+  box-shadow: inset 1px 1px 0 var(--bev-lo), inset -1px -1px 0 var(--bev-hi);
   color: var(--green);
 }
+/* LED in a toggle button (EQ ON): dim when off, green when the button is on */
+.led { width: 6px; height: 6px; flex: none; background: var(--led-off); box-shadow: inset 1px 1px 0 #000; }
+.on > .led { background: var(--green); box-shadow: none; }
 .btn.dis { opacity: .35; pointer-events: none; }
 .btn svg { display: block; fill: currentColor; }
 .seg { display: inline-flex; }
-.seg .btn + .btn { border-left-width: 0; }
+.seg .btn + .btn { border-left: 1px solid var(--edge); margin-left: -1px; }
 
 /* ---- readouts ---- */
 .pill {
@@ -118,13 +135,31 @@ input[type=range].wa-range {
   background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid) 70%, var(--spec-hi)) 0 0 / var(--p, 50%) 100% no-repeat, var(--lcd);
   border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
 }
+/* knob: black-edged steel block with a center groove */
 input[type=range].wa-range::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 12px; height: 16px; background: var(--chassis);
-  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+  -webkit-appearance: none; width: 14px; height: 16px;
+  background: linear-gradient(90deg, transparent 5px, var(--edge) 5px 6px, var(--btn-hi) 6px 7px, transparent 7px), linear-gradient(var(--btn-top), var(--btn-bot));
+  border: 1px solid var(--edge); box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo);
 }
 input[type=range].wa-range::-moz-range-thumb {
-  width: 10px; height: 14px; border-radius: 0; background: var(--chassis);
-  border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi);
+  width: 12px; height: 14px; border-radius: 0;
+  background: linear-gradient(90deg, transparent 5px, var(--edge) 5px 6px, var(--btn-hi) 6px 7px, transparent 7px), linear-gradient(var(--btn-top), var(--btn-bot));
+  border: 1px solid var(--edge);
+}
+/* vertical EQ band: narrow sunken slot filled from the bottom (green -> yellow -> red over the full height) */
+input[type=range].eq-range {
+  -webkit-appearance: none; appearance: none; writing-mode: vertical-lr; direction: rtl; width: 10px; margin: 0; cursor: pointer;
+  background: linear-gradient(var(--lcd), var(--lcd)) 0 0 / 100% calc(100% - var(--p, 50%)) no-repeat,
+    linear-gradient(to top, var(--spec-lo), var(--spec-mid) 50%, var(--spec-hi));
+  border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo);
+}
+input[type=range].eq-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 10px;
+  background: linear-gradient(transparent 3px, var(--edge) 3px 4px, var(--btn-hi) 4px 5px, transparent 5px), linear-gradient(var(--btn-top), var(--btn-bot));
+  border: 1px solid var(--edge); box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo);
+}
+input[type=range].eq-range::-moz-range-thumb {
+  width: 16px; height: 8px; border-radius: 0; background: linear-gradient(var(--btn-top), var(--btn-bot)); border: 1px solid var(--edge);
 }
 
 /* ---- checkbox ---- */

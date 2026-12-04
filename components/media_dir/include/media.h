@@ -1,6 +1,6 @@
 #pragma once
 // Stations, favorites, podcast subscriptions, resume positions and history (persisted as JSON on SD, LittleFS
-// when there is no card), free podcast directories (iTunes, Podcast Index, Fyyd), RSS feeds, and "now playing":
+// when there is no card), free podcast directories (iTunes, Podcast Index, Fyyd), radio-browser.info station search, RSS feeds, and "now playing":
 // what next/prev/play act on in RADIO and PODCAST mode. Thread-safe; network calls block (run them as net jobs).
 
 #include <cstdint>
@@ -51,6 +51,9 @@ std::string export_m3u();
 int import_m3u(const std::string &text);      // appends stations not already present; returns how many
 int import_json(const std::string &text);     // same, from a stations.json export
 std::string export_json();
+int add_station(const Station &s);            // appends unless its URL is already listed; returns its index
+// radio-browser.info by name, playable codecs only. Blocking (TLS): call from a net job.
+std::vector<Station> search_stations(const std::string &query, std::string *error);
 
 // ---- podcasts
 std::vector<Podcast> subscriptions();

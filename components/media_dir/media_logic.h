@@ -37,4 +37,9 @@ int date_key(std::string_view rfc822);               // 20261112, 0 if unparseab
 std::vector<Podcast> parse_search(Directory dir, const char *json);
 std::string search_url(Directory dir, const std::string &query);  // without auth headers
 
+// radio-browser.info station search: the URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by
+// stream URL, in the order given (most clicked first).
+std::string radio_search_url(const std::string &query);
+std::vector<Station> parse_radio_search(const char *json);
+
 }  // namespace media::detail

@@ -257,4 +257,46 @@ void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, u
     }
 }
 
+// ------------------------------------------------------------------------------------------------ equalizer
+
+void Equalizer::configure(int sample_rate, int preamp_db, const int *bands_db)
+{
+    preamp_ = std::pow(10.0f, preamp_db / 20.0f);
+    active_ = preamp_db != 0;
+    for (int i = 0; i < app::EQ_BANDS; i++) {
+        Biquad &f = band_[i];
+        const bool on = bands_db[i] != 0 && app::EQ_FREQS[i] < sample_rate * 0.45f;
+        if (on && !f.on) f.z1[0] = f.z1[1] = f.z2[0] = f.z2[1] = 0;  // fresh band: no stale state
+        f.on = on;
+        active_ |= on;
+        if (!on) continue;
+        const float A = std::pow(10.0f, bands_db[i] / 40.0f), w0 = 2 * float(M_PI) * app::EQ_FREQS[i] / sample_rate;
+        const float alpha = std::sin(w0) / (2 * app::EQ_Q), cw = std::cos(w0), a0 = 1 + alpha / A;
+        f.b0 = (1 + alpha * A) / a0;
+        f.b1 = -2 * cw / a0;
+        f.b2 = (1 - alpha * A) / a0;
+        f.a1 = f.b1;
+        f.a2 = (1 - alpha / A) / a0;
+    }
+}
+
+// ponytail: plain float biquads, ~10-20% of core 1 with all ten bands at 44.1 kHz. esp-dsp's dsps_biquad_f32_ae32 is
+// the upgrade if decode + EQ ever starve the audio task.
+void Equalizer::process(int16_t *stereo, size_t frames)
+{
+    if (!active_) return;
+    for (size_t i = 0; i < frames * 2; i++) {
+        const int ch = int(i & 1);
+        float x = stereo[i] * preamp_;
+        for (Biquad &f : band_) {  // transposed direct form II
+            if (!f.on) continue;
+            const float y = f.b0 * x + f.z1[ch];
+            f.z1[ch] = f.b1 * x - f.a1 * y + f.z2[ch];
+            f.z2[ch] = f.b2 * x - f.a2 * y;
+            x = y;
+        }
+        stereo[i] = int16_t(std::clamp(std::lround(x), -32768L, 32767L));
+    }
+}
+
 }  // namespace audio::detail

@@ -56,6 +56,8 @@ std::atomic<uint32_t> s_bitrate;          // bits/s from the decoder, for byte-o
 std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitrate (0 = none)
 std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
+settings::Eq s_eq;                 // under s_mutex
+std::atomic<uint32_t> s_eq_rev;    // bumped by set_eq(); the audio task reconfigures when it changes
 
 template <typename F> void edit_status(F f)
 {
@@ -478,18 +480,23 @@ void fail(uint32_t session, const char *why)
     while (s_session == session) vTaskDelay(pdMS_TO_TICKS(20));  // until stop/play resets the pipeline
 }
 
-// Decoded PCM (1 or 2 channels) -> stereo with downmix and volume applied.
+// Decoded PCM (1 or 2 channels) -> stereo with downmix.
 void to_stereo(const int16_t *in, size_t frames, int channels, bool downmix, std::vector<int16_t> &out)
 {
     out.resize(frames * 2);
-    const int32_t gain = volume_gain_q15(s_volume);
     for (size_t i = 0; i < frames; i++) {
         int32_t l = in[i * channels];
         int32_t r = channels > 1 ? in[i * channels + 1] : l;
         if (downmix) l = r = (l + r) / 2;
-        out[2 * i] = int16_t(l * gain >> 15);
-        out[2 * i + 1] = int16_t(r * gain >> 15);
+        out[2 * i] = int16_t(l);
+        out[2 * i + 1] = int16_t(r);
     }
+}
+
+void apply_volume(std::vector<int16_t> &stereo)
+{
+    const int32_t gain = volume_gain_q15(s_volume);
+    for (int16_t &v : stereo) v = int16_t(v * gain >> 15);
 }
 
 void play_session(uint32_t session, uint8_t *in, size_t in_size)
@@ -519,6 +526,8 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     bool have_info = false;
     uint64_t frames_played = 0;
     int bad = 0;
+    Equalizer eq;
+    uint32_t eq_rev = s_eq_rev - 1;  // configure on the first chunk
     bool muted = false;  // a resume seek is pending: the session is about to restart elsewhere
 
     while (s_session == session) {
@@ -605,8 +614,17 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 std::lock_guard lock(s_mutex);
                 lv = s_levels;
             }
-            analyze(samples, frames, info.channel, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);
+            if (eq_rev != s_eq_rev) {
+                eq_rev = s_eq_rev;
+                const settings::Eq e = audio::eq();
+                const settings::Eq flat;
+                const settings::Eq &use = e.on ? e : flat;
+                eq.configure(int(info.sample_rate), use.preamp, use.bands.data());
+            }
             to_stereo(samples, frames, info.channel, downmix, stereo);
+            eq.process(stereo.data(), frames);
+            analyze(stereo.data(), frames, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
+            apply_volume(stereo);
             output::write(stereo.data(), frames);
             frames_played += frames;
             const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
@@ -643,6 +661,7 @@ esp_err_t init()
 {
     const settings::Settings conf = settings::get();
     s_volume = conf.volume;
+    s_eq = conf.eq;
     s_ring_size = size_t(conf.ring_buffer_kb) * 1024;  // ponytail: size fixed at boot; a change applies after reboot
     s_ring = xStreamBufferCreateWithCaps(s_ring_size, 1, MALLOC_CAP_SPIRAM);
     if (!s_ring) return ESP_ERR_NO_MEM;
@@ -686,6 +705,22 @@ void set_volume(int percent)
 }
 
 int volume() { return s_volume; }
+
+void set_eq(const settings::Eq &e)
+{
+    {
+        std::lock_guard lock(s_mutex);
+        s_eq = e;
+    }
+    s_eq_rev++;
+    settings::update([e](settings::Settings &s) { s.eq = e; });
+}
+
+settings::Eq eq()
+{
+    std::lock_guard lock(s_mutex);
+    return s_eq;
+}
 
 Status status()
 {

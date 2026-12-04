@@ -39,12 +39,28 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 .srow .pill { width: 32px; justify-content: flex-end; }
 #transport { position: absolute; left: 0; top: 169px; width: 480px; height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 7px; }
 .tgroup { display: flex; }
-.tgroup .btn + .btn { border-left-width: 0; }
+.tgroup .btn + .btn { margin-left: -1px; }
 .tbtn { height: 40px; min-width: 42px; }
 #b-fav { width: 54px; }
 #b-mode { margin-left: auto; width: 92px; color: var(--amber); }
 #plprev { position: absolute; left: 5px; top: 230px; width: 470px; height: 85px; }
 #plprev .row { height: 27px; }
+
+/* equalizer (ui_winamp/eq.cpp) */
+#eq-top { position: absolute; left: 5px; top: 29px; width: 470px; height: 22px; display: flex; gap: 6px; align-items: center; }
+#eq-on { width: 52px; height: 20px; }
+#eq-pbtn { width: 84px; height: 20px; }
+#eq-curve { flex: 1; height: 22px; }
+#eq-curve svg { display: block; }
+#eq-body { position: absolute; left: 5px; top: 56px; width: 470px; height: 224px; display: flex; padding: 10px 6px 0; }
+.eqcol { width: 36px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.eqcol.pre { width: 44px; }
+.eqcol input { height: 176px; }
+.eqcol span { font: bold 9px var(--mono); color: var(--label); }
+.eqscale { width: 42px; height: 176px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
+  padding-right: 6px; margin-right: 4px; font: 9px var(--mono); color: var(--label); border-right: 1px solid var(--bev-lo); box-shadow: 1px 0 0 var(--bev-hi); }
+#eq-presets { position: absolute; right: 5px; top: 52px; width: 160px; height: 226px; z-index: 6; padding: 3px; }
+#eq-plist { height: 100%; }
 
 /* submenus */
 .sub-tabs { position: absolute; left: 5px; top: 29px; width: 470px; }
@@ -118,7 +134,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
  <div id="device">
   <div id="track">
    <!-- tile 0: main player; weather tiles get appended by renderWeather() -->
-   <div class="tile chassis" id="tile-player">
+   <div class="tile chassis window" id="tile-player">
     <header class="titlebar" data-title="Winamp // ESP32-S3"></header>
     <div id="lcd" class="sunken bev2">
      <div class="lcd-top"><span id="stglyph"></span><span id="timer"></span><span id="ststate"></span></div>
@@ -151,7 +167,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
    <!-- tile 1: weather card; one row per city, filled by renderWeather() -->
    <div class="tile" id="wcol"><div id="vtrack"></div></div>
    <!-- tile 2: news card, filled by renderNews() -->
-   <div class="tile chassis" id="tile-news">
+   <div class="tile chassis window" id="tile-news">
     <header class="titlebar"><span class="ico wico"></span><span class="title">Winamp News</span><button class="btn" data-act="tile" data-to="0">Player</button></header>
     <div id="nw-list" class="list sunken"></div>
     <div id="nw-foot"></div>
@@ -159,12 +175,13 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
   </div>
 
   <!-- PL -->
-  <div class="screen chassis" id="scr-pl" hidden>
+  <div class="screen chassis window" id="scr-pl" hidden>
    <header class="titlebar" data-title="Winamp Playlist" data-active="pl"></header>
    <div class="tabs sub-tabs">
     <button class="btn" data-act="pltab" data-t="fav">Favorites</button>
     <button class="btn" data-act="pltab" data-t="all">Stations</button>
-    <button class="btn" data-act="pltab" data-t="pod">Saved Podcasts</button>
+    <button class="btn" data-act="pltab" data-t="pod">Podcasts</button>
+    <button class="btn" data-act="pltab" data-t="find">&#8981; Search</button>
    </div>
    <div class="sub-body list sunken" id="pl-list"></div>
    <div class="bbar">
@@ -176,7 +193,23 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
   </div>
 
   <!-- POD -->
-  <div class="screen chassis" id="scr-pod" hidden>
+  <div class="screen chassis window" id="scr-eq" hidden>
+   <header class="titlebar" data-title="Winamp Equalizer" data-active="eq"></header>
+   <div id="eq-top">
+    <button class="btn enc" data-act="eqon" id="eq-on"><span class="led"></span>ON</button>
+    <div id="eq-curve" class="sunken"></div>
+    <button class="btn enc" data-act="eqpresets" id="eq-pbtn">Presets &#9662;</button>
+   </div>
+   <div id="eq-body" class="raised"></div>
+   <div class="bbar">
+    <button class="btn" data-act="close">&#9668; Player</button>
+    <button class="btn enc" data-act="eqflat">Flat</button>
+    <span class="pill" id="eq-read"></span>
+   </div>
+   <div id="eq-presets" class="raised" hidden><div class="list sunken" id="eq-plist"></div></div>
+  </div>
+
+  <div class="screen chassis window" id="scr-pod" hidden>
    <header class="titlebar" data-title="Winamp Podcasts" data-active="pod"></header>
    <div id="pod-top">
     <div id="pod-q" class="sunken" data-act="podkbd"></div>
@@ -187,7 +220,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
   </div>
 
   <!-- CFG -->
-  <div class="screen chassis" id="scr-cfg" hidden>
+  <div class="screen chassis window" id="scr-cfg" hidden>
    <header class="titlebar" data-title="Winamp Preferences" data-active="cfg"></header>
    <div class="tabs sub-tabs" id="cfg-tabs"></div>
    <div class="sub-body raised cfg-body" id="cfg-body"></div>
@@ -199,7 +232,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
   </div>
 
   <!-- STORY (news) -->
-  <div class="screen chassis" id="scr-story" hidden>
+  <div class="screen chassis window" id="scr-story" hidden>
    <header class="titlebar" data-title="News" data-active="news" id="st-title"></header>
    <div id="st-text" class="sunken bev2"></div>
    <div id="st-side" class="raised"></div>
@@ -293,13 +326,28 @@ const NEWS = [
   ['Noticias Hoy', 'noticiashoy.test/liga', 86400 * 3, 0, 'Crónica: el Atlético remonta en el último minuto y sigue líder', ''],
 ].map(([source, link, ago, fresh, title, summary]) => ({ source, link: 'https://' + link, ago, fresh: !!fresh, title, summary }));
 
+// radio-browser.info results (media::search_stations): name, genre (first tag), country, codec, kbps.
+const RB = [['Jazz FM', 'Jazz', 'GB', 'MP3', 128], ['Radio Swiss Jazz', 'Jazz', 'CH', 'AAC', 192], ['Smooth Jazz Lounge', 'Jazz', 'BR', 'MP3', 128],
+  ['FIP Jazz', 'Eclectic', 'FR', 'AAC', 192], ['Rock Antenne', 'Rock', 'DE', 'MP3', 128], ['Radio Paradise', 'Eclectic', 'US', 'AAC', 320],
+  ['KEXP 90.3', 'Indie', 'US', 'AAC', 160], ['BBC Radio 3', 'Classical', 'GB', 'AAC', 128], ['Classic FM', 'Classical', 'GB', 'MP3', 128],
+  ['NTS Radio 1', 'Electronic', 'GB', 'MP3', 256], ['Radio Nova', 'Eclectic', 'FR', 'MP3', 128], ['Lofi Girl Radio', 'Lo-fi', 'FR', 'AAC', 96]]
+  .map(([name, genre, cc, codec, kbps]) => ({ name, genre, cc, codec, kbps }));
+
+// app::EQ_PRESETS
+const EQF = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
+const EQP = [['Flat', 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ['Rock', -3, [5, 3, -2, -4, -1, 2, 5, 6, 6, 6]], ['Pop', -2, [-1, 2, 4, 5, 3, 0, -1, -1, -1, -1]],
+  ['Jazz', -2, [3, 2, 0, 2, -1, -1, 0, 2, 3, 3]], ['Classical', 0, [0, 0, 0, 0, 0, 0, -4, -4, -4, -6]], ['Dance', -4, [7, 5, 2, 0, 0, -3, -4, -4, 0, 0]],
+  ['Bass', -5, [8, 7, 5, 2, 0, 0, 0, 0, 0, 0]], ['Treble', -5, [-6, -6, -6, -2, 1, 5, 8, 9, 9, 9]], ['Speech', -1, [-6, -4, 0, 3, 4, 4, 2, 0, -2, -4]],
+  ['Loudness', -5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]]];
+
 const WIFI = [['HomeNet', -58, 1], ['Office-2G', -67, 1], ['Neighbor_5', -79, 1], ['Guest', -84, 0]];
 
 /* ------------------------------------------------------------------ state */
 const S = {
   play: 'stop', stream: 'IDLE', mode: 'RADIO', elapsed: 0, vol: 72, bri: 85, cur: 0, sel: 0, ep: [0, 1],
   tile: 0, city: 0, screen: null, nSel: 0, story: 0, marks: true, fi: -1, edit: null,
-  plTab: 'fav', plSel: 0, pod: { view: 'shows', show: 0, sel: 0, q: '', src: 'ITUNES' },
+  plTab: 'fav', plSel: 0, find: '', eqOn: false, eqPre: 0, eqPresets: false, eqLast: -1, eqPreset: '',
+  eq0: 0, eq1: 0, eq2: 0, eq3: 0, eq4: 0, eq5: 0, eq6: 0, eq7: 0, eq8: 0, eq9: 0, pod: { view: 'shows', show: 0, sel: 0, q: '', src: 'ITUNES' },
   cfgTab: 'wifi', wifiSel: 0, wifi: '4', power: '5V',
   units: 'C', refresh: 30, homeMode: 'AUTO-IP', ssMin: 5, ssPlay: false, ssCycle: true,
   encMode: 'VOLUME', out: 'ONBOARD', chan: 'STEREO', buf: '512K', ampMute: true,
@@ -412,9 +460,10 @@ function titlebars() {
   $$('header.titlebar[data-title]').forEach(h => {
     const a = h.dataset.active;
     h.innerHTML = `${wifiIcon()}${powerIcon()}<span class="title">${h.dataset.title}</span>` +
-      ['pl', 'pod', 'wth', 'news', 'cfg'].map(k => `<button class="btn ${a === k ? 'on' : ''}" data-act="nav" data-to="${k}">${k.toUpperCase()}</button>`).join('');
+      ['pl', 'eq', 'pod', 'wth', 'news', 'cfg'].map(k => `<button class="btn ${a === k ? 'on' : ''}" data-act="nav" data-to="${k}">${k.toUpperCase()}</button>`).join('');
   });
   $$('.wtile .ico, #tile-news .ico').forEach(e => { e.innerHTML = wifiIcon() + powerIcon(); });
+  $$('header.titlebar .title').forEach(t => { if (!t.previousElementSibling?.classList.contains('ridge')) { t.insertAdjacentHTML('beforebegin', '<span class="ridge"></span>'); t.insertAdjacentHTML('afterend', '<span class="ridge"></span>'); } });
 }
 
 const curEp = () => PODS[S.ep[0]].eps[S.ep[1]];
@@ -457,6 +506,14 @@ function syncRanges() {
 }
 
 function plItems() {
+  if (S.plTab === 'find') {
+    const q = S.find.toLowerCase(), res = q ? RB.filter(r => (r.name + r.genre).toLowerCase().includes(q)) : [];
+    return [{ name: '⌕ ' + (q ? `New search (now: "${S.find}")` : 'Search radio-browser.info…'), meta: '', go: ACT.findkbd },
+      ...res.map(r => ({ name: r.name, meta: `${r.genre} · ${r.cc} · ${r.kbps}k ${r.codec}`, cur: S.mode === 'RADIO' && ST[S.cur].name === r.name,
+        go: () => { let i = ST.findIndex(s => s.name === r.name);
+          if (i < 0) { ST.push({ name: r.name, genre: r.genre, kbps: r.kbps, khz: 44, codec: r.codec, ch: 'STEREO', fav: false, icy: 'Live' }); i = ST.length - 1; }
+          S.mode = 'RADIO'; tune(i); closeScreen(); toast('ADDED TO STATIONS'); } }))];
+  }
   if (S.plTab === 'pod') return PODS.map((p, i) => [p, i]).filter(([p]) => p.sub).map(([p, i]) => ({ name: p.title, meta: p.author, go: () => { openScreen('pod'); S.pod.view = 'eps'; S.pod.show = i; S.pod.sel = 0; render(); } }));
   return ST.map((s, i) => [s, i]).filter(([s]) => S.plTab === 'all' || s.fav).map(([s, i]) => ({ name: (s.fav ? '★ ' : '') + s.name, meta: `${s.genre} · ${s.kbps}k ${s.codec}`, i, cur: S.mode === 'RADIO' && i === S.cur,
     go: () => { S.mode = 'RADIO'; tune(i); closeScreen(); } }));
@@ -465,7 +522,7 @@ function renderPL() {
   $$('#scr-pl [data-act=pltab]').forEach(b => b.classList.toggle('on', b.dataset.t === S.plTab));
   const it = plItems(); S.plSel = Math.min(S.plSel, Math.max(0, it.length - 1));
   $('#pl-list').innerHTML = it.map((x, k) => rowHTML('plSel', k, x.name, x.meta, x.cur, 'plgo')).join('');
-  $('#pl-count').innerHTML = `<b>ITEMS</b>${it.length}`;
+  $('#pl-count').innerHTML = S.plTab === 'find' ? `<b>FOUND</b>${it.length - 1}` : `<b>ITEMS</b>${it.length}`;
   scrollSel($('#pl-list'));
 }
 
@@ -533,7 +590,7 @@ function renderWeather() {
     const [label, icon] = wmo(c.code, c.day);
     const dots = CITIES.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('');
     const wind = S.units === 'C' ? `${c.wind} km/h` : `${Math.round(c.wind * .621)} mph`;
-    $('#vtrack').insertAdjacentHTML('beforeend', `<div class="tile chassis wtile">
+    $('#vtrack').insertAdjacentHTML('beforeend', `<div class="tile chassis window wtile">
       <header class="titlebar"><span class="ico"></span><span class="title">Winamp Weather // ${c.name}</span>
         <button class="btn" data-act="tile" data-to="0">Player</button></header>
       <div class="wnow sunken bev2">
@@ -589,11 +646,35 @@ function renderStory() {
 }
 function storyStep(d) { S.story = S.nSel = Math.max(0, Math.min(NEWS.length - 1, S.story + d)); renderStory(); renderNews(); }
 
+const eqBands = () => EQF.map((_, i) => S['eq' + i]);
+function eqCurve() {
+  const W = 300, H = 20, b = eqBands(), y = v => (H / 2 - v * (H / 2 - 2) / 12).toFixed(1);
+  const pts = b.map((v, i) => `${(4 + i * (W - 8) / 9).toFixed(1)},${y(v)}`).join(' ');
+  return `<svg width="${W}" height="${H}" shape-rendering="crispEdges"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2A2A40"/>` +
+    `<line x1="0" x2="${W}" y1="${y(S.eqPre)}" y2="${y(S.eqPre)}" stroke="#FFB000" stroke-dasharray="2 2"/>` +
+    `<polyline points="${pts}" fill="none" stroke="${S.eqOn ? '#00FF41' : '#3A6A48'}" shape-rendering="auto"/></svg>`;
+}
+function renderEQ() {
+  $('#eq-on').classList.toggle('on', S.eqOn);
+  $('#eq-curve').innerHTML = eqCurve();
+  if (!$('#eq-body').children.length) {
+    const col = (k, label, cls = '') => `<div class="eqcol enc ${cls}"><input type="range" class="eq-range" min="-12" max="12" data-k="${k}"><span>${label}</span></div>`;
+    $('#eq-body').innerHTML = col('eqPre', 'PREAMP', 'pre') + '<div class="eqscale"><span>+12 dB</span><span>+0 dB</span><span>-12 dB</span></div>' +
+      EQF.map((f, i) => col('eq' + i, f)).join('');
+  }
+  const k = S.eqLast, v = k < 0 ? null : k === 10 ? S.eqPre : S['eq' + k], sg = x => (x > 0 ? '+' : '') + x;
+  $('#eq-read').innerHTML = v === null ? `<b>PRESET</b>${S.eqPreset || 'CUSTOM'}` : `<b>${k === 10 ? 'PREAMP' : EQF[k] + ' Hz'}</b>${sg(v)} dB`;
+  $('#eq-presets').hidden = !S.eqPresets;
+  $('#eq-plist').innerHTML = EQP.map(([n], i) => `<div class="row" data-act="eqload" data-i="${i}"><span class="name">${n}</span></div>`).join('');
+  syncRanges();
+}
+
 function render() {
   renderPlayer();
   if (S.screen === 'story') renderStory();
   if (S.screen === 'pl') renderPL();
   if (S.screen === 'pod') renderPOD();
+  if (S.screen === 'eq') renderEQ();
   if (S.screen === 'cfg') renderCFG();
   applyFocus();
 }
@@ -666,7 +747,7 @@ const ACT = {
   fav: () => { ST[S.cur].fav = !ST[S.cur].fav; render(); },
   mode: () => { stop(); S.mode = S.mode === 'RADIO' ? 'PODCAST' : 'RADIO'; S.sel = S.mode === 'RADIO' ? S.cur : S.ep[1]; render(); },
   prevgo: d => S.mode === 'RADIO' ? tune(+d.i) : playEp(S.ep[0], +d.i),
-  pltab: d => { S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); },
+  pltab: d => { S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); if (d.t === 'find' && !S.find) ACT.findkbd(); },
   plgo: () => { const x = plItems()[S.plSel]; if (x) x.go(); },
   plfav: () => { const x = plItems()[S.plSel]; if (x && x.i !== undefined) { ST[x.i].fav = !ST[x.i].fav; render(); } },
   podkbd: () => showKbd(S.pod.src === 'RSS' ? 'FEED URL' : 'SEARCH', S.pod.q, v => {
@@ -678,6 +759,11 @@ const ACT = {
   podback: () => { S.pod.view = 'shows'; S.pod.sel = 0; render(); },
   podsub: () => { const p = S.pod.view === 'eps' ? PODS[S.pod.show] : (podShows()[S.pod.sel] || [])[0]; if (p) { p.sub = !p.sub; toast(p.sub ? 'SUBSCRIBED' : 'UNSUBSCRIBED'); render(); } },
   epplay: () => { playEp(S.pod.show, S.pod.sel); closeScreen(); },
+  findkbd: () => showKbd('STATION', S.find, v => { S.find = v; S.plSel = v ? 1 : 0; render(); toast(v ? 'SEARCHING RADIO-BROWSER…' : ''); }),
+  eqon: () => { S.eqOn = !S.eqOn; render(); },
+  eqpresets: () => { S.eqPresets = !S.eqPresets; render(); },
+  eqload: d => { const [n, pre, b] = EQP[+d.i]; S.eqPre = pre; b.forEach((v, i) => { S['eq' + i] = v; }); S.eqOn = true; S.eqPresets = false; S.eqLast = -1; S.eqPreset = n.toUpperCase(); render(); },
+  eqflat: () => ACT.eqload({ i: 0 }),
   cfgtab: d => { S.cfgTab = d.t; S.fi = -1; S.edit = null; render(); },
   set: d => { S[d.k] = typeof S[d.k] === 'number' ? +d.val : d.val; if (d.k === 'units') renderWeather(); render(); },
   tog: d => { S[d.k] = !S[d.k]; render(); },
@@ -698,7 +784,8 @@ const ACT = {
 function selRow(el) {
   $$('.row.sel', el.parentNode).forEach(r => r.classList.remove('sel'));
   el.classList.add('sel'); S_set(el.dataset.row, +el.dataset.i);
-  if (S.screen === 'pod') renderPOD(); // bottom bar depends on selection
+  if (S.screen === 'pod') renderPOD();
+  if (S.screen === 'eq') renderEQ(); // bottom bar depends on selection
 }
 
 let woke = false;
@@ -715,8 +802,12 @@ document.addEventListener('click', e => {
 
 document.addEventListener('input', e => {
   const k = e.target.dataset.k; if (!k) return;
-  S[k] = +e.target.value; syncRanges();
+  S[k] = +e.target.value; eqTouched(k); syncRanges();
 });
+function eqTouched(k) {
+  if (!k.startsWith('eq')) return;
+  S.eqLast = k === 'eqPre' ? 10 : +k.slice(2); S.eqPreset = ''; if (S.screen === 'eq') renderEQ();
+}
 
 /* ------------------------------------------------------------------ rotary encoder */
 const focusables = () => { const scr = $('#scr-' + S.screen); return scr ? $$('.enc', scr).filter(e => e.offsetParent && $('#kbd').hidden) : []; };
@@ -744,7 +835,10 @@ function enc(kind) {
   if (kind === 'long') return back();
   const it = focusables();
   if (S.edit) {
-    if (rot) { S[S.edit] = Math.max(0, Math.min(100, S[S.edit] + d * 5)); return syncRanges(); }
+    if (rot) {
+      const r = $(`input[data-k=${S.edit}]`), lo = +r.min, hi = +r.max;
+      S[S.edit] = Math.max(lo, Math.min(hi, S[S.edit] + d * (hi - lo > 50 ? 5 : 1))); eqTouched(S.edit); return syncRanges();
+    }
     S.edit = null; return applyFocus();
   }
   if (rot) {

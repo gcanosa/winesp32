@@ -1,6 +1,6 @@
 #pragma once
 // Audio engine: HTTP(S) streamer (redirects, ICY metadata, .m3u/.pls playlists) -> PSRAM ring buffer ->
-// MP3/AAC(+)/M4A/OGG decoder -> volume/downmix -> I2S (onboard ES8311 or external DAC/amps), plus spectrum/VU.
+// MP3/AAC(+)/M4A/OGG decoder -> downmix/EQ/volume -> I2S (onboard ES8311 or external DAC/amps), plus spectrum/VU.
 // All calls are thread-safe and return immediately; the work happens in the `stream` and `audio` tasks.
 
 #include <cstdint>
@@ -8,6 +8,7 @@
 
 #include "app_config.h"
 #include "esp_err.h"
+#include "settings.h"
 
 namespace audio {
 
@@ -45,6 +46,8 @@ void resume();
 void seek(uint32_t position_ms);  // ignored unless Status::seekable
 void set_volume(int percent);     // 0..app::MAX_VOLUME, saved to settings
 int volume();
+void set_eq(const settings::Eq &eq);  // applies within one decoded chunk, saved to settings
+settings::Eq eq();
 
 Status status();
 Levels levels();

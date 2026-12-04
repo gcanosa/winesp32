@@ -54,6 +54,10 @@ std::string to_json(const Settings &s)
     cJSON_AddStringToObject(r, "audio_output", OUTPUT_NAMES[int(s.audio_output)]);
     cJSON_AddStringToObject(r, "channel_mode", CHANNEL_NAMES[int(s.channel_mode)]);
     cJSON_AddNumberToObject(r, "ring_buffer_kb", s.ring_buffer_kb);
+    cJSON_AddBoolToObject(r, "eq_on", s.eq.on);
+    cJSON_AddNumberToObject(r, "eq_preamp", s.eq.preamp);
+    cJSON *bands = cJSON_AddArrayToObject(r, "eq_bands");
+    for (int b : s.eq.bands) cJSON_AddItemToArray(bands, cJSON_CreateNumber(b));
     cJSON_AddNumberToObject(r, "brightness", s.brightness);
     cJSON_AddStringToObject(r, "encoder_dial", DIAL_NAMES[int(s.encoder_dial)]);
     cJSON_AddBoolToObject(r, "fahrenheit", s.fahrenheit);
@@ -100,6 +104,15 @@ Settings from_json(const char *json)
     s.audio_output = get_enum(r, "audio_output", d.audio_output, OUTPUT_NAMES);
     s.channel_mode = get_enum(r, "channel_mode", d.channel_mode, CHANNEL_NAMES);
     s.ring_buffer_kb = get_int(r, "ring_buffer_kb", d.ring_buffer_kb, 256, 1024);
+    s.eq.on = get_bool(r, "eq_on", d.eq.on);
+    s.eq.preamp = get_int(r, "eq_preamp", 0, -app::EQ_MAX_DB, app::EQ_MAX_DB);
+    const cJSON *band = nullptr;
+    size_t i = 0;
+    cJSON_ArrayForEach(band, cJSON_GetObjectItemCaseSensitive(r, "eq_bands"))
+    {
+        if (i == s.eq.bands.size()) break;
+        s.eq.bands[i++] = cJSON_IsNumber(band) ? std::clamp(band->valueint, -app::EQ_MAX_DB, app::EQ_MAX_DB) : 0;
+    }
     s.brightness = get_int(r, "brightness", d.brightness, 5, 100);
     s.encoder_dial = get_enum(r, "encoder_dial", d.encoder_dial, DIAL_NAMES);
     s.fahrenheit = get_bool(r, "fahrenheit", d.fahrenheit);

@@ -2,6 +2,7 @@
 // User settings: one struct, saved as JSON on the SD card (editable on a PC) with a copy in NVS, so they
 // survive the card being removed. Wi-Fi credentials are not here: esp_wifi keeps them in NVS itself.
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -27,12 +28,20 @@ struct NewsFeed {
     bool operator==(const NewsFeed &) const = default;
 };
 
+struct Eq {
+    bool on = false;
+    int preamp = 0;                       // dB, +/-app::EQ_MAX_DB
+    std::array<int, app::EQ_BANDS> bands{};  // dB at app::EQ_FREQS
+    bool operator==(const Eq &) const = default;
+};
+
 struct Settings {
     // audio
     int volume = app::DEFAULT_VOLUME;
     app::AudioOutput audio_output = app::DEFAULT_AUDIO_OUTPUT;
     app::ChannelMode channel_mode = app::DEFAULT_CHANNEL_MODE;
     int ring_buffer_kb = int(app::STREAM_RING_BYTES / 1024);
+    Eq eq;
     // display / input
     int brightness = app::DEFAULT_BRIGHTNESS;
     EncoderDial encoder_dial = EncoderDial::Volume;

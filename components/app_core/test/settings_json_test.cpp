@@ -26,6 +26,7 @@ int main()
     s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
     s.news_refresh_min = 60;
     s.news_mark_new = false;
+    s.eq = {true, -3, {5, 3, -2, -4, -1, 2, 5, 6, 6, -12}};
     assert(from_json(to_json(s).c_str()) == s);
 
     // Out-of-range values clamp, extra cities are dropped, unknown enum names and keys are ignored.
@@ -37,6 +38,10 @@ int main()
         {"url": "u1"}, {"url": "u2"}, {"url": "u3"}, {"url": "u4"}, {"url": "u5"}, {"url": "u6"}, {"url": "u7"}, {"url": "u8"}, {"url": "u9"}]})");
     assert(n.news_refresh_min == 15 && n.news_max_items == 50 && n.news_mark_new == d.news_mark_new);
     assert(int(n.news_feeds.size()) == app::NEWS_MAX_FEEDS && n.news_feeds[0].url == "u1");
+
+    const Settings e = from_json(R"({"eq_on": true, "eq_preamp": 40, "eq_bands": [20, -20, "x", 4]})");
+    assert(e.eq.on && e.eq.preamp == 12 && e.eq.bands[0] == 12 && e.eq.bands[1] == -12 && e.eq.bands[2] == 0);
+    assert(e.eq.bands[3] == 4 && e.eq.bands[9] == 0);
 
     std::puts("settings_json: OK");
 }

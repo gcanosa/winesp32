@@ -67,6 +67,19 @@ void test_search()
     assert(parse_search(Directory::PodcastIndex, R"({"feeds":[{"title":"P","author":"Q","url":"https://p"}]})")[0].feed_url == "https://p");
     assert(parse_search(Directory::Fyyd, R"({"data":[{"title":"F","xmlURL":"https://fy"}]})")[0].title == "F");
     assert(search_url(Directory::ITunes, "the daily").find("term=the%20daily") != std::string::npos);
+
+    const auto radio = parse_radio_search(R"([
+        {"name":" Jazz FM \n","url":"http://a/pls","url_resolved":"http://a/stream","tags":"jazz,smooth jazz","countrycode":"US","codec":"MP3","hls":0},
+        {"name":"Same","url_resolved":"http://a/stream","codec":"MP3","hls":0},
+        {"name":"Lossless","url_resolved":"http://b","codec":"FLAC","hls":0},
+        {"name":"Live HLS","url_resolved":"https://c/x.m3u8","codec":"UNKNOWN","hls":1,"tags":""},
+        {"name":"","url":"http://d","codec":"AAC+","hls":0}])");
+    assert(radio.size() == 3);
+    assert(radio[0].name == "Jazz FM" && radio[0].url == "http://a/stream" && radio[0].genre == "Jazz" && radio[0].country == "US");
+    assert(radio[1].name == "Live HLS" && radio[1].genre.empty());
+    assert(radio[2].url == "http://d" && radio[2].name == "http://d");
+    assert(parse_radio_search("{}").empty());
+    assert(radio_search_url("rock & roll").find("name=rock%20%26%20roll") != std::string::npos);
 }
 
 int main()

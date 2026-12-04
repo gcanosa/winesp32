@@ -119,3 +119,11 @@ Builds clean; parsing, dates, link normalization and merge host-tested (`compone
 - [x] News card (third tileview column), story view with summary and QR code of the link, Prev / Next; CFG > News tab; `NEWS` titlebar button
 - [x] Accented Latin text: `font_latin_*` (Montserrat) and `font_unscii_latin_*` (pixel readouts, same grid as LVGL's Unscii) fallback fonts from `tools/gen_fonts.sh`; shared `app_core/xml` helpers with HTML named entities
 - [ ] Verify on hardware: add a feed from CFG (keyboard) and from the console, headlines and ages after SNTP, QR scans on a phone, accents render, knob scrolling, memory (`health` log) with 8 feeds x 50 headlines
+
+## Phase 12: Equalizer, station search, Winamp window chrome
+Builds clean; EQ filters host-tested (`audio_logic_test.cpp`: flat passthrough, +12 dB at the band, neighbours untouched, preamp, Nyquist skip, clipping), radio-browser.info parsing host-tested and checked against a live "jazz" search; mockup and Web Console checked in a browser.
+- [x] Graphic EQ: Winamp's ten bands (60 Hz..16 kHz, +/-12 dB) + preamp, peaking biquads in the audio task after downmix, before volume; spectrum shows the EQ'd signal. ON toggle, 10 presets (`app::EQ_PRESETS`), settings `eq_on` / `eq_preamp` / `eq_bands`
+- [x] EQ screen (`ui_winamp/eq.cpp`, title bar `EQ`), Web Console EQ panel on the Player tab
+- [x] Station search (radio-browser.info, no key): PL > Search tab (keyboard, results, pick = add to Stations + play), Web Console Stations tab (play / add); `GET /api/stations/search`, player cmd `add_station`
+- [x] Window chrome: black-edged steel buttons, gold title-bar ridges, window frame on every screen, steel slider knobs with a grip groove, LEDs on toggles (LVGL theme + `winamp.css`)
+- [ ] Verify on hardware: EQ CPU load on core 1 with all bands at 44.1 kHz (audio must not underrun; esp-dsp biquads if it does), audible bands on the speaker, presets, search + play a found station, new chrome legibility on the panel

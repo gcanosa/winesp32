@@ -240,7 +240,7 @@ esp_err_t get_status(httpd_req_t *req)
 }
 
 // POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" |
-//                   "favorite", "value": n, "url": "..."}
+//                   "favorite" | "add_station", "value": n, "url": "...", "station": {...}}
 esp_err_t post_player(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -257,6 +257,14 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
     else if (cmd == "favorite") media::toggle_favorite();
+    else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to play it now}
+        const cJSON *o = cJSON_GetObjectItemCaseSensitive(j.get(), "station");
+        media::Station st{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"), false};
+        if (st.url.empty()) return fail(req, "400 Bad Request", "missing station.url");
+        if (st.name.empty()) st.name = st.url;
+        const int index = media::add_station(st);
+        if (value) media::play_station(index);
+    }
     else return fail(req, "400 Bad Request", "unknown cmd");
     return ok(req);
 }
@@ -291,6 +299,29 @@ esp_err_t put_stations(httpd_req_t *req)
     }
     media::set_stations(std::move(list));
     return ok(req);
+}
+
+// GET /api/stations/search?q=name: radio-browser.info, playable codecs only.
+esp_err_t get_station_search(httpd_req_t *req)
+{
+    const std::string q = query(req, "q");
+    if (q.empty()) return fail(req, "400 Bad Request", "missing q");
+    return async_json(req, [q] {
+        std::string error;
+        const std::vector<media::Station> found = media::search_stations(q, &error);
+        Json j = obj();
+        cJSON *arr = cJSON_AddArrayToObject(j.get(), "results");
+        for (const media::Station &st : found) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", st.name.c_str());
+            cJSON_AddStringToObject(o, "url", st.url.c_str());
+            cJSON_AddStringToObject(o, "genre", st.genre.c_str());
+            cJSON_AddStringToObject(o, "country", st.country.c_str());
+            cJSON_AddItemToArray(arr, o);
+        }
+        if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
+        return j;
+    });
 }
 
 // POST /api/stations/import: raw .m3u or stations.json text; appends stations whose URL is new.
@@ -566,6 +597,7 @@ esp_err_t post_settings(httpd_req_t *req)
     });
     if (next.brightness != before.brightness) bsp::set_brightness(next.brightness);
     if (next.volume != before.volume) audio::set_volume(next.volume);
+    if (next.eq != before.eq) audio::set_eq(next.eq);
     if (next.home_auto_ip && !before.home_auto_ip) weather::locate_home();
     if (next.fahrenheit != before.fahrenheit || next.weather_refresh_min != before.weather_refresh_min) weather::refresh();
     if (next.news_max_items != before.news_max_items || next.news_mark_new != before.news_mark_new) news::refresh();  // also redraws the card
@@ -687,6 +719,7 @@ esp_err_t start()
         {"/api/stations", HTTP_GET, get_stations},
         {"/api/stations", HTTP_PUT, put_stations},
         {"/api/stations/import", HTTP_POST, post_import},
+        {"/api/stations/search", HTTP_GET, get_station_search},
         {"/api/podcasts", HTTP_GET, get_podcasts},
         {"/api/podcasts", HTTP_POST, post_podcasts},
         {"/api/podcasts/search", HTTP_GET, get_search},

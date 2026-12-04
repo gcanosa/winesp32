@@ -71,6 +71,25 @@ inline constexpr size_t SPECTRUM_WINDOW = 512;  // frames analyzed per call
 void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, uint8_t *bands, uint8_t &vu_left,
              uint8_t &vu_right);
 
+// Graphic equalizer (app::EQ_FREQS, peaking biquads, RBJ cookbook) on interleaved stereo, in place. Bands at 0 dB
+// and bands too close to Nyquist are skipped; with everything flat the samples pass through untouched.
+class Equalizer {
+public:
+    // Recomputes the coefficients and keeps each band's filter state, so moving a slider doesn't click.
+    void configure(int sample_rate, int preamp_db, const int *bands_db);
+    void process(int16_t *stereo, size_t frames);
+
+private:
+    struct Biquad {
+        float b0, b1, b2, a1, a2;
+        float z1[2], z2[2];
+        bool on;
+    };
+    Biquad band_[app::EQ_BANDS] = {};
+    float preamp_ = 1;
+    bool active_ = false;
+};
+
 // Software volume: 0..100 percent -> Q15 gain on a squared curve (perceptually smoother than linear).
 inline int32_t volume_gain_q15(int percent)
 {

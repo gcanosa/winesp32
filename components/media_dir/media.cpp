@@ -216,6 +216,28 @@ int import_json(const std::string &text)
     return added;
 }
 
+int add_station(const Station &st)
+{
+    std::lock_guard lock(s_mutex);
+    for (size_t i = 0; i < s_stations.size(); i++)
+        if (s_stations[i].url == st.url) return int(i);
+    s_stations.push_back(st);
+    mark(STATIONS);
+    return int(s_stations.size()) - 1;
+}
+
+std::vector<Station> search_stations(const std::string &query, std::string *error)
+{
+    const net::Response r = net::get(radio_search_url(query), 256 * 1024);
+    if (!r.ok()) {
+        *error = r.error;
+        return {};
+    }
+    std::vector<Station> out = parse_radio_search(r.body.c_str());
+    if (out.empty()) *error = "no stations found";
+    return out;
+}
+
 // ---------------------------------------------------------------------------------------------- podcasts
 
 std::vector<Podcast> subscriptions()

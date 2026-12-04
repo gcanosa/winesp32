@@ -1,4 +1,4 @@
-// Navigation: one main screen holds the Player / Weather / News tileview; PL, POD, CFG and Diagnostics are separate
+// Navigation: one main screen holds the Player / Weather / News tileview; PL, EQ, POD, CFG and Diagnostics are separate
 // screens built on open and deleted on close, so only one submenu's objects exist at a time.
 #include "ui.h"
 
@@ -64,6 +64,7 @@ void nav(Page to)
     case Page::News: show_tile(2); break;
     case Page::Story: break;  // opened from the News card
     case Page::PL: s_page = to, pl_open(); break;
+    case Page::EQ: s_page = to, eq_open(); break;
     case Page::POD: s_page = to, pod_open(); break;
     case Page::CFG: s_page = to, cfg_open(); break;
     case Page::Diag: s_page = to, diag_open(); break;

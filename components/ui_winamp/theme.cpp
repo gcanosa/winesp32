@@ -30,12 +30,12 @@ void init_styles()
     lv_style_init(&s_btn);
     lv_style_set_bg_opa(&s_btn, LV_OPA_COVER);
     lv_style_set_bg_color(&s_btn, rgb(BTN_TOP));
-    lv_style_set_bg_grad_color(&s_btn, rgb(CHASSIS));
+    lv_style_set_bg_grad_color(&s_btn, rgb(BTN_BOT));
     lv_style_set_bg_grad_dir(&s_btn, LV_GRAD_DIR_VER);
     lv_style_set_text_color(&s_btn, rgb(LABEL));
     lv_style_init(&s_btn_on);
     lv_style_set_bg_color(&s_btn_on, rgb(CHASSIS_DK));
-    lv_style_set_bg_grad_dir(&s_btn_on, LV_GRAD_DIR_NONE);
+    lv_style_set_bg_grad_color(&s_btn_on, rgb(BTN_ON_BOT));
     lv_style_set_text_color(&s_btn_on, rgb(GREEN));
     lv_style_init(&s_focus);  // encoder focus: dotted green outline in the mockup
     lv_style_set_outline_width(&s_focus, 1);
@@ -232,6 +232,15 @@ void grad_rect(lv_layer_t *L, int x, int y, int w, int h, uint32_t top, uint32_t
     lv_draw_rect(L, &d, &a);
 }
 
+// A bar `h` px tall standing on `bottom`, colored by a gradient fixed to the full height H (green bottom, yellow
+// middle, red top), so its colors depend on how tall it is. Two segments: LVGL gradients have two stops here.
+void meter_bar(lv_layer_t *L, int x, int bottom, int w, int h, int H)
+{
+    const int mid_h = std::min(h, H / 2);
+    grad_rect(L, x, bottom - mid_h, w, mid_h, spectrum_color(float(mid_h) / H), SPEC_LO);
+    if (h > mid_h) grad_rect(L, x, bottom - h, w, h - mid_h, spectrum_color(float(h) / H), SPEC_MID);
+}
+
 void draw_spectrum(lv_event_t *e)
 {
     lv_layer_t *L = lv_event_get_layer(e);
@@ -242,14 +251,98 @@ void draw_spectrum(lv_event_t *e)
     const int bar = (W + 2) / 16;  // 12 px pitch at 190 px: 10 px bar + 2 px gap
     for (int i = 0; i < 16; i++) {
         const int x = a.x1 + i * bar, h = int(s_lvl[i] * (H - 2));
-        const int bottom = a.y1 + H;
-        // The gradient is fixed to the full height (green bottom, yellow middle, red top), so a bar's colors
-        // depend on how tall it is. Two segments because LVGL gradients have two stops here.
-        const int mid_h = std::min(h, H / 2);
-        grad_rect(L, x, bottom - mid_h, bar - 2, mid_h, spectrum_color(float(mid_h) / H), SPEC_LO);
-        if (h > mid_h) grad_rect(L, x, bottom - h, bar - 2, h - mid_h, spectrum_color(float(h) / H), SPEC_MID);
+        meter_bar(L, x, a.y1 + H, bar - 2, h, H);
         if (s_peak[i] > 0) fill(L, x, a.y1 + H - 2 - int(s_peak[i] * (H - 2)), bar - 2, 2, LABEL);
     }
+}
+
+// ------------------------------------------------------------------------------------------ sliders
+// Steel knob: black edge, gradient face, light top-left / dark bottom-right, and a groove across the grip.
+void knob(lv_layer_t *L, int x, int y, int w, int h, bool vertical_groove)
+{
+    fill(L, x, y, w, h, EDGE);
+    grad_rect(L, x + 1, y + 1, w - 2, h - 2, BTN_TOP, BTN_BOT);
+    fill(L, x + 1, y + 1, w - 2, 1, BTN_HI);
+    fill(L, x + 1, y + 1, 1, h - 2, BTN_HI);
+    fill(L, x + 1, y + h - 2, w - 2, 1, BTN_LO);
+    fill(L, x + w - 2, y + 1, 1, h - 2, BTN_LO);
+    if (vertical_groove) {
+        fill(L, x + w / 2 - 1, y + 3, 1, h - 6, EDGE);
+        fill(L, x + w / 2, y + 3, 1, h - 6, BTN_HI);
+    } else {
+        fill(L, x + 3, y + h / 2 - 1, w - 6, 1, EDGE);
+        fill(L, x + 3, y + h / 2, w - 6, 1, BTN_HI);
+    }
+}
+
+void sunken_slot(lv_layer_t *L, const lv_area_t &a)
+{
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    fill(L, a.x1, a.y1, W, H, LCD);
+    fill(L, a.x1, a.y1, W, 1, BEV_LO);
+    fill(L, a.x1, a.y1, 1, H, BEV_LO);
+    fill(L, a.x1, a.y2, W, 1, BEV_HI);
+    fill(L, a.x2, a.y1, 1, H, BEV_HI);
+}
+
+float slider_frac(lv_obj_t *o)
+{
+    const int lo = lv_slider_get_min_value(o), hi = lv_slider_get_max_value(o);
+    return hi > lo ? float(lv_slider_get_value(o) - lo) / float(hi - lo) : 0;
+}
+
+constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 18, VKNOB_H = 10;
+
+// Horizontal: sunken track, green -> yellow fill up to the knob (gradient fixed to the track length).
+void draw_hslider(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    sunken_slot(L, a);
+    const int kx = a.x1 + int(slider_frac(o) * (W - HKNOB_W) + 0.5f);
+    const int fill_w = kx + HKNOB_W / 2 - (a.x1 + 1);
+    if (fill_w > 0) {
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.bg_opa = LV_OPA_COVER;
+        d.bg_grad.dir = LV_GRAD_DIR_HOR;
+        d.bg_grad.stops_count = 2;
+        d.bg_grad.stops[0] = {rgb(SPEC_LO), LV_OPA_COVER, 0};
+        d.bg_grad.stops[1] = {rgb(lerp(SPEC_LO, SPEC_MID, float(fill_w) / (W - 2) / 0.7f)), LV_OPA_COVER, 255};
+        lv_area_t f = {a.x1 + 1, a.y1 + 1, a.x1 + fill_w, a.y2 - 1};
+        lv_draw_rect(L, &d, &f);
+    }
+    knob(L, kx, a.y1 + H / 2 - HKNOB_H / 2, HKNOB_W, HKNOB_H, true);
+}
+
+// Vertical (EQ band): narrow sunken slot filled from the bottom like a spectrum bar, a 0 dB tick, wide knob.
+void draw_vslider(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    sunken_slot(L, a);
+    const int ky = a.y2 + 1 - VKNOB_H - int(slider_frac(o) * (H - VKNOB_H) + 0.5f);
+    const int fill_h = a.y2 - (ky + VKNOB_H / 2);
+    if (fill_h > 0) meter_bar(L, a.x1 + 1, a.y2, W - 2, fill_h, H - 2);
+    knob(L, a.x1 + W / 2 - VKNOB_W / 2, ky, VKNOB_W, VKNOB_H, false);
+}
+
+// Slider objects draw themselves; LVGL keeps the input handling (drag, encoder keys) and focus outlines.
+lv_obj_t *slider_base(lv_obj_t *parent, int w, int h, int min, int max, lv_event_cb_t draw)
+{
+    lv_obj_t *s = lv_slider_create(parent);
+    lv_obj_remove_style_all(s);
+    lv_obj_set_size(s, w, h);
+    lv_slider_set_range(s, min, max);
+    add_state_styles(s);
+    lv_obj_add_event_cb(s, draw, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_add_event_cb(s, [](lv_event_t *e) { lv_event_set_ext_draw_size(e, 5); }, LV_EVENT_REFR_EXT_DRAW_SIZE, nullptr);
+    lv_obj_refresh_ext_draw_size(s);
+    return s;
 }
 
 }  // namespace
@@ -269,21 +362,30 @@ void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color)
 
 void bevel(lv_obj_t *obj, Bevel b, int width)
 {
-    const uintptr_t v = uintptr_t(width) << 1 | (b == Bevel::Raised);
+    const uintptr_t v = uintptr_t(width) << 2 | uintptr_t(b);
     lv_obj_add_event_cb(obj, [](lv_event_t *e) {
         const uintptr_t v = uintptr_t(lv_event_get_user_data(e));
         lv_obj_t *o = lv_event_get_current_target_obj(e);
-        bool raised = v & 1;
-        if (raised && (lv_obj_has_state(o, LV_STATE_PRESSED) || lv_obj_has_state(o, LV_STATE_CHECKED))) raised = false;
-        const int w = int(v >> 1);
+        const Bevel kind = Bevel(v & 3);
+        const bool down = lv_obj_has_state(o, LV_STATE_PRESSED) || lv_obj_has_state(o, LV_STATE_CHECKED);
+        bool raised = kind != Bevel::Sunken;
+        if (kind != Bevel::Window && down) raised = false;  // pressed / checked buttons and panels draw sunken
         const lv_area_t a = coords(e);
         lv_layer_t *L = lv_event_get_layer(e);
-        const uint32_t tl = raised ? BEV_HI : BEV_LO, br = raised ? BEV_LO : BEV_HI;
-        const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-        fill(L, a.x1, a.y1, W, w, tl);
-        fill(L, a.x1, a.y1, w, H, tl);
-        fill(L, a.x1, a.y2 - w + 1, W, w, br);
-        fill(L, a.x2 - w + 1, a.y1, w, H, br);
+        int x = a.x1, y = a.y1, W = lv_area_get_width(&a), H = lv_area_get_height(&a), w = int(v >> 2);
+        uint32_t tl = raised ? BEV_HI : BEV_LO, br = raised ? BEV_LO : BEV_HI;
+        if (kind == Bevel::Button || kind == Bevel::Window) {  // black edge, then the bevel inside it
+            fill(L, x, y, W, 1, EDGE);
+            fill(L, x, y, 1, H, EDGE);
+            fill(L, x, a.y2, W, 1, EDGE);
+            fill(L, a.x2, y, 1, H, EDGE);
+            x++, y++, W -= 2, H -= 2;
+            if (kind == Bevel::Button) tl = raised ? BTN_HI : BEV_LO, br = raised ? BTN_LO : BEV_HI;
+        }
+        fill(L, x, y, W, w, tl);
+        fill(L, x, y, w, H, tl);
+        fill(L, x, y + H - w, W, w, br);
+        fill(L, x + W - w, y, w, H, br);
     }, LV_EVENT_DRAW_POST, reinterpret_cast<void *>(v));
 }
 
@@ -313,6 +415,7 @@ lv_obj_t *screen()
     lv_obj_set_style_text_font(s, FONT_UI, 0);
     lv_obj_set_style_text_color(s, rgb(LABEL), 0);
     lv_obj_set_scrollable(s, false);
+    bevel(s, Bevel::Window);  // drawn after the children: a window frame around everything
     return s;
 }
 
@@ -361,7 +464,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font
     lv_obj_add_style(b, &s_btn_on, LV_STATE_PRESSED);
     lv_obj_add_style(b, &s_btn_on, LV_STATE_CHECKED);
     add_state_styles(b);
-    bevel(b, Bevel::Raised);
+    bevel(b, Bevel::Button);
     lv_obj_set_ext_click_area(b, 3);
     if (text) {
         lv_obj_t *l = lv_label_create(b);
@@ -389,26 +492,40 @@ lv_obj_t *pill(lv_obj_t *parent, const char *key)
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max)
 {
     init_styles();
-    lv_obj_t *s = lv_slider_create(parent);
-    lv_obj_remove_style_all(s);
-    lv_obj_set_size(s, w, 10);
-    lv_slider_set_range(s, min, max);
-    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s, rgb(LCD), 0);
-    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(s, rgb(SPEC_LO), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_grad_color(s, rgb(SPEC_MID), LV_PART_INDICATOR);
-    lv_obj_set_style_bg_grad_dir(s, LV_GRAD_DIR_HOR, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_KNOB);
-    lv_obj_set_style_bg_color(s, rgb(CHASSIS), LV_PART_KNOB);
-    lv_obj_set_style_border_width(s, 1, LV_PART_KNOB);
-    lv_obj_set_style_border_color(s, rgb(BEV_HI), LV_PART_KNOB);
-    lv_obj_set_style_pad_hor(s, 1, LV_PART_KNOB);  // knob 12 x 16 on a 10 px track
-    lv_obj_set_style_pad_ver(s, 3, LV_PART_KNOB);
-    add_state_styles(s);
-    bevel(s, Bevel::Sunken);
+    lv_obj_t *s = slider_base(parent, w, 10, min, max, draw_hslider);
     lv_obj_set_ext_click_area(s, 8);
     return s;
+}
+
+lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max)
+{
+    init_styles();
+    lv_obj_t *s = slider_base(parent, 10, h, min, max, draw_vslider);
+    lv_obj_set_ext_click_area(s, 12);
+    return s;
+}
+
+lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)
+{
+    lv_obj_t *b = button(parent, nullptr, w, h);
+    lv_obj_set_checkable(b, true);
+    lv_obj_set_flex_flow(b, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(b, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(b, 5, 0);
+    lv_obj_t *led = canvas_obj(b, 6, 6);
+    lv_obj_add_event_cb(led, [](lv_event_t *e) {
+        lv_obj_t *o = lv_event_get_current_target_obj(e);
+        const lv_area_t a = coords(e);
+        lv_layer_t *L = lv_event_get_layer(e);
+        if (lv_obj_has_state(lv_obj_get_parent(o), LV_STATE_CHECKED)) return fill(L, a.x1, a.y1, 6, 6, GREEN);
+        fill(L, a.x1, a.y1, 6, 6, LED_OFF);
+        fill(L, a.x1, a.y1, 6, 1, 0x000000);
+        fill(L, a.x1, a.y1, 1, 6, 0x000000);
+    }, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_t *l = lv_label_create(b);  // inherits the button's color: green while checked
+    lv_label_set_text(l, text);
+    lv_obj_set_style_text_font(l, FONT_SMALL, 0);
+    return b;
 }
 
 // --------------------------------------------------------------------------------------- custom drawing
@@ -497,12 +614,16 @@ void style_keyboard(lv_obj_t *kb)
     lv_obj_set_style_radius(kb, 0, LV_PART_ITEMS);
     lv_obj_set_style_shadow_width(kb, 0, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(kb, rgb(BTN_TOP), LV_PART_ITEMS);
+    lv_obj_set_style_bg_grad_color(kb, rgb(BTN_BOT), LV_PART_ITEMS);
+    lv_obj_set_style_bg_grad_dir(kb, LV_GRAD_DIR_VER, LV_PART_ITEMS);
     lv_obj_set_style_border_width(kb, 1, LV_PART_ITEMS);
-    lv_obj_set_style_border_color(kb, rgb(BEV_HI), LV_PART_ITEMS);
+    lv_obj_set_style_border_color(kb, rgb(EDGE), LV_PART_ITEMS);
     lv_obj_set_style_text_color(kb, rgb(LABEL), LV_PART_ITEMS);
     lv_obj_set_style_text_font(kb, FONT_UI, LV_PART_ITEMS);
     lv_obj_set_style_bg_color(kb, rgb(CHASSIS_DK), ITEMS | LV_STATE_PRESSED);
     lv_obj_set_style_bg_color(kb, rgb(CHASSIS_DK), ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_grad_color(kb, rgb(BTN_ON_BOT), ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_grad_color(kb, rgb(BTN_ON_BOT), ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(kb, rgb(GREEN), ITEMS | LV_STATE_CHECKED);
     lv_obj_set_style_text_color(kb, rgb(GREEN), ITEMS | LV_STATE_PRESSED);
 }
@@ -597,35 +718,46 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     init_styles();
     lv_obj_t *bar = canvas_obj(parent, 480, 24);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(bar, rgb(TITLE_A), 0);
-    lv_obj_set_style_bg_grad_color(bar, rgb(TITLE_B), 0);
-    lv_obj_set_style_bg_grad_dir(bar, LV_GRAD_DIR_HOR, 0);
+    lv_obj_set_style_bg_color(bar, rgb(TITLE_TOP), 0);
+    lv_obj_set_style_bg_grad_color(bar, rgb(CHASSIS_DK), 0);
+    lv_obj_set_style_bg_grad_dir(bar, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_border_side(bar, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(bar, 1, 0);
-    lv_obj_set_style_border_color(bar, rgb(BEV_LO), 0);
-    lv_obj_set_style_pad_hor(bar, 3, 0);
+    lv_obj_set_style_border_color(bar, rgb(EDGE), 0);
+    lv_obj_set_style_pad_hor(bar, 4, 0);
     lv_obj_set_style_pad_column(bar, 4, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
+    const auto ridge = [bar] {  // gold grip lines, filling the space either side of the title
+        lv_obj_t *r = canvas_obj(bar, 8, 7);
+        lv_obj_set_flex_grow(r, 1);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const lv_area_t a = coords(e);
+            for (int y = 0; y < 7; y++) fill(lv_event_get_layer(e), a.x1, a.y1 + y, lv_area_get_width(&a), 1, y % 2 ? GRIP_LO : GRIP_HI);
+        }, LV_EVENT_DRAW_MAIN, nullptr);
+    };
     mini(bar, 22, draw_wifi);
     mini(bar, s_icons.battery ? 22 : 9, draw_power);
-    lv_obj_t *t = label(bar, title, WHITE, FONT_UI);
-    lv_obj_set_flex_grow(t, 1);
-    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    const bool card = active == Page::Weather || active == Page::News;  // swipe cards get one PLAYER button
+    ridge();
+    lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);
     lv_obj_set_style_text_letter_space(t, 1, 0);
+    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 190, 0);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
+    ridge();
 
     struct Nav {
         const char *text;
         Page page;
+        int width;
     };
-    static const Nav menu[] = {{"PL", Page::PL}, {"POD", Page::POD}, {"WTH", Page::Weather}, {"NEWS", Page::News}, {"CFG", Page::CFG}};
-    static const Nav player[] = {{"PLAYER", Page::Player}};
+    static const Nav menu[] = {{"PL", Page::PL, 30}, {"EQ", Page::EQ, 28}, {"POD", Page::POD, 32},
+                               {"WTH", Page::Weather, 32}, {"NEWS", Page::News, 36}, {"CFG", Page::CFG, 32}};
+    static const Nav player[] = {{"PLAYER", Page::Player, 54}};
     if (active == Page::WiFi) return bar;  // the Wi-Fi setup manages its own exits
-    const bool card = active == Page::Weather || active == Page::News;  // swipe cards get one PLAYER button
     for (const Nav &n : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
-        lv_obj_t *b = button(bar, n.text, card ? 54 : n.page == Page::News ? 36 : 32, 18, FONT_SMALL);
+        lv_obj_t *b = button(bar, n.text, n.width, 18, FONT_SMALL);
         if (n.page == active || (active == Page::Story && n.page == Page::News)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));

@@ -258,7 +258,8 @@ bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes)
 
 // ---------------------------------------------------------------------------------------------- search
 
-std::string search_url(Directory dir, const std::string &query)
+namespace {
+std::string encode(const std::string &query)
 {
     std::string q;
     static const char hex[] = "0123456789ABCDEF";
@@ -266,11 +267,48 @@ std::string search_url(Directory dir, const std::string &query)
         if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') q += char(c);
         else q += '%', q += hex[c >> 4], q += hex[c & 15];
     }
+    return q;
+}
+}  // namespace
+
+std::string search_url(Directory dir, const std::string &query)
+{
+    const std::string q = encode(query);
     switch (dir) {
     case Directory::PodcastIndex: return std::string(app::PODCAST_INDEX_URL) + "/search/byterm?max=25&q=" + q;
     case Directory::Fyyd: return std::string(app::FYYD_URL) + "/search/podcast?count=25&title=" + q;
     default: return std::string(app::ITUNES_SEARCH_URL) + "?media=podcast&entity=podcast&limit=25&term=" + q;
     }
+}
+
+std::string radio_search_url(const std::string &query)
+{
+    return std::string(app::RADIO_BROWSER_URL) + "?hidebroken=true&order=clickcount&reverse=true&limit=" +
+           std::to_string(app::RADIO_SEARCH_LIMIT) + "&name=" + encode(query);
+}
+
+std::vector<Station> parse_radio_search(const char *json)
+{
+    std::vector<Station> out;
+    const Json root = parse(json);
+    const cJSON *o;
+    cJSON_ArrayForEach(o, root.get())
+    {
+        const std::string codec = str(o, "codec");
+        const bool hls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "hls")) ||
+                         cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "hls")) == 1;
+        if (!hls && codec != "MP3" && codec != "AAC" && codec != "AAC+") continue;
+        Station s{str(o, "name"), str(o, "url_resolved"), str(o, "tags"), str(o, "countrycode"), false};
+        if (s.url.empty()) s.url = str(o, "url");
+        if (s.url.empty() || std::any_of(out.begin(), out.end(), [&](const Station &x) { return x.url == s.url; })) continue;
+        s.genre = s.genre.substr(0, s.genre.find(','));  // first tag
+        if (!s.genre.empty()) s.genre[0] = char(std::toupper((unsigned char)s.genre[0]));
+        size_t a = s.name.find_first_not_of(" \t\r\n"), b = s.name.find_last_not_of(" \t\r\n");
+        s.name = a == std::string::npos ? s.url : s.name.substr(a, b - a + 1);
+        if (s.name.size() > 64 && s.name.rfind(' ', 64) != std::string::npos) s.name.resize(s.name.rfind(' ', 64));  // SEO tag lists
+        out.push_back(std::move(s));
+    }
+    return out;
 }
 
 std::vector<Podcast> parse_search(Directory dir, const char *json)

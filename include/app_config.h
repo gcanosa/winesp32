@@ -46,6 +46,24 @@ inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chain
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
+// Graphic equalizer: Winamp 2.x's ten bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
+inline constexpr int EQ_BANDS = 10;
+inline constexpr int EQ_FREQS[EQ_BANDS] = {60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000};
+inline constexpr int EQ_MAX_DB = 12;
+inline constexpr float EQ_Q = 1.2f;                    // band width; ~1 octave, neighbours overlap a little
+struct EqPreset { const char *name; int preamp; int8_t bands[EQ_BANDS]; };
+inline constexpr EqPreset EQ_PRESETS[] = {
+    {"Flat",      0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+    {"Rock",     -3, {5, 3, -2, -4, -1, 2, 5, 6, 6, 6}},
+    {"Pop",      -2, {-1, 2, 4, 5, 3, 0, -1, -1, -1, -1}},
+    {"Jazz",     -2, {3, 2, 0, 2, -1, -1, 0, 2, 3, 3}},
+    {"Classical", 0, {0, 0, 0, 0, 0, 0, -4, -4, -4, -6}},
+    {"Dance",    -4, {7, 5, 2, 0, 0, -3, -4, -4, 0, 0}},
+    {"Bass",     -5, {8, 7, 5, 2, 0, 0, 0, 0, 0, 0}},
+    {"Treble",   -5, {-6, -6, -6, -2, 1, 5, 8, 9, 9, 9}},
+    {"Speech",   -1, {-6, -4, 0, 3, 4, 4, 2, 0, -2, -4}},  // podcasts on a small speaker
+    {"Loudness", -5, {6, 4, 0, 0, -2, 0, -1, 4, 6, 6}},
+};
 inline constexpr int PODCAST_SEEK_SHORT_S = 15;
 inline constexpr int PODCAST_SEEK_LONG_S = 30;
 inline constexpr int RESUME_SAVE_INTERVAL_S = 15;      // how often the playback position is persisted
@@ -71,6 +89,8 @@ inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // fre
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
+inline constexpr char RADIO_BROWSER_URL[] = "https://all.api.radio-browser.info/json/stations/search";  // free, no key
+inline constexpr int RADIO_SEARCH_LIMIT = 40;          // asked for; non-playable codecs are dropped from these
 inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
 inline constexpr int RSS_MAX_EPISODES = 50;
 

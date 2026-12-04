@@ -1,4 +1,4 @@
-// PL (playlist: favorites, stations, saved podcasts) and POD (podcast search, feeds, episodes) submenus, plus the
+// PL (playlist: favorites, stations, saved podcasts, station search) and POD (podcast search, feeds, episodes) submenus, plus the
 // Diagnostics screen used for board bring-up. Network work (search, RSS) runs as net jobs; results come back
 // under the LVGL lock and are dropped if the screen was closed or moved on meanwhile (s_gen).
 #include <cstdio>
@@ -65,10 +65,66 @@ lv_obj_t *tab_bar(lv_obj_t *parent, std::initializer_list<const char *> names, i
 
 // ----------------------------------------------------------------------------------------------------- PL
 
-enum PlTab { FAVORITES, STATIONS, PODCASTS };
+enum PlTab { FAVORITES, STATIONS, PODCASTS, SEARCH };
 PlTab s_pl_tab = STATIONS;
-lv_obj_t *s_pl_scr, *s_pl_list, *s_pl_count, *s_pl_tabs;
+lv_obj_t *s_pl_scr, *s_pl_list, *s_pl_count, *s_pl_tabs, *s_pl_entry;
 lv_group_t *s_pl_group;
+uint32_t s_pl_gen;                  // bumped on close: drops a late search result
+std::string s_find, s_find_status;  // last station search and its outcome ("" = results shown)
+std::vector<media::Station> s_found;
+
+void pl_fill(int tab);
+
+// Station search (radio-browser.info): keyboard over the list, then results; picking one adds it to Stations and plays.
+void station_search()
+{
+    lv_group_set_default(s_pl_group);
+    s_pl_entry = box(s_pl_scr, 5, 29, 470, 251);
+    lv_obj_set_style_bg_opa(s_pl_entry, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_pl_entry, rgb(CHASSIS), 0);
+    text_entry(s_pl_entry, "Station name (radio-browser.info)", s_find.c_str(), [](const std::string *text) {
+        lv_obj_delete(s_pl_entry);
+        s_pl_entry = nullptr;
+        if (text && !text->empty()) {
+            s_find = *text;
+            s_found.clear();
+            s_find_status = "Searching \"" + s_find + "\"...";
+            net::post([gen = s_pl_gen, q = s_find] {
+                std::string error;
+                std::vector<media::Station> found = media::search_stations(q, &error);
+                if (!bsp::lock()) return;
+                if (gen == s_pl_gen && s_pl_scr) {
+                    s_found = std::move(found);
+                    s_find_status = s_found.empty() ? error : "";
+                    if (s_pl_tab == SEARCH && !s_pl_entry) pl_fill(SEARCH);
+                }
+                bsp::unlock();
+            });
+        }
+        pl_fill(SEARCH);
+    });
+    lv_group_set_default(nullptr);
+}
+
+void search_rows(lv_obj_t *&focus, int &count)
+{
+    lv_obj_t *again = list_row(s_pl_list, 0, s_find.empty() ? LV_SYMBOL_KEYBOARD "  Search stations by name..."
+                                                           : (LV_SYMBOL_KEYBOARD "  New search  (last: " + s_find + ")").c_str(), "", false);
+    lv_obj_add_event_cb(again, [](lv_event_t *) { later(station_search); }, LV_EVENT_CLICKED, nullptr);
+    focus = again;
+    if (!s_find_status.empty()) label(s_pl_list, ("  " + s_find_status).c_str(), s_find_status.starts_with("Searching") ? GREEN : AMBER, FONT_SMALL);
+    for (int i = 0; i < int(s_found.size()); i++, count++) {
+        const media::Station &st = s_found[i];
+        const std::string meta = st.genre + (st.genre.empty() || st.country.empty() ? "" : " - ") + st.country;
+        lv_obj_t *r = list_row(s_pl_list, i + 1, st.name.c_str(), meta.c_str(), false);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const int i = int(uintptr_t(lv_event_get_user_data(e)));
+            if (i < int(s_found.size())) media::play_station(media::add_station(s_found[i]));
+            later(back);
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (i == 0) focus = r;
+    }
+}
 
 void pl_fill(int tab)
 {
@@ -80,7 +136,9 @@ void pl_fill(int tab)
     lv_obj_t *focus = nullptr;
     int count = 0;
     const media::Now now = media::now();
-    if (s_pl_tab == PODCASTS) {
+    if (s_pl_tab == SEARCH) {
+        search_rows(focus, count);
+    } else if (s_pl_tab == PODCASTS) {
         const std::vector<media::Podcast> pods = media::subscriptions();
         for (int i = 0; i < int(pods.size()); i++, count++) {
             lv_obj_t *r = list_row(s_pl_list, i + 1, pods[i].title.c_str(), pods[i].author.c_str(),
@@ -312,11 +370,17 @@ lv_obj_t *pl_open()
     s_pl_group = lv_group_create();
     titlebar(scr, "WINAMP PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
-    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts"}, s_pl_tab, pl_fill);
+    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_KEYBOARD " Search"}, s_pl_tab, [](int tab) {
+        pl_fill(tab);
+        if (tab == SEARCH && s_find.empty()) station_search();  // nothing to show yet: straight to the keyboard
+    });
     s_pl_list = list(scr, 5, 54, 470, 226);
     bottom_back(scr);
     s_pl_count = corner_pill(scr, "ITEMS");
-    lv_obj_add_event_cb(scr, [](lv_event_t *) { s_pl_scr = nullptr; }, LV_EVENT_DELETE, nullptr);
+    lv_obj_add_event_cb(scr, [](lv_event_t *) {
+        s_pl_scr = s_pl_entry = nullptr;
+        s_pl_gen++;
+    }, LV_EVENT_DELETE, nullptr);
     pl_fill(s_pl_tab);
     submenu_opened(scr, s_pl_group);
     return scr;

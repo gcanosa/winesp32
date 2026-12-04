@@ -28,7 +28,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
-  ({ stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, system: loadSettings })[tab]?.();
+  ({ player: loadEq, stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, system: loadSettings })[tab]?.();
 };
 
 // ----------------------------------------------------------------------------------------------- player
@@ -44,6 +44,34 @@ $('vol').oninput = e => {
   volTimer = setTimeout(() => player({ cmd: 'volume', value: +e.target.value }), 150);
 };
 $('playUrlBtn').onclick = () => $('playUrl').value && player({ cmd: 'url', url: $('playUrl').value.trim() });
+
+// ---------------------------------------------------------------------------------------------- equalizer
+// Same presets as app::EQ_PRESETS; changes go to /api/settings (eq_on, eq_preamp, eq_bands) and apply live.
+const EQF = ['60', '170', '310', '600', '1K', '3K', '6K', '12K', '14K', '16K'];
+const EQP = { Flat: [0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], Rock: [-3, [5, 3, -2, -4, -1, 2, 5, 6, 6, 6]], Pop: [-2, [-1, 2, 4, 5, 3, 0, -1, -1, -1, -1]],
+  Jazz: [-2, [3, 2, 0, 2, -1, -1, 0, 2, 3, 3]], Classical: [0, [0, 0, 0, 0, 0, 0, -4, -4, -4, -6]], Dance: [-4, [7, 5, 2, 0, 0, -3, -4, -4, 0, 0]],
+  Bass: [-5, [8, 7, 5, 2, 0, 0, 0, 0, 0, 0]], Treble: [-5, [-6, -6, -6, -2, 1, 5, 8, 9, 9, 9]], Speech: [-1, [-6, -4, 0, 3, 4, 4, 2, 0, -2, -4]],
+  Loudness: [-5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]] };
+let eq = { on: false, preamp: 0, bands: Array(10).fill(0) }, eqTimer;
+$('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col ${i ? '' : 'pre'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>`).join('');
+$('eqPreset').innerHTML += Object.keys(EQP).map(n => `<option>${n}</option>`).join('');
+function drawEq() {
+  $('eqOn').classList.toggle('on', eq.on);
+  document.querySelectorAll('[data-eq]').forEach(r => {
+    const i = +r.dataset.eq; r.value = i < 0 ? eq.preamp : eq.bands[i];
+    r.style.setProperty('--p', (+r.value + 12) / 24 * 100 + '%');
+    r.title = (r.value > 0 ? '+' : '') + r.value + ' dB';
+  });
+}
+const saveEq = () => { clearTimeout(eqTimer); eqTimer = setTimeout(() => settingsPost({ eq_on: eq.on, eq_preamp: eq.preamp, eq_bands: eq.bands }), 120); };
+$('eqGrid').oninput = e => { const i = +e.target.dataset.eq; if (i < 0) eq.preamp = +e.target.value; else eq.bands[i] = +e.target.value; drawEq(); saveEq(); };
+$('eqOn').onclick = () => { eq.on = !eq.on; drawEq(); saveEq(); };
+$('eqFlat').onclick = () => { eq.preamp = 0; eq.bands = Array(10).fill(0); drawEq(); saveEq(); };
+$('eqPreset').onchange = e => {
+  const p = EQP[e.target.value]; e.target.value = ''; if (!p) return;
+  eq = { on: true, preamp: p[0], bands: [...p[1]] }; drawEq(); saveEq();
+};
+async function loadEq() { const s = await api('/api/settings'); eq = { on: !!s.eq_on, preamp: s.eq_preamp || 0, bands: s.eq_bands || Array(10).fill(0) }; drawEq(); }
 
 async function poll() {
   try { dev = await api('/api/status'); } catch { $('state').textContent = 'OFFLINE'; return; }
@@ -128,6 +156,23 @@ $('stAdd').onclick = () => { stations.push({ name: 'New station', url: 'http://'
 $('stSave').onclick = async () => {
   const r = await api('/api/stations', { stations: stations.filter(s => s.url.includes('://')) }, 'PUT');
   $('stMsg').textContent = r.error || 'saved'; loadStations();
+};
+let found = [];
+$('rbSearch').onclick = async () => {
+  const q = $('rbQ').value.trim(); if (!q) return;
+  $('rbMsg').textContent = 'Searching...'; $('rbList').innerHTML = '';
+  const r = await api('/api/stations/search?q=' + encodeURIComponent(q));
+  found = r.results || [];
+  $('rbMsg').textContent = r.error || `${found.length} stations: play adds it to the list, + only adds it.`;
+  $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
+    `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
+};
+$('rbQ').onkeydown = e => e.key === 'Enter' && $('rbSearch').onclick();
+$('rbList').onclick = async e => {
+  const b = e.target.closest('[data-rb]'); if (!b) return;
+  const r = await api('/api/player', { cmd: 'add_station', station: found[+b.dataset.i], value: +b.dataset.rb });
+  $('rbMsg').textContent = r.error || (b.dataset.rb === '1' ? 'Playing; added to the list.' : 'Added to the list.');
+  loadStations(); poll();
 };
 $('stImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -297,4 +342,5 @@ $('otaGo').onclick = () => {
 };
 
 poll();
+loadEq();
 setInterval(poll, 1000);

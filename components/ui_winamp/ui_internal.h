@@ -12,8 +12,11 @@ namespace ui {
 
 inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0A12, GREEN = 0x00FF41, GHOST = 0x0A1E10,
                           LABEL = 0xB8C0D0, AMBER = 0xFFB000, RED = 0xFF1E1E, WHITE = 0xFFFFFF, SEL_BG = 0x000080,
-                          BEV_HI = 0x5A5A7A, BEV_LO = 0x101018, TITLE_A = 0x1B2A4A, TITLE_B = 0x2E4472,
-                          SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E, UNLIT = 0x2A2A40, BTN_TOP = 0x323249;
+                          BEV_HI = 0x5A5A7A, BEV_LO = 0x101018, SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E,
+                          UNLIT = 0x2A2A40;
+// Window chrome (same as web/winamp.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
+inline constexpr uint32_t EDGE = 0x06060A, BTN_HI = 0x7A7AA0, BTN_TOP = 0x4A4A66, BTN_BOT = 0x2A2A40, BTN_LO = 0x191926,
+                          BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xC8A850, GRIP_LO = 0x3A301C, LED_OFF = 0x0E3018;
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 
 // Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts. Each is a copy of the LVGL
@@ -28,7 +31,7 @@ inline const lv_font_t *const FONT_BIG = &font_big;
 void init_fonts();
 
 // ------------------------------------------------------------------------------------------------ widgets
-enum class Bevel : uint8_t { Raised, Sunken };
+enum class Bevel : uint8_t { Raised, Sunken, Button, Window };  // Button / Window: black edge + 1 px inner bevel
 
 void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // absolute screen coords
 void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
@@ -40,6 +43,8 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color = LABEL, cons
 lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font_t *font = FONT_UI);
 lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns the (green) value label
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max);
+lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot filled from the bottom, steel knob
+lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);
@@ -57,9 +62,10 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, News, Story, PL, POD, CFG, WiFi, Diag };
+enum class Page : uint8_t { Player, Weather, News, Story, PL, EQ, POD, CFG, WiFi, Diag };
 
-// Title bar: Wi-Fi and power mini icons, centered title, PL/POD/WTH/CFG buttons (or a PLAYER button on weather).
+// Title bar: Wi-Fi and power mini icons, centered title between gold ridges, PL/EQ/POD/WTH/NEWS/CFG buttons (or a
+// PLAYER button on the swipe cards).
 lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active);
 
 void nav(Page to);        // title bar buttons, encoder long press
@@ -84,6 +90,7 @@ void news_rebuild();       // after the NEW marks setting changes
 void show_tile(int column);  // 0 = player, 1 = weather, 2 = news
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
+lv_obj_t *eq_open();
 lv_obj_t *pod_open();
 void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
