@@ -63,6 +63,7 @@ struct Settings {
     std::string timezone;      // POSIX TZ string; "" = automatic (home city's UTC offset)
     ClockSkin clock_skin = ClockSkin::Nixie;
     bool clock_24h = true;
+    int ticker_palette = 0;  // Ticker face colors, cycled by tapping its time (index into the face's palette list)
     std::vector<Alarm> alarms;  // at most app::MAX_ALARMS
     // weather + screensaver
     bool fahrenheit = false;

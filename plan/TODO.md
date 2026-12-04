@@ -150,3 +150,4 @@ Builds clean; alarm schedule and POSIX offsets host-tested (`components/app_core
 - [ ] Verify on hardware: ticker scroll smoothness and CPU while audio plays, second-hand redraw cost, VFD glow on the panel
 - [x] Ticker face: exchange-rate tiles (EUR/USD from Frankfurter, USD/ARS official and blue from dolarapi.com, previous business day from argentinadatos.com) with flags and the daily change (green up, red down); `rates::` in weather_service, parsers host-tested (`rates_logic_test.cpp`); fetched every 30 min, only while the Ticker face is selected
 - [ ] Verify on hardware: the three rate fetches over TLS (memory while audio plays), previous-day lookup over a weekend
+- [x] Ticker face: tapping the time or date cycles 8 color palettes (LEDs + contrasting text), saved as `settings.ticker_palette`

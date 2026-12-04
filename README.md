@@ -26,8 +26,8 @@ The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 | ![Flip clock](docs/screenshots/clock-flip.png) | ![Nixie tube clock](docs/screenshots/clock-nixie.png) |
 | **Weather station** (Home city, 3-day forecast) | **Analog + calendar** |
 | ![Weather station clock](docs/screenshots/clock-weather.png) | ![Analog clock with calendar page](docs/screenshots/clock-analog.png) |
-| **News ticker** (exchange rates with daily change, scrolling headlines; needs a news feed) | |
-| ![LED news ticker clock](docs/screenshots/clock-ticker.png) | |
+| **News ticker** (exchange rates with daily change, scrolling headlines; needs a news feed) | **Tap the time to change its colors** (kept until changed again) |
+| ![LED news ticker clock](docs/screenshots/clock-ticker.png) | ![The ticker's eight color palettes](docs/screenshots/clock-ticker-palettes.png) |
 
 Rendered from the firmware's own drawing code (`components/ui_winamp/clock_face.cpp`) with LVGL on a desktop, in the
 panel's 16-bit color; the real screen's colors and glow will differ a little.

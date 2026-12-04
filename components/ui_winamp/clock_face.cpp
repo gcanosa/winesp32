@@ -41,7 +41,7 @@ struct Face {
     std::vector<rates::Rate> fx;             // Ticker only
     uint32_t wx_rev = ~0u, news_rev = ~0u, fx_rev = ~0u;
     std::string ticker;                      // LED-font text, scrolled one dot column per TICKER_STEP_MS
-    int ticker_pos = 0;
+    int ticker_pos = 0, palette = 0;
     uint32_t ticker_at = 0;
     lv_timer_t *timer = nullptr;
 };
@@ -470,13 +470,33 @@ void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
 }
 
 // ---------------------------------------------------------------------------------------------- LED ticker
+// Color sets, cycled by tapping the time (settings.ticker_palette): `lit` for the LEDs, `accent` for the text.
+// Bright on black, and the accent always contrasts with the LEDs.
+struct Palette {
+    uint32_t lit, accent;
+};
+constexpr Palette TICKER_PALETTES[] = {
+    {0xFF3A1E, 0xFFA030},  // red LEDs, amber text
+    {0xFFB000, 0xFFF0B0},  // amber, cream
+    {0x2BFF6A, 0xFFD040},  // phosphor green, gold
+    {0x3CF0FF, 0xFFFFFF},  // ice cyan, white
+    {0x4A90FF, 0xFFB000},  // electric blue, amber
+    {0xFF3CC8, 0x5CF8E6},  // hot pink, aqua
+    {0xB070FF, 0xC8FF3C},  // violet, lime
+    {0xF4F4F0, 0xFF4A3A},  // white, red
+};
+const Palette &ticker_palette(const Face &f) { return TICKER_PALETTES[f.palette % std::size(TICKER_PALETTES)]; }
+lv_area_t ticker_tap_zone(const lv_area_t &a) { return {a.x1, a.y1, a.x2, a.y1 + 96}; }  // time and date
+
 lv_area_t ticker_strip(const lv_area_t &a) { return {a.x1 + 8, a.y2 - 8 - 44, a.x2 - 8, a.y2 - 8}; }
 
 void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
-    constexpr uint32_t LIT = 0xFF3A1E, GHOST = 0x2C0A06, AMBER = 0xFFA030, AMBER_DIM = 0xA0642A;
+    const Palette &p = ticker_palette(f);
+    const uint32_t LIT = p.lit, GHOST = lerp(0, p.lit, 0.16f), AMBER = p.accent, AMBER_DIM = lerp(0, p.accent, 0.62f);
+    const uint32_t EDGE = lerp(0, p.lit, 0.24f), TILE_TOP = lerp(0x0C0C0E, p.lit, 0.07f), BACK = lerp(0x0E0E12, p.lit, 0.04f);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    grad(L, a.x1, a.y1, W, H, 0x161012, 0x070506);
+    grad(L, a.x1, a.y1, W, H, BACK, 0x060608);
     const int x = a.x1 + 16, y = a.y1 + 14;
     const int tw = glow_seg(L, x, y, 76, hhmm(f).c_str(), LIT, GHOST);
     const int rx = x + tw + 24, rw = a.x2 - 12 - rx;
@@ -494,7 +514,7 @@ void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
     for (int i = 0; i < n; i++) {
         const rates::Rate &r = f.fx[i];
         const int tw = (W - 16 - gap * (n - 1)) / n, tx = a.x1 + 8 + i * (tw + gap);
-        grad(L, tx, ty, tw, th, 0x1E1414, 0x0C0808, 4, 0x3A2218, 1);
+        grad(L, tx, ty, tw, th, TILE_TOP, 0x0A0A0C, 4, EDGE, 1);
         int fx = tx + 6;
         for (const char *code : {r.from, r.to}) {
             if (const Country *c = country(code)) {
@@ -518,7 +538,7 @@ void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
 
     const lv_area_t s = ticker_strip(a);
     text(L, s.x1 + 2, s.y1 - 18, 200, (LV_SYMBOL_LIST "  " + tr("LATEST NEWS")).c_str(), FONT_SMALL, AMBER_DIM);
-    grad(L, s.x1, s.y1, lv_area_get_width(&s), lv_area_get_height(&s), 0x0C0404, 0x050202, 4, 0x3A2218, 1);
+    grad(L, s.x1, s.y1, lv_area_get_width(&s), lv_area_get_height(&s), 0x0A0A0C, 0x040405, 4, EDGE, 1);
     const int cols = (lv_area_get_width(&s) - 12) / TICKER_PITCH, x0 = s.x1 + 6, y0 = s.y1 + (lv_area_get_height(&s) - 7 * TICKER_PITCH) / 2;
     for (int r = 0; r < 7; r++) rect(L, x0, y0 + r * TICKER_PITCH, cols * TICKER_PITCH - 1, TICKER_PITCH - 1, GHOST);  // unlit rows
     const int total = int(f.ticker.size()) * 6;
@@ -590,7 +610,7 @@ bool update(Face &f)
         f.news_rev = news::revision();
         f.ticker = ticker_text();
     }
-    const bool changed = skin != f.skin || wx_changed || fx_changed || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
+    const bool changed = skin != f.skin || wx_changed || fx_changed || conf.ticker_palette != f.palette || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
                          temp != f.temp || hum != f.humidity || next != f.next_alarm || now.tm_mday != f.now.tm_mday;
     if (strcmp(digits, f.digits)) {
         memcpy(f.from, f.digits, sizeof f.from);
@@ -601,6 +621,7 @@ bool update(Face &f)
     }
     f.skin = skin;
     f.h24 = conf.clock_24h;
+    f.palette = conf.ticker_palette;
     f.fahrenheit = conf.fahrenheit;
     f.valid = valid;
     f.pm = now.tm_hour >= 12;
@@ -663,6 +684,21 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
             if (!f.flipping) memcpy(f.from, f.digits, sizeof f.from), lv_obj_invalidate(o);
         }
     }, 40, o);
+    lv_obj_set_clickable(o, true);  // Ticker: a tap on the time or date moves to the next color palette
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
+        lv_obj_t *o = lv_event_get_current_target_obj(e);
+        Face &f = *static_cast<Face *>(lv_obj_get_user_data(o));
+        lv_point_t p;
+        lv_indev_get_point(lv_indev_active(), &p);
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        const lv_area_t zone = ticker_tap_zone(a);
+        const bool inside = p.x >= zone.x1 && p.x <= zone.x2 && p.y >= zone.y1 && p.y <= zone.y2;
+        if (f.skin != settings::ClockSkin::Ticker || !inside) return;
+        f.palette = (f.palette + 1) % int(std::size(TICKER_PALETTES));
+        settings::update([n = f.palette](settings::Settings &s) { s.ticker_palette = n; });
+        lv_obj_invalidate(o);
+    }, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(o, [](lv_event_t *e) {
         Face *f = static_cast<Face *>(lv_obj_get_user_data(lv_event_get_current_target_obj(e)));
         lv_timer_delete(f->timer);

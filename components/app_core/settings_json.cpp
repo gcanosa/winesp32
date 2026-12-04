@@ -67,6 +67,7 @@ std::string to_json(const Settings &s)
     cJSON_AddStringToObject(r, "timezone", s.timezone.c_str());
     cJSON_AddStringToObject(r, "clock_skin", SKIN_NAMES[int(s.clock_skin)]);
     cJSON_AddBoolToObject(r, "clock_24h", s.clock_24h);
+    cJSON_AddNumberToObject(r, "ticker_palette", s.ticker_palette);
     cJSON *alarms = cJSON_AddArrayToObject(r, "alarms");
     for (const Alarm &a : s.alarms) {
         cJSON *o = cJSON_CreateObject();
@@ -144,6 +145,7 @@ Settings from_json(const char *json)
     if (s.timezone.size() > 63) s.timezone = d.timezone;
     s.clock_skin = get_enum(r, "clock_skin", d.clock_skin, SKIN_NAMES);
     s.clock_24h = get_bool(r, "clock_24h", d.clock_24h);
+    s.ticker_palette = get_int(r, "ticker_palette", 0, 0, 15);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
     {
