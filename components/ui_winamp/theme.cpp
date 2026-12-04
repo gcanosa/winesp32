@@ -246,7 +246,6 @@ void draw_spectrum(lv_event_t *e)
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    fill(L, a.x1, a.y1, W, H, LCD);
     for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
     const int bar = (W + 2) / 16;  // 12 px pitch at 190 px: 10 px bar + 2 px gap
     for (int i = 0; i < 16; i++) {
@@ -596,6 +595,9 @@ lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h)
 {
     s_spectrum = canvas_obj(parent, w, h);
     lv_obj_set_pos(s_spectrum, x, y);
+    // Opaque: its 30 fps redraws start here instead of repainting the LCD panel underneath first.
+    lv_obj_set_style_bg_opa(s_spectrum, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_spectrum, rgb(LCD), 0);
     lv_obj_add_event_cb(s_spectrum, draw_spectrum, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) { s_spectrum = nullptr; }, LV_EVENT_DELETE, nullptr);
     static lv_timer_t *timer = lv_timer_create(spectrum_tick, 33, nullptr);
@@ -672,9 +674,21 @@ void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void 
     lv_obj_add_event_cb(ta, [](lv_event_t *) { defer([] { s_done(nullptr); }); }, LV_EVENT_CANCEL, nullptr);
 }
 
+void scrollbar(lv_obj_t *obj)
+{
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(obj, rgb(BTN_TOP), LV_PART_SCROLLBAR);
+    lv_obj_set_style_border_width(obj, 1, LV_PART_SCROLLBAR);
+    lv_obj_set_style_border_color(obj, rgb(EDGE), LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(obj, 5, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(obj, 2, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_ver(obj, 2, LV_PART_SCROLLBAR);
+}
+
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h)
 {
     lv_obj_t *l = panel(parent, x, y, w, h, Bevel::Sunken);
+    scrollbar(l);
     lv_obj_set_scrollable(l, true);
     lv_obj_set_scroll_dir(l, LV_DIR_VER);
     lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);

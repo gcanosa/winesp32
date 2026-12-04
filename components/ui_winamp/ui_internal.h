@@ -57,6 +57,7 @@ void style_textarea(lv_obj_t *ta);
 void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text));
 void defer(void (*fn)());  // run fn after the current event (it may delete the widget that fired it)
 
+void scrollbar(lv_obj_t *obj);  // steel scroll thumb, shown only while the content overflows
 // Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);

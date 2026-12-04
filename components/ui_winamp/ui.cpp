@@ -14,7 +14,6 @@ namespace {
 lv_obj_t *s_main, *s_tv;
 Page s_page = Page::Player;
 lv_obj_t *s_sub;
-lv_group_t *s_sub_group;
 
 constexpr Page CARDS[] = {Page::Player, Page::Weather, Page::News};  // tileview columns, left to right
 
@@ -24,11 +23,9 @@ void close_sub()
 {
     if (!s_sub) return;
     lv_screen_load(s_main);
-    lv_obj_delete_async(s_sub);  // may be called from one of its own buttons
-    lv_group_delete(s_sub_group);
+    lv_obj_delete_async(s_sub);  // may be called from one of its own buttons; its group goes with it (submenu_opened)
     if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), nullptr);
     s_sub = nullptr;
-    s_sub_group = nullptr;
     s_page = tile_page();
 }
 
@@ -47,7 +44,10 @@ void show_tile(int column)
 void submenu_opened(lv_obj_t *scr, lv_group_t *group)
 {
     s_sub = scr;
-    s_sub_group = group;
+    // The group dies with its screen, not in close_sub(): the screen is deleted async, and a net result landing in
+    // between (PL Browse, POD, CFG lookups) still calls lv_group_set_default() on it.
+    lv_obj_add_event_cb(scr, [](lv_event_t *e) { lv_group_delete(static_cast<lv_group_t *>(lv_event_get_user_data(e))); },
+                        LV_EVENT_DELETE, group);
     lv_group_set_default(nullptr);
     if (bsp::encoder()) lv_indev_set_group(bsp::encoder(), group);
     lv_screen_load(scr);

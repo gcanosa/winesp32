@@ -602,8 +602,9 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     if (status().seekable && info.bitrate) {
                         request(Cmd::Seek, {}, resume);  // restarts the session at the right byte offset
                         muted = true;
+                    } else {
+                        ESP_LOGW(TAG, "can't resume at %lu ms: not seekable", (unsigned long)resume);
                     }
-                    ESP_LOGW(TAG, "can't resume at %lu ms: not seekable", (unsigned long)resume);
                 }
             }
             if (muted) continue;

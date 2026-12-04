@@ -406,6 +406,7 @@ lv_obj_t *cfg_open()
     }
     s_body = panel(scr, 5, 54, 470, 226, Bevel::Raised);
     lv_obj_set_scrollable(s_body, true);
+    scrollbar(s_body);
     lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_body, 6, 0);

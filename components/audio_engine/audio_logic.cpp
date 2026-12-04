@@ -215,15 +215,16 @@ void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, u
 {
     if (channels < 1 || sample_rate <= 0 || frames == 0) return;
     // VU: RMS per channel over the whole block.
-    double sum[2] = {0, 0};
+    // Integer sums: the S3 FPU is single precision only, double math here would be soft-float per sample.
+    int64_t sum[2] = {0, 0};
     for (size_t i = 0; i < frames; i++)
         for (int c = 0; c < 2; c++) {
-            const double v = pcm[i * channels + std::min(c, channels - 1)];
+            const int32_t v = pcm[i * channels + std::min(c, channels - 1)];
             sum[c] += v * v;
         }
     // A full-scale sine has RMS 1/sqrt(2); scale so it reads 0 dB.
-    vu_left = to_level(std::sqrt(sum[0] / frames) * std::sqrt(2.0) / 32768.0);
-    vu_right = to_level(std::sqrt(sum[1] / frames) * std::sqrt(2.0) / 32768.0);
+    vu_left = to_level(std::sqrt(double(sum[0]) / frames) * std::sqrt(2.0) / 32768.0);
+    vu_right = to_level(std::sqrt(double(sum[1]) / frames) * std::sqrt(2.0) / 32768.0);
     if (frames < SPECTRUM_WINDOW) return;
 
     // Spectrum: Goertzel per band over a Hann-windowed mono mix. 16 bands x 512 samples is cheaper than an FFT.
@@ -237,20 +238,29 @@ void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, u
         for (int c = 0; c < channels; c++) v += start[i * channels + c];
         mono[i] = float(v) / channels * hann[i];
     }
-    const double nyquist = sample_rate / 2.0;
+    // Band centers 50 Hz .. 16 kHz, log spaced; Goertzel coefficients cached per sample rate (pow/cos are slow here).
+    static int coeff_rate;
+    static float coeff_of[app::SPECTRUM_BANDS];
+    if (coeff_rate != sample_rate) {
+        coeff_rate = sample_rate;
+        for (int b = 0; b < app::SPECTRUM_BANDS; b++) {
+            const double f = 50.0 * std::pow(16000.0 / 50.0, double(b) / (app::SPECTRUM_BANDS - 1));
+            coeff_of[b] = f >= sample_rate / 2.0 ? NAN : float(2 * std::cos(2 * M_PI * f / sample_rate));
+        }
+    }
     for (int b = 0; b < app::SPECTRUM_BANDS; b++) {
-        const double f = 50.0 * std::pow(16000.0 / 50.0, double(b) / (app::SPECTRUM_BANDS - 1));
-        if (f >= nyquist) {
+        const float coeff = coeff_of[b];
+        if (std::isnan(coeff)) {  // above Nyquist
             bands[b] = 0;
             continue;
         }
-        const float coeff = 2 * std::cos(2 * float(M_PI) * float(f / sample_rate));
         float s1 = 0, s2 = 0;
         for (float x : mono) {
             const float s0 = x + coeff * s1 - s2;
             s2 = s1;
             s1 = s0;
         }
+        // double: near coeff = 2 (lowest bands) the three terms almost cancel. 16 per call, cheap enough.
         const double power = std::max(0.0, double(s1) * s1 + double(s2) * s2 - double(coeff) * s1 * s2);
         // A full-scale sine through a Hann window peaks at amplitude N/4.
         bands[b] = to_level(std::sqrt(power) / (SPECTRUM_WINDOW / 4.0) / 32768.0);

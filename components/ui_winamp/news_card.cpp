@@ -190,6 +190,7 @@ void story_open(int index)
 
     s_text = panel(scr, 5, 29, 305, 252, Bevel::Sunken, 2);
     lv_obj_set_scrollable(s_text, true);
+    scrollbar(s_text);
     lv_obj_set_scroll_dir(s_text, LV_DIR_VER);
     lv_obj_set_flex_flow(s_text, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_text, 8, 0);

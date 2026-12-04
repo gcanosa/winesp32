@@ -100,9 +100,13 @@ void refresh(lv_timer_t *)
     seg7_set(s_timer, buf);
 
     static const char *const names[] = {"STOPPED", "CONNECTING", "BUFFERING", "PLAYING", "PAUSED", "RECONNECTING", "ERROR"};
-    set_text(s_state, names[int(st.state)]);
-    lv_obj_set_style_text_color(s_state, rgb(st.state == S::Playing ? GREEN : st.state == S::Error ? RED
-                                             : (st.state == S::Stopped || st.state == S::Paused) ? LABEL : AMBER), 0);
+    static S shown_state = S::Stopped;  // setting a style invalidates even when unchanged: only on a change
+    if (st.state != shown_state) {
+        shown_state = st.state;
+        set_text(s_state, names[int(st.state)]);
+        lv_obj_set_style_text_color(s_state, rgb(st.state == S::Playing ? GREEN : st.state == S::Error ? RED
+                                                 : (st.state == S::Stopped || st.state == S::Paused) ? LABEL : AMBER), 0);
+    }
     const settings::Settings conf = settings::get();
     set_text(s_output, conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S");
 
