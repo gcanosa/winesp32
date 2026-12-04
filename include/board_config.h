@@ -30,7 +30,7 @@ inline constexpr int LCD_V_RES = 320;
 // Panel is natively 320x480 portrait. VERIFY orientation on first boot and flip mirror flags if needed.
 inline constexpr bool LCD_SWAP_XY  = true;
 inline constexpr bool LCD_MIRROR_X = true;
-inline constexpr bool LCD_MIRROR_Y = false;
+inline constexpr bool LCD_MIRROR_Y = true;   // checked on hardware 2026-12-04
 inline constexpr bool LCD_INVERT_COLOR = true;  // IPS panels usually need inversion; VERIFY
 inline constexpr bool LCD_BGR_ORDER    = true;  // VERIFY: swap if red and blue come out swapped
 
@@ -48,7 +48,7 @@ inline constexpr uint8_t TOUCH_I2C_ADDR   = 0x38;         // FT6336 default
 // Touch axes follow the panel's native portrait orientation; VERIFY with a tap test.
 inline constexpr bool TOUCH_SWAP_XY  = true;
 inline constexpr bool TOUCH_MIRROR_X = true;
-inline constexpr bool TOUCH_MIRROR_Y = false;
+inline constexpr bool TOUCH_MIRROR_Y = true;
 
 // ---------------------------------------------------------------- MicroSD: SDMMC 4-bit
 inline constexpr gpio_num_t SD_CLK_PIN = GPIO_NUM_38;

@@ -11,7 +11,8 @@ Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add n
 ## Open questions / verify on hardware
 - [ ] SD data-line order D0..D3 (IO39/41/48/47 listed without mapping); fall back to 1-bit if 4-bit fails.
 - [ ] ES8311 I2C address (0x18 assumed) and battery divider ratio (2.0 assumed).
-- [ ] LCD orientation/mirror/inversion/BGR flags; touch axis flags.
+- [x] LCD orientation/mirror/inversion/BGR flags (MIRROR_Y flipped, checked 2026-12-04).
+- [ ] Touch axis flags: taps land in the wrong place; raw FT6336 range looks smaller than 320x480. Calibrate with a corner test.
 - [x] 7-segment and UI fonts for LVGL: segments drawn as rects (`ui::seg7`), Montserrat + Unscii built-in fonts.
 
 ## Phase 1: Visual prototype (`web/`)
