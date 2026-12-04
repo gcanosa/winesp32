@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 
+#include "countries.h"
+#include "i18n.h"
 #include "lvgl.h"
 #include "pixel_art.h"
 
@@ -31,6 +33,8 @@ inline const lv_font_t *const FONT_BIG = &font_big;
 void init_fonts();
 
 // ------------------------------------------------------------------------------------------------ widgets
+// label(), button(), led_button(), pill() keys, titlebar() titles and text_entry() prompts translate their text
+// (tr(), i18n.h); list_row() and lv_label_set_text() don't, so names from the network are never altered.
 enum class Bevel : uint8_t { Raised, Sunken, Button, Window };  // Button / Window: black edge + 1 px inner bevel
 
 void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // absolute screen coords
@@ -48,6 +52,7 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // togg
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);
+lv_obj_t *flag(lv_obj_t *parent, const Country &c, int scale);  // pixel-art flag, FLAG_H * scale high
 void sprite_set(lv_obj_t *obj, art::Icon icon);
 lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h);  // fed from audio::levels()
 void style_keyboard(lv_obj_t *kb);
@@ -70,6 +75,7 @@ enum class Page : uint8_t { Player, Weather, News, Story, PL, EQ, POD, CFG, WiFi
 lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active);
 
 void nav(Page to);        // title bar buttons, encoder long press
+void apply_language();    // after settings.language changed: redraws the cards and the open menu
 void back();              // close the current submenu (or keyboard) and return to the player
 Page page();
 void set_page(Page p);    // for screens that manage themselves (Wi-Fi setup)

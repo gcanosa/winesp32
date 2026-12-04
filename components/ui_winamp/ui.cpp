@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "bsp.h"
+#include "settings.h"
 #include "ui_internal.h"
 #include "wifi_setup.h"
 
@@ -86,6 +87,7 @@ void back()
 
 void start()
 {
+    set_language(settings::get().language);
     init_fonts();
     s_main = screen();
     s_tv = lv_tileview_create(s_main);
@@ -102,7 +104,26 @@ void start()
     weather_build(weather);
     news_build(news);
     input_init();
+    lv_timer_create([](lv_timer_t *) { apply_language(); }, 1000, nullptr);  // the Web Console can change it too
     lv_screen_load(s_main);
+}
+
+void apply_language()
+{
+    const std::string code = settings::get().language;
+    if (code == app::LANGUAGES[language()].code) return;
+    set_language(code);
+    weather_rebuild();
+    news_rebuild();
+    if (!s_sub || s_page == Page::Story) return;  // the story keeps its text until closed
+    // Rebuild the open menu now: deleting it synchronously runs its LV_EVENT_DELETE cleanup before the new one opens.
+    const Page p = s_page;
+    lv_obj_t *old = s_sub;
+    lv_screen_load(s_main);
+    s_sub = nullptr;
+    lv_obj_delete(old);
+    s_page = tile_page();
+    nav(p);
 }
 
 void open_diagnostics() { nav(Page::Diag); }

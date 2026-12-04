@@ -127,3 +127,12 @@ Builds clean; EQ filters host-tested (`audio_logic_test.cpp`: flat passthrough, 
 - [x] Station directory (radio-browser.info, no key, ~65k stations): PL > Browse tab: Popular / Trending / Top voted, 16 curated genres (`app::RADIO_GENRES`), name search, all filtered by one country (home country first, top 80 by station count); pick = add to Stations + play. Web Console Stations tab: same filters (play / add). `GET /api/stations/search?q&tag&country&order`, `GET /api/stations/countries`, player cmd `add_station`
 - [x] Window chrome: black-edged steel buttons, gold title-bar ridges, window frame on every screen, steel slider knobs with a grip groove, LEDs on toggles (LVGL theme + `winamp.css`)
 - [ ] Verify on hardware: EQ CPU load on core 1 with all bands at 44.1 kHz (audio must not underrun; esp-dsp biquads if it does), audible bands on the speaker, presets, browse a genre in a country + play a found station, countries list loads, new chrome legibility on the panel
+
+## Phase 13: Languages (English / Spanish) and flags on the Weather card
+Builds clean; translations, format arguments, affix handling and the country table host-tested (`components/ui_winamp/test/i18n_test.cpp`); Spanish Web Console checked in a browser against a mock API.
+- [x] `settings.language` (`app::LANGUAGES`: `en`, `es`), set from CFG > Display > LANGUAGE or the Web Console (System tab); the device redraws the cards and the open menu without a reboot
+- [x] `ui::tr()` with the English text as key (`ui_winamp/i18n.cpp`); `label()`, `button()`, `pill()` keys, titles and prompts translate themselves, network text (stations, headlines, cities) never does. Short Spanish words for the fixed-width buttons; title bar PL/EQ/POD/WTH/NEWS/CFG stay Winamp's
+- [x] Weather card: 3x pixel-art flag, city in big amber text and country name (in the UI language) top right; geocoding results in the UI language; weekdays, conditions and news ages translated
+- [x] `tools/gen_flags.py` -> `countries.cpp`: 252 flags (21.5 KB, palette + run-length) and English/Spanish country names from flagcdn.com (public domain); PL > Browse shows country names in the UI language
+- [x] Web Console: dictionary in `console.js` (static page translated at load, script text through `t()`), language selector reloads the page, flag emoji on weather cards
+- [ ] Verify on hardware: every screen in Spanish for clipped labels (CFG rows, tab and PL buttons, player state text), flag colors on the panel, live switch from the Web Console while a menu is open

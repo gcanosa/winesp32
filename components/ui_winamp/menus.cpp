@@ -93,7 +93,7 @@ void browse_show(BView v)
 void run_query(media::StationQuery q, const std::string &what)
 {
     q.country = s_country;
-    s_title = what + "  -  " + (s_country.empty() ? std::string("anywhere") : s_country_name);
+    s_title = tr(what) + "  -  " + (s_country.empty() ? tr("anywhere") : s_country_name);
     s_found.clear();
     s_status = "Loading...";
     browse_show(BView::Results);
@@ -159,7 +159,7 @@ lv_obj_t *button_grid(lv_obj_t *parent)
 
 lv_obj_t *back_row(const std::string &text)
 {
-    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + text).c_str(), "", false);
+    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + tr(text)).c_str(), "", false);
     lv_obj_set_style_text_color(r, rgb(AMBER), 0);
     lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { browse_show(BView::Home); }); }, LV_EVENT_CLICKED, nullptr);
     return r;
@@ -176,7 +176,7 @@ void browse_home(lv_obj_t *&focus)
         const char *text;
         int width;
     };
-    const std::string where = LV_SYMBOL_GPS " " + (s_country.empty() ? std::string("Anywhere") : s_country_name);
+    const std::string where = LV_SYMBOL_GPS " " + (s_country.empty() ? tr("Anywhere") : s_country_name);
     const Quick quick[] = {{LV_SYMBOL_KEYBOARD " Name", 82}, {"Popular", 82}, {"Trending", 82}, {"Top voted", 82}, {where.c_str(), 124}};
     lv_obj_t *top = button_grid(s_pl_list);
     for (int i = 0; i < 5; i++) {
@@ -211,6 +211,12 @@ void browse_home(lv_obj_t *&focus)
     }
 }
 
+std::string local_name(const media::Country &c)  // in the UI language; the directory's English name if unknown
+{
+    const char *name = country_name(c.code);
+    return name ? name : c.name;
+}
+
 int browse_countries(lv_obj_t *&focus)
 {
     focus = back_row("Country filter");
@@ -225,15 +231,15 @@ int browse_countries(lv_obj_t *&focus)
         if (s_countries[i].code != home) order.push_back(i);
     for (int i : order) {
         const bool any = i < 0;
-        const std::string name = any ? "Anywhere" : s_countries[i].name + (s_countries[i].code == home ? "  (home)" : "");
-        const std::string meta = any ? "all countries" : std::to_string(s_countries[i].stations);
+        const std::string name = any ? tr("Anywhere") : local_name(s_countries[i]) + (s_countries[i].code == home ? "  " + tr("(home)") : "");
+        const std::string meta = any ? tr("all countries") : std::to_string(s_countries[i].stations);
         const bool current = any ? s_country.empty() : s_countries[i].code == s_country;
         lv_obj_t *r = list_row(s_pl_list, 0, name.c_str(), meta.c_str(), current);
         if (current) focus = r;
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(intptr_t(lv_event_get_user_data(e)));
             s_country = i < 0 ? "" : s_countries[i].code;
-            s_country_name = i < 0 ? "" : s_countries[i].name;
+            s_country_name = i < 0 ? "" : local_name(s_countries[i]);
             later([] { browse_show(BView::Home); });
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(intptr_t(i)));
     }
@@ -322,7 +328,7 @@ void pod_episodes();
 
 void set_status(const std::string &text, uint32_t color = GREEN)
 {
-    lv_label_set_text(s_pod_status, text.c_str());
+    lv_label_set_text(s_pod_status, tr(text).c_str());
     lv_obj_set_style_text_color(s_pod_status, rgb(color), 0);
 }
 
@@ -383,13 +389,13 @@ void open_show(const media::Podcast &p)
     s_show = p;
     s_episodes.clear();
     pod_episodes();
-    set_status("Loading " + p.title + "...");
+    set_status(trf("Loading %s...", p.title.c_str()));
     auto feed = std::make_shared<media::Feed>();
     auto error = std::make_shared<std::string>();
     auto ok = std::make_shared<bool>();
     run([feed, error, ok, url = p.feed_url] { *ok = media::fetch_feed(url, *feed, error.get()); },
         [feed, error, ok] {
-            if (!*ok) return set_status("Could not load feed: " + *error, AMBER);
+            if (!*ok) return set_status(trf("Could not load feed: %s", error->c_str()), AMBER);
             if (s_show.title.empty()) s_show.title = feed->title;  // manual RSS URL
             if (s_show.author.empty()) s_show.author = feed->author;
             s_episodes = std::move(feed->episodes);
@@ -402,7 +408,7 @@ void search(const std::string &query)
     if (query.empty()) return pod_home();
     s_results.clear();
     pod_home();
-    set_status("Searching \"" + query + "\"...");
+    set_status(trf("Searching \"%s\"...", query.c_str()));
     auto res = std::make_shared<std::vector<media::Podcast>>();
     auto error = std::make_shared<std::string>();
     run([res, error, query, dir = s_dir] { *res = media::search(query, dir, error.get()); },
@@ -455,7 +461,7 @@ void pod_home()
             });
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
-    set_status(results ? std::to_string(shows.size()) + " results" : shows.empty() ? "Search a directory, or add a feed by URL." : "SUBSCRIPTIONS");
+    set_status(results ? trf("%d results", int(shows.size())) : shows.empty() ? "Search a directory, or add a feed by URL." : "SUBSCRIPTIONS");
     lv_group_set_default(nullptr);
 }
 
@@ -470,7 +476,7 @@ void pod_episodes()
         lv_obj_t *label = lv_obj_get_child(lv_event_get_target_obj(e), 0);
         if (media::subscribed(s_show.feed_url)) media::unsubscribe(s_show.feed_url);
         else if (!s_show.title.empty()) media::subscribe(s_show);
-        lv_label_set_text(label, media::subscribed(s_show.feed_url) ? "Unsubscribe" : "Subscribe");
+        lv_label_set_text(label, tr(media::subscribed(s_show.feed_url) ? "Unsubscribe" : "Subscribe").c_str());
     }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *title = label(bar, s_show.title.c_str(), AMBER, FONT_UI);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
@@ -491,7 +497,7 @@ void pod_episodes()
             later(back);
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
-    if (!s_episodes.empty()) set_status(s_show.author + (s_show.author.empty() ? "" : "  -  ") + std::to_string(s_episodes.size()) + " episodes");
+    if (!s_episodes.empty()) set_status(s_show.author + (s_show.author.empty() ? "" : "  -  ") + trf("%d episodes", int(s_episodes.size())));
     lv_group_set_default(nullptr);
 }
 

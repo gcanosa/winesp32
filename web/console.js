@@ -17,6 +17,78 @@ const clock = ms => {
   const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
 };
+// ------------------------------------------------------------------------------------------------- i18n
+// English text is the key (same rule as ui_winamp/i18n.cpp). The static page is translated once at load, before any
+// device data is shown, so station names and headlines are never touched; script text goes through t() / tf().
+// Changing the language saves it on the device (settings.language, shared with the screen) and reloads the page.
+const LANG = {
+  es: {
+    'Player': 'Reproductor', 'Stations': 'Emisoras', 'Weather': 'Clima', 'News': 'Noticias', 'System': 'Sistema',
+    'STOPPED': 'PARADO', 'CONNECTING': 'CONECTANDO', 'BUFFERING': 'CARGANDO', 'PLAYING': 'SONANDO', 'PAUSED': 'PAUSA',
+    'RECONNECTING': 'RECONEXIÓN', 'OFFLINE': 'SIN RED', 'STEREO': 'ESTÉREO', 'BUFFER': 'BÚFER', 'VOLUME': 'VOLUMEN',
+    'PLAY URL': 'URL', 'Play': 'Reproducir', 'EQUALIZER': 'ECUALIZADOR', 'Presets...': 'Presets...', 'Flat': 'Plano',
+    'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
+    'Save list': 'Guardar lista', '+ Add': '+ Agregar', 'Export M3U': 'Exportar M3U', 'Export JSON': 'Exportar JSON',
+    'Import': 'Importar', 'Favorite': 'Favorita', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
+    'New station': 'Nueva emisora', '%d stations added': '%d emisoras agregadas',
+    'DISCOVER STATIONS (radio-browser.info)': 'DESCUBRIR EMISORAS (radio-browser.info)', 'Trending': 'Tendencia',
+    'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
+    'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
+    '%d stations: play adds it to the list, + only adds it.': '%d emisoras: ▶ la agrega a la lista y la reproduce, + solo la agrega.',
+    'Playing; added to the list.': 'Sonando; agregada a la lista.', 'Added to the list.': 'Agregada a la lista.',
+    'Electronic': 'Electrónica', 'Latin': 'Latina', 'Oldies': 'Del recuerdo', '80s': 'Los 80',
+    'Search podcasts': 'Buscar podcasts', 'Search': 'Buscar', 'Or a feed URL: https://.../rss': 'O la URL de un feed: https://.../rss',
+    'Open feed': 'Abrir feed', 'SUBSCRIPTIONS': 'SUSCRIPCIONES', 'Subscribe': 'Suscribir', 'Unsubscribe': 'Desuscribir',
+    'HISTORY': 'HISTORIAL', 'radio': 'radio', 'Nothing here yet: search above.': 'Nada por aquí: busca arriba.',
+    'RESULTS FOR "%s"': 'RESULTADOS DE "%s"', 'Loading feed...': 'Cargando feed...', '%d episodes': '%d episodios',
+    'UNITS': 'UNIDADES', 'REFRESH': 'ACTUALIZAR', 'Refresh now': 'Actualizar ya', 'HOME': 'UBICACIÓN', 'Auto-IP': 'IP auto',
+    'Locate now': 'Ubicar', 'ADD CITY': 'AGREGAR CIUDAD', 'City name': 'Nombre de la ciudad', 'feels': 'sensación',
+    'no data yet': 'sin datos', 'No cities yet.': 'Sin ciudades.', 'Click a place to add it.': 'Toca un lugar para agregarlo.',
+    'Added; fetching...': 'Agregada; descargando...', 'CODE %s': 'CÓDIGO %s',
+    'CLEAR': 'DESPEJADO', 'MAINLY CLEAR': 'CASI DESPEJADO', 'PARTLY CLOUDY': 'ALGO NUBLADO', 'OVERCAST': 'NUBLADO', 'FOG': 'NIEBLA',
+    'RIME FOG': 'NIEBLA HELADA', 'DRIZZLE': 'LLOVIZNA', 'FREEZING DRIZZLE': 'LLOVIZNA HELADA', 'RAIN': 'LLUVIA',
+    'HEAVY RAIN': 'LLUVIA FUERTE', 'FREEZING RAIN': 'LLUVIA HELADA', 'SNOW': 'NIEVE', 'HEAVY SNOW': 'NEVADA FUERTE',
+    'SNOW GRAINS': 'GRANOS DE NIEVE', 'SHOWERS': 'CHUBASCOS', 'HEAVY SHOWERS': 'CHUBASCOS FUERTES', 'SNOW SHOWERS': 'NEVADAS',
+    'THUNDERSTORM': 'TORMENTA', 'STORM + HAIL': 'TORMENTA + GRANIZO',
+    'MON': 'LUN', 'TUE': 'MAR', 'WED': 'MIÉ', 'THU': 'JUE', 'FRI': 'VIE', 'SAT': 'SÁB', 'SUN': 'DOM',
+    'ADD FEED': 'AGREGAR FUENTE', 'https://example.com/rss.xml (RSS or Atom)': 'https://ejemplo.com/rss.xml (RSS o Atom)',
+    'Add': 'Agregar', 'HEADLINES': 'TITULARES', 'NEW marks': 'marcar NUEVAS', 'Mark all read': 'Marcar todo leído',
+    'No feeds yet: add an RSS or Atom URL above.': 'Sin fuentes: agrega una URL RSS o Atom arriba.',
+    'HEADLINES (%d)': 'TITULARES (%d)', 'NEW': 'NUEVO', 'No headlines yet.': 'Sin titulares todavía.',
+    'Checking the feed...': 'Revisando la fuente...', 'Not added: %s': 'No se agregó: %s',
+    'Added; fetching headlines...': 'Agregada; descargando titulares...', 'Remove this feed?': '¿Quitar esta fuente?',
+    'Refreshing...': 'Actualizando...', 'now': 'ahora', 'Jan': 'Ene', 'Apr': 'Abr', 'Aug': 'Ago', 'Dec': 'Dic',
+    'Scan': 'Buscar', 'SSID (hidden networks too)': 'SSID (también redes ocultas)', 'Password': 'Clave', 'Connect': 'Conectar',
+    'Scanning...': 'Buscando...', 'open': 'abierta', 'No networks found.': 'No hay redes.',
+    'Connecting... the device may get a new IP address.': 'Conectando... el equipo puede cambiar de dirección IP.',
+    'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO',
+    'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
+    'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
+    'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'Off': 'No',
+    'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'API key': 'Clave API', 'API secret': 'Secreto API',
+    'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
+    'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
+    'Flash %s (%d KB) and reboot?': '¿Grabar %s (%d KB) y reiniciar?', 'Done, rebooting. Reload in ~20 s.': 'Listo, reiniciando. Recarga en ~20 s.',
+    'Upload failed': 'Falló la subida', 'Uploading (playback stopped)...': 'Subiendo (reproducción detenida)...',
+  },
+};
+let dict = {};
+const t = s => dict[s] ?? s;
+const tf = (s, ...args) => t(s).replace(/%[sd]/g, () => args.shift());
+const tAge = a => a.includes(' ') ? a.replace(/ (\S+)$/, (_, m) => ' ' + t(m)) : t(a);  // "now", "5m", "12 Jan"
+const flagEmoji = cc => /^[A-Z]{2}$/i.test(cc || '') ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 127397 + c.charCodeAt())) : '';
+function translatePage() {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    const key = n.nodeValue.trim();
+    if (key && dict[key]) n.nodeValue = n.nodeValue.replace(key, dict[key]);
+  }
+  document.querySelectorAll('[placeholder], [title]').forEach(el => {
+    if (dict[el.placeholder]) el.placeholder = dict[el.placeholder];
+    if (dict[el.title]) el.title = dict[el.title];
+  });
+}
+
 const row = (num, name, meta, extra = '', cls = '') =>
   `<div class="row ${cls}">${num ? `<span class="num">${num}.</span>` : ''}<span class="name">${esc(name)}</span><span class="meta">${meta}</span>${extra}</div>`;
 
@@ -54,7 +126,7 @@ const EQP = { Flat: [0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], Rock: [-3, [5, 3, -2, -
   Loudness: [-5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]] };
 let eq = { on: false, preamp: 0, bands: Array(10).fill(0) }, eqTimer;
 $('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col ${i ? '' : 'pre'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>`).join('');
-$('eqPreset').innerHTML += Object.keys(EQP).map(n => `<option>${n}</option>`).join('');
+const fillPresets = () => { $('eqPreset').innerHTML += Object.keys(EQP).map(n => `<option value="${n}">${t(n)}</option>`).join(''); };
 function drawEq() {
   $('eqOn').classList.toggle('on', eq.on);
   document.querySelectorAll('[data-eq]').forEach(r => {
@@ -74,12 +146,12 @@ $('eqPreset').onchange = e => {
 async function loadEq() { const s = await api('/api/settings'); eq = { on: !!s.eq_on, preamp: s.eq_preamp || 0, bands: s.eq_bands || Array(10).fill(0) }; drawEq(); }
 
 async function poll() {
-  try { dev = await api('/api/status'); } catch { $('state').textContent = 'OFFLINE'; return; }
+  try { dev = await api('/api/status'); } catch { $('state').textContent = t('OFFLINE'); return; }
   const a = dev.audio, n = dev.now, w = dev.wifi, s = dev.system;
   const active = !['stopped', 'paused', 'error'].includes(a.state);
   $('glyph').innerHTML = a.state === 'paused' ? '&#10074;&#10074;' : active ? '&#9654;' : '&#9632;';
   $('time').textContent = clock(a.position_ms);
-  $('state').textContent = a.state.toUpperCase();
+  $('state').textContent = t(a.state.toUpperCase());
   $('state').className = a.state === 'playing' ? 'green' : a.state === 'error' ? 'red' : active ? 'amber' : 'label';
   const radio = n.mode === 'radio';
   let text = radio ? `${n.station + 1}. ${n.title}` : n.title;
@@ -90,7 +162,7 @@ async function poll() {
   $('dur').textContent = a.duration_ms ? `${clock(a.position_ms)} / ${clock(a.duration_ms)}` : '';
   $('kbps').textContent = a.bitrate_kbps ? a.bitrate_kbps + ' kbps' : '--- kbps';
   $('khz').textContent = a.sample_rate ? Math.round(a.sample_rate / 1000) + ' kHz' : '-- kHz';
-  $('chan').textContent = !a.channels ? '-----' : a.channels === 1 ? 'MONO' : 'STEREO';
+  $('chan').textContent = !a.channels ? '-----' : a.channels === 1 ? 'MONO' : t('STEREO');
   $('codec').textContent = a.codec || '---';
   $('buf').style.width = a.buffer_percent + '%';
   $('mode').textContent = radio ? 'RADIO' : 'PODCAST';
@@ -100,13 +172,13 @@ async function poll() {
   if (document.activeElement !== $('vol')) {
     $('vol').value = a.volume; $('vol').style.setProperty('--p', a.volume + '%'); $('volv').textContent = a.volume;
   }
-  $('wifiMini').textContent = w.state === 'connected' ? `WIFI ${w.rssi}dBm` : w.state.toUpperCase();
+  $('wifiMini').textContent = w.state === 'connected' ? `WIFI ${w.rssi}dBm` : t(w.state.toUpperCase());
   $('verMini').textContent = s.version;
   $('wSsid').textContent = w.ssid || '-'; $('wIp').textContent = w.ip || '-'; $('wRssi').textContent = w.state === 'connected' ? w.rssi + ' dBm' : w.state;
   $('sVer').textContent = s.version; $('sSlot').textContent = s.slot;
   $('sHeap').textContent = `${Math.round(s.heap / 1024)} KB (min ${Math.round(s.heap_min / 1024)})`;
   $('sPsram').textContent = (s.psram / 1048576).toFixed(1) + ' MB';
-  $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.sd ? 'YES' : 'NO';
+  $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.sd ? t('YES') : 'NO';
   $('sPwr').textContent = s.power === 'battery' ? s.battery_percent + '%' : '5V';
   if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); }
 }
@@ -141,7 +213,7 @@ function drawStations() {
     <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></td></tr>`).join('');
 }
 async function loadStations() { stations = (await api('/api/stations')).stations || []; drawStations(); loadCountries(); }
-$('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = 'unsaved changes'; };
+$('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = t('unsaved changes'); };
 $('stTable').onclick = e => {
   const act = e.target.dataset.act; if (!act) return;
   const i = +e.target.closest('tr').dataset.i;
@@ -150,17 +222,17 @@ $('stTable').onclick = e => {
   if (act === 'del') stations.splice(i, 1);
   if (act === 'up' && i > 0) [stations[i - 1], stations[i]] = [stations[i], stations[i - 1]];
   if (act === 'down' && i < stations.length - 1) [stations[i + 1], stations[i]] = [stations[i], stations[i + 1]];
-  drawStations(); $('stMsg').textContent = 'unsaved changes';
+  drawStations(); $('stMsg').textContent = t('unsaved changes');
 };
-$('stAdd').onclick = () => { stations.push({ name: 'New station', url: 'http://', genre: '', country: '', favorite: false }); drawStations(); };
+$('stAdd').onclick = () => { stations.push({ name: t('New station'), url: 'http://', genre: '', country: '', favorite: false }); drawStations(); };
 $('stSave').onclick = async () => {
   const r = await api('/api/stations', { stations: stations.filter(s => s.url.includes('://')) }, 'PUT');
-  $('stMsg').textContent = r.error || 'saved'; loadStations();
+  $('stMsg').textContent = r.error || t('saved'); loadStations();
 };
 // Same curated genres as app::RADIO_GENRES; any mix of name, genre, country and order (nothing = most played anywhere).
 const GENRES = { Pop: 'pop', Rock: 'rock', Jazz: 'jazz', Classical: 'classical', Electronic: 'electronic', Chillout: 'chillout', Ambient: 'ambient',
   'Hip-hop': 'hip hop', Latin: 'latin', Oldies: 'oldies', '80s': '80s', Metal: 'metal', Country: 'country', Blues: 'blues', Reggae: 'reggae', News: 'news' };
-$('rbTag').innerHTML += Object.entries(GENRES).map(([l, t]) => `<option value="${t}">${l}</option>`).join('');
+const fillGenres = () => { $('rbTag').innerHTML += Object.entries(GENRES).map(([l, tag]) => `<option value="${tag}">${t(l)}</option>`).join(''); };
 let found = [], rbOrder = 'popular', rbCountries = false;
 $('rbOrder').onclick = e => { const b = e.target.closest('[data-o]'); if (!b) return; rbOrder = b.dataset.o;
   document.querySelectorAll('#rbOrder .btn').forEach(x => x.classList.toggle('on', x === b)); $('rbSearch').onclick(); };
@@ -172,10 +244,10 @@ async function loadCountries() {
 }
 $('rbSearch').onclick = async () => {
   const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder });
-  $('rbMsg').textContent = 'Searching...'; $('rbList').innerHTML = '';
+  $('rbMsg').textContent = t('Searching...'); $('rbList').innerHTML = '';
   const r = await api('/api/stations/search?' + p);
   found = r.results || [];
-  $('rbMsg').textContent = r.error || `${found.length} stations: play adds it to the list, + only adds it.`;
+  $('rbMsg').textContent = r.error || tf('%d stations: play adds it to the list, + only adds it.', found.length);
   $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
     `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
 };
@@ -183,46 +255,46 @@ $('rbQ').onkeydown = e => e.key === 'Enter' && $('rbSearch').onclick();
 $('rbList').onclick = async e => {
   const b = e.target.closest('[data-rb]'); if (!b) return;
   const r = await api('/api/player', { cmd: 'add_station', station: found[+b.dataset.i], value: +b.dataset.rb });
-  $('rbMsg').textContent = r.error || (b.dataset.rb === '1' ? 'Playing; added to the list.' : 'Added to the list.');
+  $('rbMsg').textContent = r.error || t(b.dataset.rb === '1' ? 'Playing; added to the list.' : 'Added to the list.');
   loadStations(); poll();
 };
 $('stImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const r = await api('/api/stations/import', await f.text());
-  $('stMsg').textContent = r.error || `${r.added} stations added`; e.target.value = ''; loadStations();
+  $('stMsg').textContent = r.error || tf('%d stations added', r.added); e.target.value = ''; loadStations();
 };
 
 // --------------------------------------------------------------------------------------------- podcasts
 let podList = [], podShow = null, podEpisodes = [], podSubscribed = false;
 async function loadPodcasts() {
   const p = await api('/api/podcasts');
-  if (!podList.searched) { podList = p.subscriptions || []; drawPodList('SUBSCRIPTIONS'); }
-  $('histList').innerHTML = (p.history || []).map(h => row(0, h.title, esc(h.podcast || 'radio') + (h.resume_ms ? ' &#9654;' + clock(h.resume_ms) : ''))).join('');
+  if (!podList.searched) { podList = p.subscriptions || []; drawPodList(t('SUBSCRIPTIONS')); }
+  $('histList').innerHTML = (p.history || []).map(h => row(0, h.title, esc(h.podcast || t('radio')) + (h.resume_ms ? ' &#9654;' + clock(h.resume_ms) : ''))).join('');
 }
 function drawPodList(title) {
   $('podListTitle').textContent = title;
-  $('podList').innerHTML = podList.map((p, i) => row(i + 1, p.title, esc(p.author) + (p.subscribed ? ' &#10003;' : ''))).join('') || '<div class="row muted">Nothing here yet: search above.</div>';
+  $('podList').innerHTML = podList.map((p, i) => row(i + 1, p.title, esc(p.author) + (p.subscribed ? ' &#10003;' : ''))).join('') || `<div class="row muted">${t('Nothing here yet: search above.')}</div>`;
 }
 $('podList').onclick = e => { const r = e.target.closest('.row'); const p = r && podList[[...r.parentNode.children].indexOf(r)]; p && openFeed(p); };
 $('podSearch').onclick = async () => {
   const q = $('podQ').value.trim(); if (!q) return;
-  $('podMsg').textContent = 'Searching...';
+  $('podMsg').textContent = t('Searching...');
   const r = await api(`/api/podcasts/search?dir=${$('podDir').value}&q=${encodeURIComponent(q)}`);
   podList = r.results || []; podList.searched = true;
-  $('podMsg').textContent = r.error || ''; drawPodList(`RESULTS FOR "${q.toUpperCase()}"`);
+  $('podMsg').textContent = r.error || ''; drawPodList(tf('RESULTS FOR "%s"', q.toUpperCase()));
 };
 $('podQ').onkeydown = e => e.key === 'Enter' && $('podSearch').onclick();
 $('podOpen').onclick = () => $('podFeed').value && openFeed({ feed_url: $('podFeed').value.trim(), title: '', author: '', image: '' });
 async function openFeed(p) {
-  $('podMsg').textContent = 'Loading feed...';
+  $('podMsg').textContent = t('Loading feed...');
   const r = await api('/api/podcasts/feed?url=' + encodeURIComponent(p.feed_url));
   if (r.error) { $('podMsg').textContent = r.error; return; }
   $('podMsg').textContent = '';
   podShow = { ...r.podcast, title: p.title || r.podcast.title, author: p.author || r.podcast.author, image: p.image || '' };
   podEpisodes = r.episodes; podSubscribed = r.subscribed;
   $('epBox').style.display = '';
-  $('epTitle').textContent = `${podShow.title} - ${podEpisodes.length} episodes`;
-  $('epSub').textContent = podSubscribed ? 'Unsubscribe' : 'Subscribe';
+  $('epTitle').textContent = `${podShow.title} - ${tf('%d episodes', podEpisodes.length)}`;
+  $('epSub').textContent = t(podSubscribed ? 'Unsubscribe' : 'Subscribe');
   $('epList').innerHTML = podEpisodes.map((e, i) => row(i + 1, e.title,
     (e.resume_ms ? `<span class="res"><i style="width:${e.duration_s ? Math.min(100, e.resume_ms / 10 / e.duration_s) : 50}%"></i></span> ` : '') +
     esc(e.date) + (e.duration_s ? ' ' + Math.round(e.duration_s / 60) + 'm' : ''))).join('');
@@ -234,7 +306,7 @@ $('epList').onclick = e => {
 };
 $('epSub').onclick = async () => {
   await api('/api/podcasts', { cmd: podSubscribed ? 'unsubscribe' : 'subscribe', podcast: podShow });
-  podSubscribed = !podSubscribed; $('epSub').textContent = podSubscribed ? 'Unsubscribe' : 'Subscribe';
+  podSubscribed = !podSubscribed; $('epSub').textContent = t(podSubscribed ? 'Unsubscribe' : 'Subscribe');
   if (!podList.searched) loadPodcasts();
 };
 
@@ -252,12 +324,12 @@ async function loadWeather() {
   $('wxRefresh').value = wx.refresh_min >= 60 ? '60' : '30';
   $('wxLocate').classList.toggle('dis', !wx.home_auto_ip);
   $('wxCities').innerHTML = (wx.cities || []).map((c, i) => `<div class="sunken bev2 city">
-    <div class="rowf"><span class="amber grow">${esc(c.name)}${c.country ? ', ' + esc(c.country) : ''}${c.home ? ' - HOME' : ''}</span>
+    <div class="rowf"><span class="amber grow">${flagEmoji(c.country)} ${esc(c.name)}${c.country ? ', ' + esc(c.country) : ''}${c.home ? ' &#8962;' : ''}</span>
     ${c.home && wx.home_auto_ip ? '' : `<button class="btn" data-rm="${i}">X</button>`}</div>
-    ${c.valid ? `<div class="t">${deg(c.temp_c, wx.fahrenheit)}</div><div class="green">${WMO[c.code] || 'CODE ' + c.code}</div>
-    <div class="muted">feels ${deg(c.feels_c, wx.fahrenheit)} · ${c.humidity}% · ${Math.round(wx.fahrenheit ? c.wind_kmh * 0.621 : c.wind_kmh)} ${wx.fahrenheit ? 'mph' : 'km/h'} · ${esc(c.updated)}</div>
-    <div class="muted">${c.days.map(d => `${d.dow} <span class="amber">${Math.round(wx.fahrenheit ? d.hi_c * 9 / 5 + 32 : d.hi_c)}°</span>/${Math.round(wx.fahrenheit ? d.lo_c * 9 / 5 + 32 : d.lo_c)}°`).join(' · ')}</div>`
-    : '<div class="muted">no data yet</div>'}</div>`).join('') || '<div class="muted">No cities yet.</div>';
+    ${c.valid ? `<div class="t">${deg(c.temp_c, wx.fahrenheit)}</div><div class="green">${WMO[c.code] ? t(WMO[c.code]) : tf('CODE %s', c.code)}</div>
+    <div class="muted">${t('feels')} ${deg(c.feels_c, wx.fahrenheit)} · ${c.humidity}% · ${Math.round(wx.fahrenheit ? c.wind_kmh * 0.621 : c.wind_kmh)} ${wx.fahrenheit ? 'mph' : 'km/h'} · ${esc(c.updated)}</div>
+    <div class="muted">${c.days.map(d => `${t(d.dow)} <span class="amber">${Math.round(wx.fahrenheit ? d.hi_c * 9 / 5 + 32 : d.hi_c)}°</span>/${Math.round(wx.fahrenheit ? d.lo_c * 9 / 5 + 32 : d.lo_c)}°`).join(' · ')}</div>`
+    : `<div class="muted">${t('no data yet')}</div>`}</div>`).join('') || `<div class="muted">${t('No cities yet.')}</div>`;
 }
 const settingsPost = body => api('/api/settings', body);
 document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => settingsPost({ fahrenheit: b.dataset.f === '1' }).then(loadWeather));
@@ -268,16 +340,16 @@ $('wxLocate').onclick = () => api('/api/weather', { cmd: 'locate' }).then(() => 
 $('wxCities').onclick = e => e.target.dataset.rm && api('/api/weather', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadWeather);
 $('wxSearch').onclick = async () => {
   const q = $('wxQ').value.trim(); if (!q) return;
-  $('wxMsg').textContent = 'Searching...';
+  $('wxMsg').textContent = t('Searching...');
   const r = await api('/api/weather/search?q=' + encodeURIComponent(q));
-  places = r.results || []; $('wxMsg').textContent = r.error || 'Click a place to add it.';
-  $('wxResults').innerHTML = places.map((p, i) => row(i + 1, `${p.name}${p.region ? ', ' + p.region : ''}`, esc(p.country))).join('');
+  places = r.results || []; $('wxMsg').textContent = r.error || t('Click a place to add it.');
+  $('wxResults').innerHTML = places.map((p, i) => row(i + 1, `${p.name}${p.region ? ', ' + p.region : ''}`, flagEmoji(p.country) + ' ' + esc(p.country))).join('');
 };
 $('wxQ').onkeydown = e => e.key === 'Enter' && $('wxSearch').onclick();
 $('wxResults').onclick = async e => {
   const r = e.target.closest('.row'); if (!r) return;
   const res = await api('/api/weather', { cmd: 'add', place: places[[...r.parentNode.children].indexOf(r)] });
-  $('wxMsg').textContent = res.error || 'Added; fetching...'; $('wxResults').innerHTML = '';
+  $('wxMsg').textContent = res.error || t('Added; fetching...'); $('wxResults').innerHTML = '';
   loadWeather(); setTimeout(loadWeather, 4000);
 };
 
@@ -291,27 +363,27 @@ async function loadNews() {
   $('nwAdd').classList.toggle('dis', feeds.length >= news.max_feeds);
   $('nwFeeds').innerHTML = feeds.map((f, i) => row(i + 1, f.name,
     (f.ok ? `&#10003; ${f.items}` : f.fetched ? `<span class="amber">${esc(f.error)}</span>` : '--') + ` <span class="muted">${esc(f.url)}</span>`,
-    `<button class="btn" data-rm="${i}">X</button>`)).join('') || '<div class="row muted">No feeds yet: add an RSS or Atom URL above.</div>';
-  $('nwTitle').textContent = `HEADLINES (${items.length})`;
-  $('nwItems').innerHTML = items.map(it => `<div class="row"><span class="meta"><span class="amber">${esc(it.source.toUpperCase())}</span> ${esc(it.age)}${news.mark_new && it.fresh ? ' <b class="new">NEW</b>' : ''}</span>
+    `<button class="btn" data-rm="${i}">X</button>`)).join('') || `<div class="row muted">${t('No feeds yet: add an RSS or Atom URL above.')}</div>`;
+  $('nwTitle').textContent = tf('HEADLINES (%d)', items.length);
+  $('nwItems').innerHTML = items.map(it => `<div class="row"><span class="meta"><span class="amber">${esc(it.source.toUpperCase())}</span> ${esc(tAge(it.age))}${news.mark_new && it.fresh ? ` <b class="new">${t('NEW')}</b>` : ''}</span>
     <a href="${esc(safeLink(it.link))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`).join('')
-    || '<div class="row muted">No headlines yet.</div>';
+    || `<div class="row muted">${t('No headlines yet.')}</div>`;
 }
 $('nwAdd').onclick = async () => {
   const url = $('nwUrl').value.trim(); if (!url) return;
-  $('nwMsg').textContent = 'Checking the feed...';
+  $('nwMsg').textContent = t('Checking the feed...');
   const r = await api('/api/news', { cmd: 'add', url });
-  $('nwMsg').textContent = r.error ? 'Not added: ' + r.error : 'Added; fetching headlines...';
+  $('nwMsg').textContent = r.error ? tf('Not added: %s', r.error) : t('Added; fetching headlines...');
   if (!r.error) { $('nwUrl').value = ''; setTimeout(loadNews, 5000); }
   loadNews();
 };
 $('nwUrl').onkeydown = e => e.key === 'Enter' && $('nwAdd').onclick();
-$('nwFeeds').onclick = e => e.target.dataset.rm && confirm('Remove this feed?') && api('/api/news', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadNews);
+$('nwFeeds').onclick = e => e.target.dataset.rm && confirm(t('Remove this feed?')) && api('/api/news', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadNews);
 $('nwRefresh').onchange = e => settingsPost({ news_refresh_min: +e.target.value });
 $('nwMax').onchange = e => settingsPost({ news_max_items: +e.target.value }).then(() => setTimeout(loadNews, 4000));
 $('nwMarks').onchange = e => settingsPost({ news_mark_new: e.target.checked }).then(loadNews);
 $('nwRefreshNow').onclick = () => {
-  $('nwMsg').textContent = 'Refreshing...';
+  $('nwMsg').textContent = t('Refreshing...');
   api('/api/news', { cmd: 'refresh' }).then(() => setTimeout(() => { $('nwMsg').textContent = ''; loadNews(); }, 5000));
 };
 $('nwRead').onclick = () => api('/api/news', { cmd: 'viewed' }).then(loadNews);
@@ -331,28 +403,39 @@ document.querySelectorAll('[data-set]').forEach(el => el.onchange = () => {
 });
 document.querySelector('[data-set=brightness]').oninput = e => e.target.style.setProperty('--p', e.target.value + '%');
 $('wScan').onclick = async () => {
-  $('wList').innerHTML = '<div class="row">Scanning...</div>';
+  $('wList').innerHTML = `<div class="row">${t('Scanning...')}</div>`;
   const r = await api('/api/wifi/scan');
-  $('wList').innerHTML = (r.networks || []).map(n => row(0, n.ssid, `${n.rssi} dBm ${n.secure ? '&#128274;' : 'open'}`)).join('') || '<div class="row">No networks found.</div>';
+  $('wList').innerHTML = (r.networks || []).map(n => row(0, n.ssid, `${n.rssi} dBm ${n.secure ? '&#128274;' : t('open')}`)).join('') || `<div class="row">${t('No networks found.')}</div>`;
 };
 $('wList').onclick = e => { const r = e.target.closest('.row'); if (r?.querySelector('.name')) { $('wName').value = r.querySelector('.name').textContent; $('wPass').focus(); } };
 $('wJoin').onclick = async () => {
   const r = await api('/api/wifi', { ssid: $('wName').value, password: $('wPass').value });
-  $('wMsg').textContent = r.error || 'Connecting... the device may get a new IP address.';
+  $('wMsg').textContent = r.error || t('Connecting... the device may get a new IP address.');
 };
-$('reboot').onclick = () => confirm('Reboot the device?') && api('/api/reboot', {}).then(() => $('otaMsg').textContent = 'Rebooting...');
+$('reboot').onclick = () => confirm(t('Reboot the device?')) && api('/api/reboot', {}).then(() => $('otaMsg').textContent = t('Rebooting...'));
 $('otaGo').onclick = () => {
   const f = $('otaFile').files[0]; if (!f) return;
-  if (!confirm(`Flash ${f.name} (${Math.round(f.size / 1024)} KB) and reboot?`)) return;
+  if (!confirm(tf('Flash %s (%d KB) and reboot?', f.name, Math.round(f.size / 1024)))) return;
   const x = new XMLHttpRequest();
   x.open('POST', '/api/ota');
   x.upload.onprogress = e => { $('otaProg').value = e.loaded * 100 / e.total; };
-  x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} $('otaMsg').textContent = j.error || 'Done, rebooting. Reload in ~20 s.'; };
-  x.onerror = () => { $('otaMsg').textContent = 'Upload failed'; };
-  $('otaMsg').textContent = 'Uploading (playback stopped)...';
+  x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} $('otaMsg').textContent = j.error || t('Done, rebooting. Reload in ~20 s.'); };
+  x.onerror = () => { $('otaMsg').textContent = t('Upload failed'); };
+  $('otaMsg').textContent = t('Uploading (playback stopped)...');
   x.send(f);
 };
 
-poll();
-loadEq();
-setInterval(poll, 1000);
+$('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => location.reload());
+
+(async () => {
+  const lang = (await api('/api/settings').catch(() => ({}))).language || 'en';
+  dict = LANG[lang] || {};
+  document.documentElement.lang = lang;
+  $('lang').value = lang;
+  translatePage();
+  fillPresets();
+  fillGenres();
+  poll();
+  loadEq();
+  setInterval(poll, 1000);
+})();

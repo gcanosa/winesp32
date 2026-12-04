@@ -447,7 +447,7 @@ lv_obj_t *hbox(lv_obj_t *parent, int gap)
 lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color, const lv_font_t *font)
 {
     lv_obj_t *l = lv_label_create(parent);
-    lv_label_set_text(l, text);
+    lv_label_set_text(l, text ? tr(text).c_str() : "");
     lv_obj_set_style_text_color(l, rgb(color), 0);
     lv_obj_set_style_text_font(l, font, 0);
     return l;
@@ -467,7 +467,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font
     lv_obj_set_ext_click_area(b, 3);
     if (text) {
         lv_obj_t *l = lv_label_create(b);
-        lv_label_set_text(l, text);
+        lv_label_set_text(l, tr(text).c_str());
         lv_obj_set_style_text_font(l, font, 0);
         lv_obj_center(l);
     }
@@ -522,7 +522,7 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)
         fill(L, a.x1, a.y1, 1, 6, 0x000000);
     }, LV_EVENT_DRAW_MAIN, nullptr);
     lv_obj_t *l = lv_label_create(b);  // inherits the button's color: green while checked
-    lv_label_set_text(l, text);
+    lv_label_set_text(l, tr(text).c_str());
     lv_obj_set_style_text_font(l, FONT_SMALL, 0);
     return b;
 }
@@ -560,6 +560,21 @@ void seg7_set(lv_obj_t *obj, const char *text)
     d->text = text;
     lv_obj_set_width(obj, std::max(1, art::seg7(d->text, d->height, [](int, int, int, int, bool) {})));
     lv_obj_invalidate(obj);
+}
+
+lv_obj_t *flag(lv_obj_t *parent, const Country &c, int scale)
+{
+    lv_obj_t *o = canvas_obj(parent, c.flag_w * scale, FLAG_H * scale);
+    lv_obj_set_user_data(o, const_cast<Country *>(&c));
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
+        lv_obj_t *o = lv_event_get_current_target_obj(e);
+        const Country &c = *static_cast<const Country *>(lv_obj_get_user_data(o));
+        const lv_area_t a = coords(e);
+        const int s = lv_area_get_height(&a) / FLAG_H;
+        lv_layer_t *L = lv_event_get_layer(e);
+        flag_runs(c, [&](int x, int y, int len, uint32_t rgb) { fill(L, a.x1 + x * s, a.y1 + y * s, len * s, s, rgb); });
+    }, LV_EVENT_DRAW_MAIN, nullptr);
+    return o;
 }
 
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon)

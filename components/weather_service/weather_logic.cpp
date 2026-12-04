@@ -109,7 +109,7 @@ std::string forecast_url(double lat, double lon)
     return buf;
 }
 
-std::string geocoding_url(const std::string &query)
+std::string geocoding_url(const std::string &query, const std::string &lang)
 {
     static const char hex[] = "0123456789ABCDEF";
     std::string q;
@@ -117,7 +117,7 @@ std::string geocoding_url(const std::string &query)
         if (std::isalnum(c) || c == '-' || c == '_' || c == '.') q += char(c);
         else q += '%', q += hex[c >> 4], q += hex[c & 15];
     }
-    return std::string(app::OPEN_METEO_GEOCODING_URL) + "?count=8&language=en&format=json&name=" + q;
+    return std::string(app::OPEN_METEO_GEOCODING_URL) + "?count=8&format=json&language=" + lang + "&name=" + q;
 }
 
 }  // namespace weather::detail

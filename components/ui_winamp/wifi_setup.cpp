@@ -33,7 +33,7 @@ void (*s_on_entry)(const std::string &);
 
 void set_status(const std::string &text, uint32_t color = GREEN)
 {
-    lv_label_set_text(s_status, text.c_str());
+    lv_label_set_text(s_status, tr(text).c_str());
     lv_obj_set_style_text_color(s_status, rgb(color), 0);
 }
 
@@ -81,25 +81,24 @@ void fill_list()
 {
     lv_obj_t *list = new_list();
     for (size_t i = 0; i < s_nets.size(); i++) {
-        char detail[24];
-        snprintf(detail, sizeof detail, "%d dBm  %s", s_nets[i].rssi, s_nets[i].secure ? "secured" : "open");
-        lv_obj_t *btn = add_row(list, (LV_SYMBOL_WIFI "  " + s_nets[i].ssid).c_str(), detail);
+        const std::string detail = trf(s_nets[i].secure ? "%d dBm  secured" : "%d dBm  open", s_nets[i].rssi);
+        lv_obj_t *btn = add_row(list, (LV_SYMBOL_WIFI "  " + s_nets[i].ssid).c_str(), detail.c_str());
         lv_obj_add_event_cb(btn, [](lv_event_t *e) {
             const auto &net = s_nets[uintptr_t(lv_event_get_user_data(e))];
             s_ssid = net.ssid;
             if (!net.secure) return defer([] { start_connect(""); });
             defer([] {
-                ask(("Password for " + s_ssid).c_str(), true, [](const std::string &pw) { start_connect(pw); });
+                ask(trf("Password for %s", s_ssid.c_str()).c_str(), true, [](const std::string &pw) { start_connect(pw); });
             });
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(i));
     }
-    lv_obj_t *hidden = add_row(list, LV_SYMBOL_PLUS "  Hidden network...", "type name");
+    lv_obj_t *hidden = add_row(list, tr(LV_SYMBOL_PLUS "  Hidden network...").c_str(), tr("type name").c_str());
     lv_obj_add_event_cb(hidden, [](lv_event_t *) {
         defer([] {
             ask("Network name (SSID)", false, [](const std::string &ssid) {
                 if (ssid.empty()) return show_list(false);
                 s_ssid = ssid;
-                ask(("Password for " + s_ssid + " (empty if open)").c_str(), true, [](const std::string &pw) { start_connect(pw); });
+                ask(trf("Password for %s (empty if open)", s_ssid.c_str()).c_str(), true, [](const std::string &pw) { start_connect(pw); });
             });
         });
     }, LV_EVENT_CLICKED, nullptr);
@@ -157,17 +156,17 @@ void poll_cb(lv_timer_t *)
     if (st.state == wifi::State::Connected && st.ssid == s_ssid) {
         lv_timer_delete(s_poll);
         s_poll = nullptr;
-        set_status("Connected to " + s_ssid + ", IP " + st.ip);
+        set_status(trf("Connected to %s, IP %s", s_ssid.c_str(), st.ip.c_str()));
         lv_timer_set_repeat_count(lv_timer_create([](lv_timer_t *) { if (s_scr) close_screen(); }, 1500, nullptr), 1);
         return;
     }
     if (st.last_reason != 0) failure = wifi::reason_text(st.last_reason);
-    else if (lv_tick_elaps(s_connect_start) > uint32_t(app::WIFI_CONNECT_TIMEOUT_MS)) failure = "no answer";
+    else if (lv_tick_elaps(s_connect_start) > uint32_t(app::WIFI_CONNECT_TIMEOUT_MS)) failure = tr("no answer");
     else return;
     lv_timer_delete(s_poll);
     s_poll = nullptr;
     show_list(false);
-    set_status("Could not connect to " + s_ssid + ": " + failure, AMBER);
+    set_status(trf("Could not connect to %s: %s", s_ssid.c_str(), failure.c_str()), AMBER);
 }
 
 void start_connect(const std::string &password)
@@ -178,7 +177,7 @@ void start_connect(const std::string &password)
         return;
     }
     lv_obj_clean(s_body);
-    lv_obj_center(label(s_body, ("Connecting to " + s_ssid + "...").c_str(), GREEN));
+    lv_obj_center(label(s_body, trf("Connecting to %s...", s_ssid.c_str()).c_str(), GREEN));
     set_status("Connecting...");
     lv_obj_set_hidden(s_close, false);  // a network is saved now
     s_connect_start = lv_tick_get();

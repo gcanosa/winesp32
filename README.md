@@ -74,4 +74,5 @@ check that the stream reconnects. Core dumps are written to flash, and `idf.py c
 ## License
 
 MIT, see `LICENSE`. Bundled fonts keep their own terms: Montserrat under the SIL Open Font License (`fonts/OFL.txt`),
-Unscii in the public domain. Winamp is a trademark of its owners; this project is an unofficial tribute to its look.
+Unscii in the public domain. Country flags (`components/ui_winamp/countries.cpp`, generated from flagcdn.com)
+are public domain. Winamp is a trademark of its owners; this project is an unofficial tribute to its look.

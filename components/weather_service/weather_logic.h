@@ -13,6 +13,6 @@ std::vector<Place> parse_places(const char *json);      // Open-Meteo geocoding 
 bool parse_ip_location(const char *json, Place &out);   // ipwho.is or ip-api.com
 const char *day_of_week(int y, int m, int d);           // "MON".."SUN"
 std::string forecast_url(double lat, double lon);
-std::string geocoding_url(const std::string &query);
+std::string geocoding_url(const std::string &query, const std::string &lang = "en");  // lang: names in results
 
 }  // namespace weather::detail

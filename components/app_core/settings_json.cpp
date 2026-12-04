@@ -60,6 +60,7 @@ std::string to_json(const Settings &s)
     for (int b : s.eq.bands) cJSON_AddItemToArray(bands, cJSON_CreateNumber(b));
     cJSON_AddNumberToObject(r, "brightness", s.brightness);
     cJSON_AddStringToObject(r, "encoder_dial", DIAL_NAMES[int(s.encoder_dial)]);
+    cJSON_AddStringToObject(r, "language", s.language.c_str());
     cJSON_AddBoolToObject(r, "fahrenheit", s.fahrenheit);
     cJSON_AddNumberToObject(r, "weather_refresh_min", s.weather_refresh_min);
     cJSON_AddBoolToObject(r, "home_auto_ip", s.home_auto_ip);
@@ -115,6 +116,9 @@ Settings from_json(const char *json)
     }
     s.brightness = get_int(r, "brightness", d.brightness, 5, 100);
     s.encoder_dial = get_enum(r, "encoder_dial", d.encoder_dial, DIAL_NAMES);
+    const std::string lang = get_str(r, "language", d.language);
+    for (const app::Language &l : app::LANGUAGES)
+        if (lang == l.code) s.language = lang;
     s.fahrenheit = get_bool(r, "fahrenheit", d.fahrenheit);
     s.weather_refresh_min = get_int(r, "weather_refresh_min", d.weather_refresh_min, 30, 60);
     s.home_auto_ip = get_bool(r, "home_auto_ip", d.home_auto_ip);

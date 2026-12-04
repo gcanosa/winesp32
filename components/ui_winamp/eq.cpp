@@ -34,7 +34,7 @@ void show_band(int i)
 void show_preset(const char *name)
 {
     lv_label_set_text(s_read_key, "PRESET");
-    lv_label_set_text(s_read, name);
+    lv_label_set_text(s_read, tr(name).c_str());
 }
 
 void sync_widgets()
@@ -106,7 +106,7 @@ void open_presets()
     lv_obj_t *l = list(s_presets, 3, 3, 154, 222);
     lv_obj_t *first = nullptr;
     for (int i = 0; i < int(std::size(app::EQ_PRESETS)); i++) {
-        lv_obj_t *r = list_row(l, 0, app::EQ_PRESETS[i].name, "", false, 21);
+        lv_obj_t *r = list_row(l, 0, tr(app::EQ_PRESETS[i].name).c_str(), "", false, 21);
         if (!first) first = r;
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));

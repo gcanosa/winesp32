@@ -101,14 +101,16 @@ void refresh(lv_timer_t *)
 
     static const char *const names[] = {"STOPPED", "CONNECTING", "BUFFERING", "PLAYING", "PAUSED", "RECONNECTING", "ERROR"};
     static S shown_state = S::Stopped;  // setting a style invalidates even when unchanged: only on a change
-    if (st.state != shown_state) {
+    static int shown_lang;
+    if (st.state != shown_state || language() != shown_lang) {
         shown_state = st.state;
-        set_text(s_state, names[int(st.state)]);
+        shown_lang = language();
+        set_text(s_state, tr(names[int(st.state)]).c_str());
         lv_obj_set_style_text_color(s_state, rgb(st.state == S::Playing ? GREEN : st.state == S::Error ? RED
                                                  : (st.state == S::Stopped || st.state == S::Paused) ? LABEL : AMBER), 0);
     }
     const settings::Settings conf = settings::get();
-    set_text(s_output, conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S");
+    set_text(s_output, tr(conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S").c_str());
 
     const media::Now n = media::now();
     const bool radio = n.mode == media::Mode::Radio;
@@ -128,7 +130,7 @@ void refresh(lv_timer_t *)
     set_text(s_kbps, st.bitrate_kbps ? buf : "--- kbps");
     snprintf(buf, sizeof buf, "%d kHz", (st.sample_rate + 500) / 1000);
     set_text(s_khz, st.sample_rate ? buf : "-- kHz");
-    set_text(s_chan, st.channels == 0 ? "-----" : (st.channels == 1 || conf.channel_mode == app::ChannelMode::MonoDownmix) ? "MONO" : "STEREO");
+    set_text(s_chan, tr(st.channels == 0 ? "-----" : (st.channels == 1 || conf.channel_mode == app::ChannelMode::MonoDownmix) ? "MONO" : "STEREO").c_str());
     set_text(s_codec, *st.codec ? st.codec : "---");
 
     set_slider_row(s_vol, s_vol_val, audio::volume());

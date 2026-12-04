@@ -113,7 +113,7 @@ void tab_wifi(const settings::Settings &)
         const wifi::Status w = wifi::status();
         lv_label_set_text(s_live_labels[0], w.ssid.empty() ? "-" : w.ssid.c_str());
         if (w.state == wifi::State::Connected) lv_label_set_text_fmt(s_live_labels[1], "%d", w.rssi);
-        else lv_label_set_text(s_live_labels[1], w.state == wifi::State::SetupAP ? "SETUP AP" : "CONNECTING");
+        else lv_label_set_text(s_live_labels[1], tr(w.state == wifi::State::SetupAP ? "SETUP AP" : "CONNECTING").c_str());
         lv_label_set_text(s_live_labels[2], w.ip.empty() ? "-" : w.ip.c_str());
     };
 }
@@ -141,7 +141,7 @@ void tab_display(const settings::Settings &)
         set([v](settings::Settings &s) { s.brightness = v; });
     });
     const bsp::PowerStatus p = bsp::power_status();
-    lv_label_set_text(pill(row("POWER SOURCE"), "SRC"), p.source == bsp::PowerSource::Battery ? "BATTERY" : "EXT 5V");
+    lv_label_set_text(pill(row("POWER SOURCE"), "SRC"), tr(p.source == bsp::PowerSource::Battery ? "BATTERY" : "EXT 5V").c_str());
     lv_obj_t *bat = row("BATTERY");
     if (p.source == bsp::PowerSource::Battery) {
         lv_label_set_text_fmt(pill(bat, "V"), "%.2f", double(p.battery_voltage));
@@ -151,6 +151,21 @@ void tab_display(const settings::Settings &)
     }
     lv_obj_add_event_cb(button(row("DIAGNOSTICS"), "Open", 70, 20, FONT_SMALL), [](lv_event_t *) { nav(Page::Diag); },
                         LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *lang = hbox(row("LANGUAGE"), 0);  // segmented, like seg(), but the names are not translated
+    for (int i = 0; i < int(std::size(app::LANGUAGES)); i++) {
+        lv_obj_t *b = button(lang, nullptr, LV_SIZE_CONTENT, 20);
+        lv_obj_set_style_pad_hor(b, 8, 0);
+        lv_obj_t *l = lv_label_create(b);  // the button's colors, like button() labels
+        lv_label_set_text(l, app::LANGUAGES[i].name);
+        lv_obj_set_style_text_font(l, FONT_SMALL, 0);
+        lv_obj_center(l);
+        if (i == language()) lv_obj_add_state(b, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(b, [](lv_event_t *e) {
+            const char *code = app::LANGUAGES[uintptr_t(lv_event_get_user_data(e))].code;
+            set([code](settings::Settings &s) { s.language = code; });
+            defer(apply_language);  // redraws every screen, this one included
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
 }
 
 void tab_weather(const settings::Settings &s)
@@ -172,9 +187,7 @@ void tab_weather(const settings::Settings &s)
                             LV_EVENT_CLICKED, nullptr);
     for (int i = 0; i < int(s.cities.size()); i++) {
         const settings::City &c = s.cities[i];
-        char name[16];
-        snprintf(name, sizeof name, i == 0 ? "HOME CITY" : "CITY %d", i + 1);
-        lv_obj_t *r = row(name);
+        lv_obj_t *r = row(i == 0 ? "HOME CITY" : trf("CITY %d", i + 1).c_str());
         lv_label_set_text(pill(r, nullptr), (c.name + (c.country.empty() ? "" : ", " + c.country)).c_str());
         if (i == 0 && s.home_auto_ip) continue;  // replaced by the IP lookup, not removable
         lv_obj_add_event_cb(button(r, LV_SYMBOL_TRASH, 30, 20, FONT_SMALL), [](lv_event_t *e) {
@@ -260,13 +273,13 @@ void tab_system(const settings::Settings &)
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
     esp_ota_get_state_partition(run, &state);
-    lv_label_set_text_fmt(pill(fw, "SLOT"), "%s %s", run->label, state == ESP_OTA_IMG_PENDING_VERIFY ? "TESTING" : "VALID");
+    lv_label_set_text(pill(fw, "SLOT"), trf(state == ESP_OTA_IMG_PENDING_VERIFY ? "%s TESTING" : "%s VALID", run->label).c_str());
     s_live_labels[0] = pill(row("WEB CONSOLE"), "URL");
     lv_obj_t *mem = row("MEMORY");
     s_live_labels[1] = pill(mem, "HEAP");
     s_live_labels[2] = pill(mem, "PSRAM");
     s_live_labels[3] = pill(row("UPTIME"), "UP");
-    lv_label_set_text(pill(row("STORAGE"), "SD"), bsp::sd_mounted() ? "MOUNTED" : "NO CARD (NVS)");
+    lv_label_set_text(pill(row("STORAGE"), "SD"), tr(bsp::sd_mounted() ? "MOUNTED" : "NO CARD (NVS)").c_str());
     label(row("OTA"), "UPLOAD .BIN FROM THE WEB CONSOLE", LABEL, FONT_SMALL);
     lv_obj_add_event_cb(button(row("POWER"), "Reboot", 70, 20, FONT_SMALL), [](lv_event_t *) {
         audio::stop();
@@ -275,7 +288,7 @@ void tab_system(const settings::Settings &)
     }, LV_EVENT_CLICKED, nullptr);
     s_live = [] {
         const wifi::Status w = wifi::status();
-        if (w.ip.empty()) lv_label_set_text(s_live_labels[0], "OFFLINE");
+        if (w.ip.empty()) lv_label_set_text(s_live_labels[0], tr("OFFLINE").c_str());
         else lv_label_set_text_fmt(s_live_labels[0], "http://%s", w.ip.c_str());
         lv_label_set_text_fmt(s_live_labels[1], "%u KB", unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
         lv_label_set_text_fmt(s_live_labels[2], "%.1f MB", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1048576.0);
@@ -318,7 +331,7 @@ void city_search()
 {
     text_entry(body_view(), "City name", "", [](const std::string *text) {
         if (!text || text->empty()) return show_tab(WEATHER);
-        lv_obj_center(label(body_view(), ("Searching \"" + *text + "\"...").c_str(), GREEN));
+        lv_obj_center(label(body_view(), trf("Searching \"%s\"...", text->c_str()).c_str(), GREEN));
         lv_group_set_default(nullptr);
         net::post([gen = s_gen, q = *text] {
             std::string error;
@@ -355,7 +368,7 @@ void feed_entry()
                                         [](lv_event_t *) { defer([] { show_tab(NEWS); }); }, LV_EVENT_CLICKED, nullptr);
                     lv_obj_add_event_cb(button(head, "Try again", 70, 20, FONT_SMALL), [](lv_event_t *) { defer(feed_entry); },
                                         LV_EVENT_CLICKED, nullptr);
-                    lv_obj_t *msg = label(v, ("Not added: " + error).c_str(), AMBER, FONT_UI);
+                    lv_obj_t *msg = label(v, trf("Not added: %s", error.c_str()).c_str(), AMBER, FONT_UI);
                     lv_obj_set_pos(msg, 0, 34);
                     lv_obj_set_width(msg, 450);
                     lv_label_set_long_mode(msg, LV_LABEL_LONG_MODE_WRAP);
@@ -415,7 +428,7 @@ lv_obj_t *cfg_open()
     lv_obj_set_pos(player, 5, 287);
     lv_obj_add_event_cb(player, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *store = pill(scr, "STORE");
-    lv_label_set_text(store, bsp::sd_mounted() ? "SD CARD" : "FLASH");
+    lv_label_set_text(store, tr(bsp::sd_mounted() ? "SD CARD" : "FLASH").c_str());
     lv_obj_align(lv_obj_get_parent(store), LV_ALIGN_BOTTOM_RIGHT, -5, -10);
 
     lv_timer_t *live = lv_timer_create([](lv_timer_t *) { if (s_live) s_live(); }, 1000, nullptr);

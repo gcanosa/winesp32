@@ -163,7 +163,7 @@ void remove_city(int index)
 
 std::vector<Place> search(const std::string &query, std::string *error)
 {
-    const net::Response r = net::get(geocoding_url(query), 32 * 1024);
+    const net::Response r = net::get(geocoding_url(query, settings::get().language), 32 * 1024);
     if (!r.ok()) {
         *error = r.error;
         return {};

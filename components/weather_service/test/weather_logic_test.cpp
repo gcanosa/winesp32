@@ -42,6 +42,7 @@ int main()
     assert(parse_ip_location(R"({"status":"success","city":"Porto","countryCode":"PT","lat":41.15,"lon":-8.61})", p) && p.country == "PT" && p.lon < -8);
     assert(!parse_ip_location(R"({"success":false,"message":"limit"})", p));
     assert(geocoding_url("São Paulo").find("name=S%C3%A3o%20Paulo") != std::string::npos);
+    assert(geocoding_url("x", "es").find("language=es&") != std::string::npos);
     assert(forecast_url(52.52, 13.41).find("latitude=52.5200&longitude=13.4100") != std::string::npos);
     puts("weather_logic: OK");
 }

@@ -11,5 +11,6 @@ $CXX -Icomponents/app_core/include -Icomponents/media_dir -Icomponents/media_dir
 $CXX -Icomponents/weather_service -Icomponents/weather_service/include components/weather_service/test/weather_logic_test.cpp components/weather_service/weather_logic.cpp "$OUT/cJSON.o" -o "$OUT/weather" && "$OUT/weather"
 $CXX -Icomponents/app_core/include -Icomponents/news_service -Icomponents/news_service/include components/news_service/test/news_logic_test.cpp components/news_service/news_logic.cpp components/app_core/xml.cpp "$OUT/cJSON.o" -o "$OUT/news" && "$OUT/news"
 $CXX -Icomponents/ui_winamp components/ui_winamp/test/pixel_art_test.cpp components/ui_winamp/pixel_art.cpp -o "$OUT/pixel_art" && "$OUT/pixel_art"
+$CXX -Icomponents/ui_winamp components/ui_winamp/test/i18n_test.cpp components/ui_winamp/i18n.cpp components/ui_winamp/countries.cpp -o "$OUT/i18n" && "$OUT/i18n"
 rm -rf "$OUT"
 echo "all host tests passed"

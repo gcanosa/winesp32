@@ -75,6 +75,10 @@ inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
 inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
 inline constexpr int SCREENSAVER_CITY_CYCLE_S = 20;
+// UI languages (device and Web Console). [0] is the default and the fallback for missing text. Adding one: a table
+// in ui_winamp/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
+struct Language { const char *code, *name; };
+inline constexpr Language LANGUAGES[] = {{"en", "English"}, {"es", "Espa\xC3\xB1ol"}};
 
 // ---------------------------------------------------------------- weather
 inline constexpr int MAX_CITIES = 4;                   // home + 3

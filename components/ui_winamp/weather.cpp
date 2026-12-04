@@ -28,25 +28,39 @@ void dot(lv_obj_t *parent, int x, int y, bool on)
 
 void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
 {
-    std::string upper = c.name;
-    for (char &ch : upper) ch = char(toupper(uint8_t(ch)));
-    titlebar(tile, ("WINAMP WEATHER // " + upper).c_str(), Page::Weather);
+    const std::string name = upper(c.name);
+    titlebar(tile, (tr("WINAMP WEATHER") + " // " + name).c_str(), Page::Weather);
 
     const art::Wmo w = art::wmo(c.code, c.day);
     lv_obj_t *now = panel(tile, 5, 29, 470, 150, Bevel::Sunken, 2);
     lv_obj_set_pos(sprite(now, 96, c.valid ? w.icon : art::Icon::Cloud), 12, 14);
 
-    std::string where = upper + (c.country.empty() ? "" : ", " + c.country) + (c.home ? "  -  HOME" : "");
-    lv_obj_set_pos(label(now, where.c_str(), AMBER, FONT_UI), 124, 10);
+    // Where, top right: flag, city, country. Kept above the condition line (y 82) and right of the temperature.
+    constexpr int RIGHT = 444, WIDTH = 140;
+    if (const Country *k = country(c.country)) {
+        lv_obj_t *frame = panel(now, RIGHT - k->flag_w * 3 - 2, 8, k->flag_w * 3 + 2, FLAG_H * 3 + 2, Bevel::Sunken);
+        lv_obj_set_pos(flag(frame, *k, 3), 1, 1);
+    }
+    lv_obj_t *city = label(now, name.c_str(), AMBER, FONT_BIG);
+    lv_label_set_long_mode(city, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(city, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(city, WIDTH);
+    lv_obj_set_pos(city, RIGHT - WIDTH, 60);
+    const char *land = country_name(c.country);
+    const std::string where = std::string(c.home ? LV_SYMBOL_HOME "  " : "") + (land ? land : c.country.c_str());
+    lv_obj_t *place = label(now, where.c_str(), LABEL, FONT_UI);
+    lv_label_set_long_mode(place, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(place, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(place, WIDTH);
+    lv_obj_set_pos(place, RIGHT - WIDTH, 78);
+
     char buf[48];
     if (c.valid) snprintf(buf, sizeof buf, "%.1f^%c", double(to_unit(c.temp_c, f)), f ? 'F' : 'C');
     else snprintf(buf, sizeof buf, "--.-^%c", f ? 'F' : 'C');
-    lv_obj_set_pos(seg7(now, 44, buf), 124, 30);
-    lv_obj_set_pos(label(now, c.valid ? w.label : "NO DATA YET", GREEN, FONT_BIG), 124, 82);
-    if (c.valid) {
-        snprintf(buf, sizeof buf, "FEELS LIKE %.1f %c", double(to_unit(c.feels_c, f)), f ? 'F' : 'C');
-        lv_obj_set_pos(label(now, buf, LABEL, FONT_SMALL), 124, 101);
-    }
+    lv_obj_set_pos(seg7(now, 44, buf), 124, 24);
+    lv_obj_set_pos(label(now, c.valid ? w.label : "NO DATA YET", GREEN, FONT_BIG), 124, 80);
+    if (c.valid)
+        lv_obj_set_pos(label(now, trf("FEELS LIKE %.1f %c", double(to_unit(c.feels_c, f)), f ? 'F' : 'C').c_str(), LABEL, FONT_SMALL), 124, 99);
 
     lv_obj_t *pills = hbox(now, 4);
     lv_obj_set_pos(pills, 124, 117);
@@ -91,7 +105,7 @@ void rebuild()
     s_cities = weather::reports();
     if (s_cities.empty()) {  // nothing configured yet: one placeholder card
         s_cities.emplace_back();
-        s_cities[0].name = settings::get().home_auto_ip ? "Locating..." : "Add a city in CFG";
+        s_cities[0].name = tr(settings::get().home_auto_ip ? "Locating..." : "Add a city in CFG");
         s_cities[0].home = true;
     }
     const bool f = settings::get().fahrenheit;

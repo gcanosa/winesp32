@@ -21,6 +21,7 @@ int main()
     s.fahrenheit = true;
     s.audio_output = app::AudioOutput::ExternalI2S;
     s.encoder_dial = EncoderDial::Station;
+    s.language = "es";
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
     s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
@@ -32,6 +33,7 @@ int main()
     // Out-of-range values clamp, extra cities are dropped, unknown enum names and keys are ignored.
     const Settings c = from_json(R"({"volume": 250, "brightness": -3, "audio_output": "bogus", "unknown": 1,
         "cities": [{"name": "a"}, {"name": ""}, {"name": "b", "lat": 123}, {"name": "c"}, {"name": "d"}, {"name": "e"}]})");
+    assert(from_json(R"({"language": "xx"})").language == "en");
     assert(c.volume == app::MAX_VOLUME && c.brightness == 5 && c.audio_output == d.audio_output);
     assert(c.cities.size() == 4 && c.cities[1].name == "b" && c.cities[1].lat == 90 && c.cities[3].name == "d");
     const Settings n = from_json(R"({"news_refresh_min": 1, "news_max_items": 999, "news_feeds": [{"name": "no url"},

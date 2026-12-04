@@ -45,6 +45,7 @@ struct Settings {
     // display / input
     int brightness = app::DEFAULT_BRIGHTNESS;
     EncoderDial encoder_dial = EncoderDial::Volume;
+    std::string language = app::LANGUAGES[0].code;  // always one of app::LANGUAGES
     // weather + screensaver
     bool fahrenheit = false;
     int weather_refresh_min = app::DEFAULT_WEATHER_REFRESH_MIN;

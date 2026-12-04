@@ -14,25 +14,21 @@ namespace {
 
 std::vector<news::Item> s_items;
 uint32_t s_shown_rev = ~0u;
-lv_obj_t *s_tile, *s_list, *s_footer;
+lv_obj_t *s_tile, *s_title, *s_list, *s_footer;
 int s_sel;
 bool s_viewing;  // the card (or a story) is on screen; leaving it clears the NEW marks
 
 int s_story;
 lv_obj_t *s_text, *s_side, *s_pos;
 
-std::string upper(std::string s)
-{
-    for (char &c : s) c = char(toupper(uint8_t(c)));
-    return s;
-}
-
 // Recolor markup uses '#'; a source name may not.
 std::string meta_line(const news::Item &it)
 {
     std::string src = upper(it.source);
     std::erase(src, '#');
-    const std::string age = news::age(it.time);
+    std::string age = news::age(it.time);  // "now", "5m", "3h", "2d" or "12 Jan"
+    if (const size_t sp = age.find(' '); sp != std::string::npos) age = age.substr(0, sp + 1) + tr(age.substr(sp + 1));
+    else age = tr(age);
     return "#FFB000 " + src + "#" + (age.empty() ? "" : "  " + age);
 }
 
@@ -186,7 +182,7 @@ void story_open(int index)
     set_page(Page::Story);
     lv_obj_t *scr = screen();
     lv_group_t *group = lv_group_create();
-    titlebar(scr, ("NEWS // " + upper(s_items[index].source)).c_str(), Page::Story);
+    titlebar(scr, trf("NEWS // %s", upper(s_items[index].source).c_str()).c_str(), Page::Story);
 
     s_text = panel(scr, 5, 29, 305, 252, Bevel::Sunken, 2);
     lv_obj_set_scrollable(s_text, true);
@@ -219,7 +215,7 @@ void story_open(int index)
 void news_build(lv_obj_t *tile)
 {
     s_tile = tile;
-    titlebar(tile, "WINAMP NEWS", Page::News);
+    s_title = titlebar(tile, "WINAMP NEWS", Page::News);
     s_list = list(tile, 5, 29, 470, 260);
     lv_obj_set_style_pad_all(s_list, 2, 0);
     s_footer = hbox(tile, 4);
@@ -239,7 +235,12 @@ void news_build(lv_obj_t *tile)
     }, 1000, nullptr);
 }
 
-void news_rebuild() { rebuild(); }
+void news_rebuild()
+{
+    lv_obj_delete(s_title);  // the title too, for a language change
+    s_title = titlebar(s_tile, "WINAMP NEWS", Page::News);
+    rebuild();
+}
 
 void news_encoder(int steps, bool click, bool long_press)
 {
