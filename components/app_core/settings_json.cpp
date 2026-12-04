@@ -43,7 +43,7 @@ E get_enum(const cJSON *o, const char *key, E def, const char *const (&names)[N]
 constexpr const char *OUTPUT_NAMES[] = {"onboard", "external"};  // order = app::AudioOutput
 constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app::ChannelMode
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
-constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie"};  // order = ClockSkin
+constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie", "weather", "analog", "ticker"};  // order = ClockSkin
 constexpr const char *SAVER_NAMES[] = {"weather", "clock"};      // order = SaverMode
 
 }  // namespace

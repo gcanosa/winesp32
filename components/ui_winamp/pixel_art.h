@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace ui::art {
@@ -85,5 +86,12 @@ struct Wmo {
 };
 // WMO weather interpretation code (Open-Meteo `weather_code`) -> label and icon.
 Wmo wmo(int code, bool day);
+
+// Classic 5x7 LED-sign font, ' ' (0x20) to '_' (0x5F): five column bytes per character, bit 0 = top row.
+// led_text() maps any UTF-8 to that range: uppercase, Latin-1 accents folded (e -> E, n~ -> N), curly quotes and
+// dashes made plain, anything else dropped.
+inline constexpr int LED_FIRST = 0x20, LED_LAST = 0x5F;
+const uint8_t *led_glyph(char c);  // 5 columns
+std::string led_text(std::string_view utf8);
 
 }  // namespace ui::art

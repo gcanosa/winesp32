@@ -67,8 +67,18 @@ static void test_wmo()
     assert(wmo(13, true).icon == Icon::Cloud);
 }
 
+static void test_led()
+{
+    assert(led_text("Hola, Señor Müller: ¿qué?") == "HOLA, SENOR MULLER: QUE?");
+    assert(led_text("\xE2\x80\x9CNews\xE2\x80\x9D \xE2\x80\x94 now\xE2\x80\xA6") == "\"NEWS\" - NOW...");
+    assert(led_text("a{b}~\xF0\x9F\x98\x80") == "A B  ");  // out-of-font ASCII becomes a space, emoji dropped
+    const uint8_t *h = led_glyph('H');
+    assert(h[0] == 0x7F && h[2] == 0x08 && led_glyph('~') == led_glyph(' '));
+}
+
 int main()
 {
+    test_led();
     test_seg7();
     test_sprites();
     test_wmo();

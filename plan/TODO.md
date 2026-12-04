@@ -146,3 +146,5 @@ Builds clean; alarm schedule and POSIX offsets host-tested (`components/app_core
 - [x] Screensaver mode Clock; `audio::beep()`; Web Console Clock tab (skin, 24 h, screensaver, time zone + custom POSIX, NTP server, alarms editor), `/api/status` `clock`, `/api/settings` `time_zones`
 - [x] Spanish strings for all of it (device and console)
 - [ ] Verify on hardware: the four skins (layout, glow, flip animation smoothness and CPU), alarm ringing with a station and with the beep (ES8311 and external I2S), snooze/stop by touch and encoder, ringing during the screensaver and inside a menu, SNTP sync and DST with an automatic zone
+- [x] Three more skins: Weather station (cyan VFD: time, date, conditions, feels-like, humidity, wind, 3-day forecast), Analog (railway dial with a red second hand, only the dial redraws each second, plus a tear-off calendar page), News ticker (red LED time and weather, newest headlines scrolling in a 5x7 LED font; offered only while news feeds exist). Rendered in the README
+- [ ] Verify on hardware: ticker scroll smoothness and CPU while audio plays, second-hand redraw cost, VFD glow on the panel

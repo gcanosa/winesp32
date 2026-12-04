@@ -242,9 +242,11 @@ void tab_timer()
 void tab_setup()
 {
     const settings::Settings s = settings::get();
-    segmented(form_row(s_body, "SKIN"), {"LED", "LCD", "FLIP", "NIXIE"}, int(s.clock_skin), [](int i) {
-        settings::update([i](settings::Settings &s) { s.clock_skin = settings::ClockSkin(i); });
-    });
+    const auto pick_skin = [](int i) { settings::update([i](settings::Settings &s) { s.clock_skin = settings::ClockSkin(i); }); };
+    if (s.news_feeds.empty())  // the ticker has nothing to show without feeds
+        segmented(form_row(s_body, "SKIN"), {"LED", "LCD", "FLIP", "NIXIE", "WEATHER", "ANALOG"}, int(s.clock_skin), pick_skin);
+    else
+        segmented(form_row(s_body, "SKIN"), {"LED", "LCD", "FLIP", "NIXIE", "WEATHER", "ANALOG", "TICKER"}, int(s.clock_skin), pick_skin);
     segmented(form_row(s_body, "FORMAT"), {"24H", "12H"}, !s.clock_24h, [](int i) {
         settings::update([i](settings::Settings &s) { s.clock_24h = i == 0; });
     });

@@ -13,7 +13,7 @@
 namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
-enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie };
+enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
 enum class SaverMode : uint8_t { Weather, Clock };
 
 struct Alarm {

@@ -69,6 +69,8 @@ const LANG = {
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
     'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
     'Flash %s (%d KB) and reboot?': '¿Grabar %s (%d KB) y reiniciar?', 'Done, rebooting. Reload in ~20 s.': 'Listo, reiniciando. Recarga en ~20 s.',
+    'Weather station': 'Estación del clima', 'Analog + calendar': 'Analógico + calendario', 'News ticker': 'Cinta de noticias',
+    'News ticker (add a feed first)': 'Cinta de noticias (agrega una fuente)',
     'Clock': 'Reloj', 'CLOCK': 'RELOJ', 'TIME': 'HORA', 'SYNC': 'SINC', 'SKIN': 'ESTILO', '24-hour': '24 horas',
     'TIME ZONE': 'ZONA HORARIA', 'NTP SERVER': 'SERVIDOR NTP', 'Auto (home city)': 'Auto (ciudad de inicio)',
     'Custom POSIX...': 'POSIX propio...', 'POSIX TZ, e.g. CET-1CEST,M3.5.0,M10.5.0/3': 'TZ POSIX, ej. CET-1CEST,M3.5.0,M10.5.0/3',
@@ -449,6 +451,8 @@ $('alDays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="chec
 async function loadClock() {
   await loadSettings();
   const s = await api('/api/settings');
+  $('ckTicker').disabled = !(s.news_feeds || []).length;  // the ticker needs at least one news feed
+  $('ckTicker').textContent = t($('ckTicker').disabled ? 'News ticker (add a feed first)' : 'News ticker');
   const zones = s.time_zones || [], known = s.timezone === '' || zones.some(z => z.posix === s.timezone);
   $('ckTz').innerHTML = `<option value="">${t('Auto (home city)')}</option>` +
     zones.map(z => `<option value="${esc(z.posix)}">${esc(z.name)}</option>`).join('') + `<option value="custom">${t('Custom POSIX...')}</option>`;

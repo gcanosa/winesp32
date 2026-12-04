@@ -13,7 +13,7 @@
 namespace ui {
 namespace {
 
-constexpr const char *SKIN_NAMES[] = {"LED", "LCD", "FLIP", "NIXIE"};  // order = settings::ClockSkin
+constexpr const char *SKIN_NAMES[] = {"LED", "LCD", "FLIP", "NIXIE", "WEATHER", "ANALOG", "TICKER"};  // order = settings::ClockSkin
 
 lv_obj_t *s_tile, *s_title, *s_body, *s_skin_btn, *s_next, *s_timer_pill;
 
@@ -142,7 +142,7 @@ void refresh_card()
 {
     if (!s_next) return;
     const settings::Settings conf = settings::get();
-    lv_label_set_text(lv_obj_get_child(s_skin_btn, 0), (LV_SYMBOL_LOOP "  " + std::string(SKIN_NAMES[int(conf.clock_skin)])).c_str());
+    lv_label_set_text(lv_obj_get_child(s_skin_btn, 0), (LV_SYMBOL_LOOP "  " + tr(SKIN_NAMES[int(conf.clock_skin)])).c_str());
     std::string next = "--";
     if (timekeep::valid()) {
         const time_t t = time(nullptr);
@@ -195,7 +195,8 @@ void clock_encoder(int steps, bool click, bool long_press)
 {
     if (steps) {
         settings::update([steps](settings::Settings &s) {
-            s.clock_skin = settings::ClockSkin(((int(s.clock_skin) + steps) % 4 + 4) % 4);
+            const int n = s.news_feeds.empty() ? int(settings::ClockSkin::Ticker) : int(settings::ClockSkin::Ticker) + 1;
+            s.clock_skin = settings::ClockSkin(((int(s.clock_skin) + steps) % n + n) % n);  // Ticker only with feeds
         });
         refresh_card();
     }

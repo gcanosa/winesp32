@@ -1,12 +1,17 @@
-// Clock faces: the four skins of the Clock card (settings.clock_skin), drawn by hand like the rest of the theme.
-//   Led:   black panel with a rainbow backlight, rainbow 7-segment digits, weekday column, temperature and date
-//   Lcd:   grey reflective LCD with ghost segments: time, AM/PM, temperature, humidity, date, weekday, next alarm
-//   Flip:  split-flap cards that flip when a digit changes
-//   Nixie: glass tubes with a mesh anode, ghost numerals and an orange glow
-// One face redraws only when its text changes (or while a card flips), so it costs nothing between minutes.
+// Clock faces: the skins of the Clock card (settings.clock_skin), drawn by hand like the rest of the theme.
+//   Led:     black panel with a rainbow backlight, rainbow 7-segment digits, weekday column, temperature and date
+//   Lcd:     grey reflective LCD with ghost segments: time, AM/PM, temperature, humidity, date, weekday, next alarm
+//   Flip:    split-flap cards that flip when a digit changes
+//   Nixie:   glass tubes with a mesh anode, ghost numerals and an orange glow
+//   Weather: cyan VFD weather station: time, date, conditions and a 3-day forecast for the Home city
+//   Analog:  railway-style dial with a sweeping red second hand, next to a tear-off calendar page
+//   Ticker:  red LED sign: time, date and weather on top, the newest headlines scrolling below (needs news feeds)
+// A face redraws only when what it shows changes: the flip animation, the second hand's dial and the ticker strip
+// are the only parts that redraw more often than once a minute.
 #include <cstring>
 #include <ctime>
 
+#include "news.h"
 #include "settings.h"
 #include "timekeep.h"
 #include "ui_internal.h"
@@ -17,7 +22,8 @@ LV_FONT_DECLARE(font_clock_120)
 namespace ui {
 namespace {
 
-constexpr uint32_t FLIP_MS = 360;
+constexpr uint32_t FLIP_MS = 360, TICKER_STEP_MS = 60;
+constexpr int TICKER_PITCH = 4, TICKER_MAX_ITEMS = 12;
 
 struct Face {
     settings::ClockSkin skin = settings::ClockSkin::Nixie;
@@ -29,6 +35,11 @@ struct Face {
     bool flipping = false;
     uint32_t checked_at = 0;
     std::string temp, humidity, next_alarm;  // "" when unknown
+    weather::Report wx;                      // Home; wx.valid false when unknown
+    uint32_t wx_rev = ~0u, news_rev = ~0u;
+    std::string ticker;                      // LED-font text, scrolled one dot column per TICKER_STEP_MS
+    int ticker_pos = 0;
+    uint32_t ticker_at = 0;
     lv_timer_t *timer = nullptr;
 };
 
@@ -264,6 +275,242 @@ void draw_nixie(lv_layer_t *L, const lv_area_t &a, const Face &f)
     text(L, a.x1, ty + TH + 14, W, date_text(f).c_str(), FONT_SMALL, 0xB05A20, LV_TEXT_ALIGN_CENTER);
 }
 
+// ------------------------------------------------------------------------------------- shared by the new skins
+float temp_unit(const Face &f, float c) { return f.fahrenheit ? c * 9 / 5 + 32 : c; }
+const char *deg(const Face &f) { return f.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C"; }
+
+// Text with a soft halo, for glowing displays.
+void glow_text(lv_layer_t *L, int x, int y, int w, const char *s, const lv_font_t *font, uint32_t color,
+               lv_text_align_t align = LV_TEXT_ALIGN_LEFT)
+{
+    static constexpr int8_t O[][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (const auto &o : O) text(L, x + o[0], y + o[1], w, s, font, color, align, LV_OPA_20);
+    text(L, x, y, w, s, font, color, align);
+}
+
+// 7-segment text whose lit segments glow.
+int glow_seg(lv_layer_t *L, int x, int y, int h, const char *s, uint32_t lit, uint32_t ghost)
+{
+    art::seg7(s, h, [&](int sx, int sy, int w, int sh, bool on) {
+        if (on) rect(L, x + sx - 3, y + sy - 3, w + 6, sh + 6, lit, LV_OPA_10, 3);
+    });
+    return seg(L, x, y, h, s, ghost, [&](int) { return lit; });
+}
+
+// A 16x16 weather sprite at `scale`, tinted to one display color by brightness (runs of equal pixels merged).
+void icon(lv_layer_t *L, int x, int y, int scale, art::Icon which, uint32_t dark, uint32_t bright)
+{
+    uint32_t px[16][16];
+    art::sprite(which, px);
+    for (int r = 0; r < 16; r++)
+        for (int c = 0; c < 16;) {
+            const uint32_t v = px[r][c];
+            int n = 1;
+            while (c + n < 16 && px[r][c + n] == v) n++;
+            if (v) {
+                const float lum = (0.30f * (v >> 16) + 0.59f * (v >> 8 & 0xFF) + 0.11f * (v & 0xFF)) / 255;
+                fill(L, x + c * scale, y + r * scale, n * scale, scale, lerp(dark, bright, 0.35f + 0.65f * lum));
+            }
+            c += n;
+        }
+}
+
+std::string two(int v)
+{
+    char b[16];
+    snprintf(b, sizeof b, "%02d", v);
+    return b;
+}
+
+constexpr const char *SHORT_DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+constexpr const char *LONG_DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+constexpr const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+// -------------------------------------------------------------------------------------------- weather VFD
+void draw_weather(lv_layer_t *L, const lv_area_t &a, const Face &f)
+{
+    constexpr uint32_t LIT = 0x6CF8E6, DIM = 0x38A497, GHOST = 0x0E2926;
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    grad(L, a.x1, a.y1, W, H, 0x22222A, 0x0C0C10, 10, 0x34343E, 1);  // bezel
+    const int x = a.x1 + 8, y = a.y1 + 8, w = W - 16, h = H - 16;
+    grad(L, x, y, w, h, 0x08191B, 0x020807, 6);                       // glass
+
+    const int tw = glow_seg(L, x + 14, y + 12, 70, hhmm(f).c_str(), LIT, GHOST);
+    if (!f.h24 && f.valid) glow_text(L, x + 20 + tw, y + 12, 30, f.pm ? "PM" : "AM", FONT_UI, LIT);
+    std::string date = "--- -- ---";  // no year: the glowing 16 px font fits "WED 24 SEP" and no more
+    if (f.valid) date = tr(SHORT_DAYS[f.now.tm_wday]) + " " + two(f.now.tm_mday) + " " + upper(tr(MONTHS[f.now.tm_mon]));
+    glow_text(L, x + 14, y + 92, 230, date.c_str(), FONT_BIG, LIT);
+
+    const int rx = x + 254, rw = x + w - rx - 8;
+    char b[64];
+    if (f.wx.valid) {
+        const art::Wmo c = art::wmo(f.wx.code, f.wx.day);
+        icon(L, rx, y + 10, 3, c.icon, GHOST, LIT);
+        snprintf(b, sizeof b, "%.1f", double(temp_unit(f, f.wx.temp_c)));
+        const int sw = glow_seg(L, rx + 58, y + 16, 38, b, LIT, GHOST);
+        glow_text(L, rx + 62 + sw, y + 14, 30, deg(f), FONT_UI, LIT);
+        text(L, rx, y + 66, rw, tr(c.label).c_str(), FONT_UI, LIT);
+        snprintf(b, sizeof b, "%s %.0f%s   %s %d%%", tr("FEELS").c_str(), double(temp_unit(f, f.wx.feels_c)), deg(f),
+                 tr("HUM").c_str(), f.wx.humidity);
+        text(L, rx, y + 84, rw, b, FONT_UI, DIM);
+    } else {
+        glow_text(L, rx, y + 36, rw, tr("NO WEATHER YET").c_str(), FONT_UI, DIM);
+    }
+
+    for (int dx = 8; dx < w - 8; dx += 5) rect(L, x + dx, y + 116, 3, 1, DIM, LV_OPA_50);  // dotted rule
+    const int cols = std::min(3, int(app::FORECAST_DAYS)), cw = (w - 16) / cols;
+    for (int i = 0; f.wx.valid && i < cols; i++) {
+        const weather::Day &d = f.wx.days[i];
+        const int cx = x + 8 + i * cw;
+        icon(L, cx + 6, y + 126, 2, art::wmo(d.code, true).icon, GHOST, LIT);
+        glow_text(L, cx + 46, y + 126, cw - 46, tr(d.dow).c_str(), FONT_BIG, LIT);
+        snprintf(b, sizeof b, "%.0f\xC2\xB0", double(temp_unit(f, d.hi_c)));
+        text(L, cx + 46, y + 145, 40, b, FONT_UI, LIT);
+        snprintf(b, sizeof b, "%.0f\xC2\xB0", double(temp_unit(f, d.lo_c)));
+        text(L, cx + 86, y + 145, 40, b, FONT_UI, DIM);
+    }
+    const int by = y + h - 24;
+    if (!f.next_alarm.empty()) text(L, x + 14, by, 120, (LV_SYMBOL_BELL "  " + f.next_alarm).c_str(), FONT_UI, DIM);
+    if (f.wx.valid) {
+        if (f.fahrenheit) snprintf(b, sizeof b, "%s %d mph", tr("WIND").c_str(), int(std::lround(f.wx.wind_kmh * 0.621f)));
+        else snprintf(b, sizeof b, "%s %d km/h", tr("WIND").c_str(), int(std::lround(f.wx.wind_kmh)));
+        text(L, x, by, w - 14, b, FONT_UI, DIM, LV_TEXT_ALIGN_RIGHT);
+        text(L, x, by, w, upper(f.wx.name).c_str(), FONT_UI, DIM, LV_TEXT_ALIGN_CENTER);
+    }
+}
+
+// ------------------------------------------------------------------------------------- analog + calendar
+struct Dial {
+    int cx, cy, r;
+};
+Dial dial(const lv_area_t &a)
+{
+    const int r = (lv_area_get_height(&a) - 20) / 2;
+    return {a.x1 + 14 + r + 6, a.y1 + lv_area_get_height(&a) / 2, r};
+}
+lv_area_t dial_box(const lv_area_t &a)  // what the second hand dirties (its shadow included)
+{
+    const Dial d = dial(a);
+    return {d.cx - d.r - 8, d.cy - d.r - 8, d.cx + d.r + 12, d.cy + d.r + 12};
+}
+
+void line(lv_layer_t *L, float x1, float y1, float x2, float y2, int width, uint32_t color, lv_opa_t opa = LV_OPA_COVER)
+{
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    const auto v = [](float f) { return lv_value_precise_t(std::lround(f)); };  // integer unless LV_USE_FLOAT
+    d.p1 = {v(x1), v(y1)};
+    d.p2 = {v(x2), v(y2)};
+    d.width = width;
+    d.color = rgb(color);
+    d.opa = opa;
+    lv_draw_line(L, &d);
+}
+
+void circle(lv_layer_t *L, int cx, int cy, int r, uint32_t top, uint32_t bottom, uint32_t border = 0, int bw = 0)
+{
+    grad(L, cx - r, cy - r, 2 * r + 1, 2 * r + 1, top, bottom, LV_RADIUS_CIRCLE, border, bw);
+}
+
+void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
+{
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    grad(L, a.x1, a.y1, W, H, 0x1C1C28, 0x0A0A10);
+    const Dial d = dial(a);
+    circle(L, d.cx + 3, d.cy + 5, d.r + 7, 0x000000, 0x000000);       // drop shadow
+    circle(L, d.cx, d.cy, d.r + 7, 0x6A6A84, 0x16161E, 0x06060A, 1);  // steel bezel
+    circle(L, d.cx, d.cy, d.r + 1, 0x0C0C10, 0x24242E);
+    circle(L, d.cx, d.cy, d.r, 0xFBF8EE, 0xE2DAC4);                   // dial
+    for (int i = 0; i < 60; i++) {
+        const float t = i * 3.14159265f / 30, sx = std::sin(t), cy = -std::cos(t);
+        const bool hour = i % 5 == 0;
+        const float r1 = d.r - 6, r0 = r1 - (hour ? 20 : 6);
+        line(L, d.cx + sx * r0, d.cy + cy * r0, d.cx + sx * r1, d.cy + cy * r1, hour ? 6 : 2, 0x1C1C20);
+    }
+    text(L, d.cx - 60, d.cy - d.r / 2 - 4, 120, "WINAMP", FONT_SMALL, 0x8A8478, LV_TEXT_ALIGN_CENTER);
+    text(L, d.cx - 60, d.cy + d.r / 3, 120, "ESP32-S3", FONT_SMALL, 0xA8A090, LV_TEXT_ALIGN_CENTER);
+    if (f.valid) {
+        const float hr = (f.now.tm_hour % 12 + f.now.tm_min / 60.0f) * 30, mn = (f.now.tm_min + f.now.tm_sec / 60.0f) * 6,
+                    sc = f.now.tm_sec * 6.0f;
+        const auto hand = [&](float deg, float len, float back, int width, uint32_t color, int shadow) {
+            const float t = deg * 3.14159265f / 180, sx = std::sin(t), cy = -std::cos(t);
+            for (int s : {shadow, 0})
+                line(L, d.cx - sx * back + s, d.cy - cy * back + s + s / 2, d.cx + sx * len + s, d.cy + cy * len + s + s / 2, width,
+                     s ? 0x000000 : color, s ? LV_OPA_30 : LV_OPA_COVER);
+        };
+        hand(hr, d.r * 0.55f, d.r * 0.14f, 10, 0x1A1A1E, 3);
+        hand(mn, d.r * 0.86f, d.r * 0.16f, 7, 0x1A1A1E, 4);
+        hand(sc, d.r * 0.70f, d.r * 0.24f, 2, 0xD4202A, 5);
+        const float t = sc * 3.14159265f / 180;
+        const int bx = d.cx + int(std::sin(t) * d.r * 0.62f), by = d.cy - int(std::cos(t) * d.r * 0.62f);
+        circle(L, bx, by, 8, 0xE0303A, 0xB01820);  // railway-clock lollipop
+        circle(L, d.cx, d.cy, 6, 0xE0303A, 0xB01820);
+        circle(L, d.cx, d.cy, 2, 0x1A1A1E, 0x1A1A1E);
+    } else {
+        text(L, d.cx - 50, d.cy + 14, 100, "--:--", FONT_BIG, 0x6A6458, LV_TEXT_ALIGN_CENTER);
+    }
+
+    // Tear-off calendar page.
+    const int px = d.cx + d.r + 30, pw = a.x2 - 12 - px, py = a.y1 + 16, ph = H - 30;
+    rect(L, px + 4, py + 6, pw, ph, 0x000000, LV_OPA_40, 8);
+    grad(L, px, py, pw, ph, 0xFFFFFF, 0xE9E5DA, 8);
+    grad(L, px, py, pw, 50, 0xE0443A, 0xA8201A, 8);
+    rect(L, px, py + 30, pw, 20, 0xA8201A);
+    for (int s = 0; s < 3; s++) rect(L, px, py + ph - 3 - 3 * s, pw, 1, 0xC8C2B4);  // the pages below
+    for (int k : {1, 3}) rect(L, px + pw * k / 4 - 4, py - 8, 8, 20, 0x2C2C34, LV_OPA_COVER, 4);  // binder rings
+    const std::string month = f.valid ? upper(tr(MONTHS[f.now.tm_mon])) + " " + std::to_string(f.now.tm_year + 1900) : "---";
+    text(L, px, py + 18, pw, month.c_str(), FONT_BIG, 0xFFFFFF, LV_TEXT_ALIGN_CENTER);
+    const int fh = lv_font_get_line_height(&font_clock_120);
+    text(L, px, py + 50 + (ph - 50 - 34 - fh) / 2, pw, f.valid ? std::to_string(f.now.tm_mday).c_str() : "--", &font_clock_120,
+         0x1C1C22, LV_TEXT_ALIGN_CENTER);
+    if (f.valid) text(L, px, py + ph - 32, pw, upper(tr(LONG_DAYS[f.now.tm_wday])).c_str(), FONT_BIG, 0xB8241C, LV_TEXT_ALIGN_CENTER);
+}
+
+// ---------------------------------------------------------------------------------------------- LED ticker
+lv_area_t ticker_strip(const lv_area_t &a) { return {a.x1 + 8, a.y2 - 8 - 44, a.x2 - 8, a.y2 - 8}; }
+
+void draw_ticker(lv_layer_t *L, const lv_area_t &a, const Face &f)
+{
+    constexpr uint32_t LIT = 0xFF3A1E, GHOST = 0x2C0A06, AMBER = 0xFFA030, AMBER_DIM = 0xA0642A;
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    grad(L, a.x1, a.y1, W, H, 0x161012, 0x070506);
+    const int x = a.x1 + 16, y = a.y1 + 14;
+    const int tw = glow_seg(L, x, y, 84, hhmm(f).c_str(), LIT, GHOST);
+    const int rx = x + tw + 24, rw = a.x2 - 12 - rx;
+    if (!f.h24 && f.valid) text(L, rx, y - 2, 40, f.pm ? "PM" : "AM", FONT_UI, LIT);
+    glow_text(L, rx, y + 16, rw, date_text(f).c_str(), FONT_BIG, AMBER);
+    char b[64];
+    if (f.wx.valid) {
+        snprintf(b, sizeof b, "%.1f%s  %s", double(temp_unit(f, f.wx.temp_c)), deg(f), tr(art::wmo(f.wx.code, f.wx.day).label).c_str());
+        text(L, rx, y + 42, rw, b, FONT_UI, AMBER);
+    }
+    if (!f.next_alarm.empty()) text(L, rx, y + 62, rw, (LV_SYMBOL_BELL "  " + f.next_alarm).c_str(), FONT_UI, AMBER_DIM);
+
+    const lv_area_t s = ticker_strip(a);
+    text(L, s.x1 + 2, s.y1 - 18, 200, (LV_SYMBOL_LIST "  " + tr("LATEST NEWS")).c_str(), FONT_SMALL, AMBER_DIM);
+    grad(L, s.x1, s.y1, lv_area_get_width(&s), lv_area_get_height(&s), 0x0C0404, 0x050202, 4, 0x3A2218, 1);
+    const int cols = (lv_area_get_width(&s) - 12) / TICKER_PITCH, x0 = s.x1 + 6, y0 = s.y1 + (lv_area_get_height(&s) - 7 * TICKER_PITCH) / 2;
+    for (int r = 0; r < 7; r++) rect(L, x0, y0 + r * TICKER_PITCH, cols * TICKER_PITCH - 1, TICKER_PITCH - 1, GHOST);  // unlit rows
+    const int total = int(f.ticker.size()) * 6;
+    for (int c = 0; total && c < cols; c++) {
+        const int g = (f.ticker_pos + c) % total;
+        if (g % 6 == 5) continue;  // the gap between characters
+        const uint8_t bits = art::led_glyph(f.ticker[g / 6])[g % 6];
+        for (int r = 0; r < 7; r++)
+            if (bits >> r & 1) rect(L, x0 + c * TICKER_PITCH, y0 + r * TICKER_PITCH, TICKER_PITCH - 1, TICKER_PITCH - 1, LIT);
+    }
+}
+
+std::string ticker_text()
+{
+    std::string out;
+    const std::vector<news::Item> items = news::items();
+    for (int i = 0; i < std::min(int(items.size()), TICKER_MAX_ITEMS); i++)
+        out += (items[i].source.empty() ? "" : items[i].source + ": ") + items[i].title + "   +++   ";
+    if (out.empty()) out = tr("WAITING FOR HEADLINES") + "...   ";
+    return art::led_text(out);
+}
+
 // ----------------------------------------------------------------------------------------------- state
 // Reads the clock and the readouts; true if anything shown changed.
 bool update(Face &f)
@@ -295,16 +542,28 @@ bool update(Face &f)
             next = b;
         }
     }
-    const bool changed = conf.clock_skin != f.skin || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
+    settings::ClockSkin skin = conf.clock_skin;
+    if (skin == settings::ClockSkin::Ticker && conf.news_feeds.empty()) skin = settings::ClockSkin::Weather;  // nothing to show
+    const uint32_t wx_rev = weather::revision();
+    const bool wx_changed = wx_rev != f.wx_rev;
+    if (wx_changed) {
+        f.wx_rev = wx_rev;
+        f.wx = wx.empty() ? weather::Report{} : wx[0];
+    }
+    if (skin == settings::ClockSkin::Ticker && news::revision() != f.news_rev) {
+        f.news_rev = news::revision();
+        f.ticker = ticker_text();
+    }
+    const bool changed = skin != f.skin || wx_changed || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
                          temp != f.temp || hum != f.humidity || next != f.next_alarm || now.tm_mday != f.now.tm_mday;
     if (strcmp(digits, f.digits)) {
         memcpy(f.from, f.digits, sizeof f.from);
         for (int i = 0; i < 4; i++)
             if (digits[i] != f.digits[i]) f.flipped_at[i] = lv_tick_get();
         memcpy(f.digits, digits, sizeof f.digits);
-        f.flipping = conf.clock_skin == settings::ClockSkin::Flip;
+        f.flipping = skin == settings::ClockSkin::Flip;
     }
-    f.skin = conf.clock_skin;
+    f.skin = skin;
     f.h24 = conf.clock_24h;
     f.fahrenheit = conf.fahrenheit;
     f.valid = valid;
@@ -334,6 +593,9 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
         case settings::ClockSkin::Lcd: draw_lcd(L, a, f); break;
         case settings::ClockSkin::Flip: draw_flip(L, a, f); break;
         case settings::ClockSkin::Nixie: draw_nixie(L, a, f); break;
+        case settings::ClockSkin::Weather: draw_weather(L, a, f); break;
+        case settings::ClockSkin::Analog: draw_analog(L, a, f); break;
+        case settings::ClockSkin::Ticker: draw_ticker(L, a, f); break;
         }
     }, LV_EVENT_DRAW_MAIN, nullptr);
     // ponytail: polls every 40 ms (cheap: one localtime + compare); redraws only on a change or during a flip
@@ -343,6 +605,22 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
         const bool due = lv_tick_elaps(f.checked_at) >= 500;
         if (due) f.checked_at = lv_tick_get();
         if ((due && update(f)) || f.flipping) lv_obj_invalidate(o);
+        lv_area_t a;
+        lv_obj_get_coords(o, &a);
+        if (f.skin == settings::ClockSkin::Analog) {  // the second hand: just the dial, on the second
+            const time_t now = time(nullptr);
+            if (now % 60 != f.now.tm_sec) {
+                localtime_r(&now, &f.now);
+                const lv_area_t box = dial_box(a);
+                lv_obj_invalidate_area(o, &box);
+            }
+        }
+        if (f.skin == settings::ClockSkin::Ticker && lv_tick_elaps(f.ticker_at) >= TICKER_STEP_MS) {
+            f.ticker_at = lv_tick_get();
+            f.ticker_pos = f.ticker.empty() ? 0 : (f.ticker_pos + 1) % (int(f.ticker.size()) * 6);
+            const lv_area_t strip = ticker_strip(a);
+            lv_obj_invalidate_area(o, &strip);
+        }
         if (f.flipping) {
             f.flipping = false;
             for (uint32_t at : f.flipped_at) f.flipping |= lv_tick_elaps(at) < FLIP_MS;
