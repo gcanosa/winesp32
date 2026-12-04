@@ -24,6 +24,7 @@ struct Report {
     int humidity = 0, code = 0;
     bool day = true;
     std::string updated;  // local time of the observation at that city, "14:05"
+    int utc_offset_s = 0; // that city's UTC offset now (DST included)
     Day days[app::FORECAST_DAYS];  // from tomorrow on
 };
 

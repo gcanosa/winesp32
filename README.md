@@ -8,7 +8,10 @@ A Winamp 2.x-style internet radio, podcast player and weather dashboard for the 
 - Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities. Also the idle screensaver.
 - News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
   view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
-- Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, settings, Wi-Fi, OTA.
+- Clock: a fourth card with four vintage skins (RGB LED, grey LCD, flip cards, Nixie tubes), also usable as the screensaver.
+  Up to 8 alarms (once or on chosen weekdays) that play a station or beep, snooze, and a countdown timer. Time from NTP
+  (server configurable), time zone automatic from the Home city or picked from a list / any POSIX TZ string.
+- Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, clock and alarms, settings, Wi-Fi, OTA.
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 

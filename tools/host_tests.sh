@@ -6,6 +6,7 @@ OUT=$(mktemp -d)
 CXX="c++ -std=c++20 -Wall -Wextra -Werror -Iinclude -Imanaged_components/espressif__cjson/cJSON"
 cc -c managed_components/espressif__cjson/cJSON/cJSON.c -o "$OUT/cJSON.o"
 $CXX -Icomponents/app_core/include components/app_core/test/settings_json_test.cpp components/app_core/settings_json.cpp "$OUT/cJSON.o" -o "$OUT/settings" && "$OUT/settings"
+$CXX -Icomponents/app_core/include components/app_core/test/time_logic_test.cpp -o "$OUT/time" && "$OUT/time"
 $CXX -Icomponents/audio_engine components/audio_engine/test/audio_logic_test.cpp components/audio_engine/audio_logic.cpp -o "$OUT/audio" && "$OUT/audio"
 $CXX -Icomponents/app_core/include -Icomponents/media_dir -Icomponents/media_dir/include components/media_dir/test/media_logic_test.cpp components/media_dir/media_logic.cpp components/app_core/xml.cpp "$OUT/cJSON.o" -o "$OUT/media" && "$OUT/media"
 $CXX -Icomponents/weather_service -Icomponents/weather_service/include components/weather_service/test/weather_logic_test.cpp components/weather_service/weather_logic.cpp "$OUT/cJSON.o" -o "$OUT/weather" && "$OUT/weather"

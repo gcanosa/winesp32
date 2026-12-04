@@ -16,9 +16,9 @@ lv_obj_t *s_main, *s_tv;
 Page s_page = Page::Player;
 lv_obj_t *s_sub;
 
-constexpr Page CARDS[] = {Page::Player, Page::Weather, Page::News};  // tileview columns, left to right
+constexpr Page CARDS[] = {Page::Player, Page::Weather, Page::News, Page::Clock};  // tileview columns, left to right
 
-Page tile_page() { return CARDS[std::clamp(int(lv_obj_get_x(lv_tileview_get_tile_active(s_tv)) / 480), 0, 2)]; }
+Page tile_page() { return CARDS[std::clamp(int(lv_obj_get_x(lv_tileview_get_tile_active(s_tv)) / 480), 0, 3)]; }
 
 void close_sub()
 {
@@ -63,6 +63,8 @@ void nav(Page to)
     case Page::Player: show_tile(0); break;
     case Page::Weather: show_tile(1); break;
     case Page::News: show_tile(2); break;
+    case Page::Clock: show_tile(3); break;
+    case Page::Alarms: s_page = to, clock_menu_open(); break;
     case Page::Story: break;  // opened from the News card
     case Page::PL: s_page = to, pl_open(); break;
     case Page::EQ: s_page = to, eq_open(); break;
@@ -80,7 +82,7 @@ void back()
         const bool story = s_page == Page::Story;
         close_sub();
         if (!story) show_tile(0);  // a story goes back to its card, menus to the player
-    } else if (s_page == Page::Weather || s_page == Page::News) {
+    } else if (s_page == Page::Weather || s_page == Page::News || s_page == Page::Clock) {
         show_tile(0);
     }
 }
@@ -96,13 +98,15 @@ void start()
     lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
     lv_obj_t *player = lv_tileview_add_tile(s_tv, 0, 0, LV_DIR_RIGHT);
     lv_obj_t *weather = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
-    lv_obj_t *news = lv_tileview_add_tile(s_tv, 2, 0, LV_DIR_LEFT);
+    lv_obj_t *news = lv_tileview_add_tile(s_tv, 2, 0, LV_DIR_HOR);
+    lv_obj_t *clock = lv_tileview_add_tile(s_tv, 3, 0, LV_DIR_LEFT);
     lv_obj_add_event_cb(s_tv, [](lv_event_t *) {
         if (!s_sub && s_page != Page::WiFi) s_page = tile_page();
     }, LV_EVENT_VALUE_CHANGED, nullptr);
     player_build(player);
     weather_build(weather);
     news_build(news);
+    clock_build(clock);
     input_init();
     lv_timer_create([](lv_timer_t *) { apply_language(); }, 1000, nullptr);  // the Web Console can change it too
     lv_screen_load(s_main);
@@ -115,6 +119,7 @@ void apply_language()
     set_language(code);
     weather_rebuild();
     news_rebuild();
+    clock_rebuild();
     if (!s_sub || s_page == Page::Story) return;  // the story keeps its text until closed
     // Rebuild the open menu now: deleting it synchronously runs its LV_EVENT_DELETE cleanup before the new one opens.
     const Page p = s_page;

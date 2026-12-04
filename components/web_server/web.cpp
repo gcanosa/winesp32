@@ -4,6 +4,7 @@
 #include "web.h"
 
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <memory>
 #include <string>
@@ -25,6 +26,7 @@
 #include "net.h"
 #include "news.h"
 #include "settings.h"
+#include "timekeep.h"
 #include "weather.h"
 #include "wifi.h"
 
@@ -236,6 +238,17 @@ esp_err_t get_status(httpd_req_t *req)
     const bsp::PowerStatus p = bsp::power_status();
     cJSON_AddStringToObject(sys, "power", p.source == bsp::PowerSource::Battery ? "battery" : "5v");
     cJSON_AddNumberToObject(sys, "battery_percent", p.battery_percent);
+    cJSON *c = cJSON_AddObjectToObject(j.get(), "clock");
+    cJSON_AddBoolToObject(c, "valid", timekeep::valid());
+    const time_t now_s = time(nullptr);
+    tm local;
+    localtime_r(&now_s, &local);
+    char when[40];
+    strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", &local);
+    cJSON_AddStringToObject(c, "local", when);  // in the device's zone, which the browser can't know
+    cJSON_AddNumberToObject(c, "last_sync", double(timekeep::last_sync()));
+    cJSON_AddStringToObject(c, "zone", timekeep::zone().c_str());
+    cJSON_AddBoolToObject(c, "auto_zone", timekeep::auto_zone());
     return send(req, j);
 }
 
@@ -596,6 +609,13 @@ esp_err_t get_settings(httpd_req_t *req)
     Json j(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     if (cJSON *secret = cJSON_GetObjectItemCaseSensitive(j.get(), "podcast_index_secret"); cJSON_IsString(secret) && *secret->valuestring)
         cJSON_SetValuestring(secret, SECRET_MASK);  // write-only from the browser's point of view
+    cJSON *zones = cJSON_AddArrayToObject(j.get(), "time_zones");  // read-only: the choices for "timezone"
+    for (const app::TimeZone &z : app::TIME_ZONES) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", z.name);
+        cJSON_AddStringToObject(o, "posix", z.posix);
+        cJSON_AddItemToArray(zones, o);
+    }
     return send(req, j);
 }
 
@@ -607,7 +627,7 @@ esp_err_t post_settings(httpd_req_t *req)
     Json merged(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     for (cJSON *item = patch->child; item; item = item->next) {
         if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
-        if (!strcmp(item->string, "cities") || !strcmp(item->string, "news_feeds")) continue;  // edited through /api/weather, /api/news
+        if (!strcmp(item->string, "cities") || !strcmp(item->string, "news_feeds") || !strcmp(item->string, "time_zones")) continue;  // edited through /api/weather, /api/news
         cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, cJSON_Duplicate(item, true));
     }
     const settings::Settings next = settings::from_json(print(merged.get()).c_str());
@@ -622,6 +642,7 @@ esp_err_t post_settings(httpd_req_t *req)
     if (next.eq != before.eq) audio::set_eq(next.eq);
     if (next.home_auto_ip && !before.home_auto_ip) weather::locate_home();
     if (next.fahrenheit != before.fahrenheit || next.weather_refresh_min != before.weather_refresh_min) weather::refresh();
+    if (next.ntp_server != before.ntp_server || next.timezone != before.timezone) timekeep::apply();
     if (next.news_max_items != before.news_max_items || next.news_mark_new != before.news_mark_new) news::refresh();  // also redraws the card
     return get_settings(req);
 }

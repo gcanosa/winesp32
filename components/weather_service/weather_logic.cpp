@@ -50,6 +50,7 @@ bool parse_forecast(const char *json, Report &r)
     r.day = num(cur, "is_day", 1) != 0;
     const std::string t = str(cur, "time");  // "2026-12-03T21:45", local to the city (timezone=auto)
     r.updated = t.size() >= 16 ? t.substr(11, 5) : "";
+    r.utc_offset_s = int(num(root.get(), "utc_offset_seconds"));
     const cJSON *dates = item(daily, "time"), *codes = item(daily, "weather_code"), *hi = item(daily, "temperature_2m_max"),
                 *lo = item(daily, "temperature_2m_min");
     for (int i = 0; i < app::FORECAST_DAYS; i++) {

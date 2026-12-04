@@ -56,35 +56,6 @@ void add_state_styles(lv_obj_t *obj, lv_part_t part = LV_PART_MAIN)
     lv_obj_add_style(obj, &s_disabled, LV_STATE_DISABLED);
 }
 
-// A bare object for custom drawing: no theme styles, not clickable, not scrollable.
-lv_obj_t *canvas_obj(lv_obj_t *parent, int w, int h)
-{
-    lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_remove_style_all(o);
-    lv_obj_set_size(o, w, h);
-    lv_obj_set_clickable(o, false);
-    lv_obj_set_scrollable(o, false);
-    return o;
-}
-
-lv_area_t coords(lv_event_t *e)
-{
-    lv_area_t a;
-    lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
-    return a;
-}
-
-uint32_t lerp(uint32_t a, uint32_t b, float t)
-{
-    t = std::clamp(t, 0.0f, 1.0f);
-    uint32_t out = 0;
-    for (int sh = 0; sh <= 16; sh += 8) {
-        const float ca = (a >> sh) & 0xFF, cb = (b >> sh) & 0xFF;
-        out |= uint32_t(ca + (cb - ca) * t + 0.5f) << sh;
-    }
-    return out;
-}
-
 // ---------------------------------------------------------------------------------------- mini icons
 struct IconCache {
     int wifi = -1;     // -2 connecting, -1 off / setup AP, 1..4 bars
@@ -348,6 +319,35 @@ lv_obj_t *slider_base(lv_obj_t *parent, int w, int h, int min, int max, lv_event
 
 // ------------------------------------------------------------------------------------------- primitives
 
+// A bare object for custom drawing: no theme styles, not clickable, not scrollable.
+lv_obj_t *canvas_obj(lv_obj_t *parent, int w, int h)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, h);
+    lv_obj_set_clickable(o, false);
+    lv_obj_set_scrollable(o, false);
+    return o;
+}
+
+lv_area_t coords(lv_event_t *e)
+{
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
+    return a;
+}
+
+uint32_t lerp(uint32_t a, uint32_t b, float t)
+{
+    t = std::clamp(t, 0.0f, 1.0f);
+    uint32_t out = 0;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        const float ca = (a >> sh) & 0xFF, cb = (b >> sh) & 0xFF;
+        out |= uint32_t(ca + (cb - ca) * t + 0.5f) << sh;
+    }
+    return out;
+}
+
 void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color)
 {
     if (w <= 0 || h <= 0) return;
@@ -525,6 +525,53 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)
     lv_label_set_text(l, tr(text).c_str());
     lv_obj_set_style_text_font(l, FONT_SMALL, 0);
     return b;
+}
+
+// ------------------------------------------------------------------------------------------ form rows
+// One row: fixed-width label, then the controls (returned container).
+lv_obj_t *form_row(lv_obj_t *parent, const char *name)
+{
+    lv_obj_t *r = hbox(parent, 6);
+    lv_obj_set_width(r, LV_PCT(100));
+    lv_obj_set_style_min_height(r, 26, 0);
+    lv_obj_t *l = label(r, name, LABEL, FONT_SMALL);
+    lv_obj_set_width(l, 108);
+    lv_obj_t *v = hbox(r, 4);
+    lv_obj_set_flex_grow(v, 1);
+    return v;
+}
+
+// Segmented buttons; on_pick gets the chosen index.
+void segmented(lv_obj_t *parent, std::initializer_list<const char *> options, int current, void (*on_pick)(int))
+{
+    lv_obj_t *box = hbox(parent, 0);
+    lv_obj_set_user_data(box, reinterpret_cast<void *>(on_pick));
+    int i = 0;
+    for (const char *o : options) {
+        lv_obj_t *b = button(box, o, LV_SIZE_CONTENT, 20, FONT_SMALL);
+        lv_obj_set_style_pad_hor(b, 6, 0);
+        if (i == current) lv_obj_add_state(b, LV_STATE_CHECKED);
+        lv_obj_add_event_cb(b, [](lv_event_t *e) {
+            lv_obj_t *b = lv_event_get_target_obj(e), *box = lv_obj_get_parent(b);
+            for (uint32_t k = 0; k < lv_obj_get_child_count(box); k++) lv_obj_set_state(lv_obj_get_child(box, k), LV_STATE_CHECKED, false);
+            lv_obj_add_state(b, LV_STATE_CHECKED);
+            reinterpret_cast<void (*)(int)>(lv_obj_get_user_data(box))(int(uintptr_t(lv_event_get_user_data(e))));
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        i++;
+    }
+}
+
+void checkbox(lv_obj_t *parent, bool on, void (*changed)(bool))
+{
+    lv_obj_t *c = button(parent, nullptr, 16, 16);
+    lv_obj_set_style_bg_color(c, rgb(LCD), 0);
+    lv_obj_set_style_bg_grad_dir(c, LV_GRAD_DIR_NONE, 0);
+    lv_obj_set_style_bg_color(c, rgb(GREEN), LV_STATE_CHECKED);  // lit square, like the mockup
+    lv_obj_set_checkable(c, true);
+    if (on) lv_obj_add_state(c, LV_STATE_CHECKED);
+    lv_obj_add_event_cb(c, [](lv_event_t *e) {
+        reinterpret_cast<void (*)(bool)>(lv_event_get_user_data(e))(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
+    }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(changed));
 }
 
 // --------------------------------------------------------------------------------------- custom drawing
@@ -768,11 +815,11 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     };
     mini(bar, 22, draw_wifi);
     mini(bar, s_icons.battery ? 22 : 9, draw_power);
-    const bool card = active == Page::Weather || active == Page::News;  // swipe cards get one PLAYER button
+    const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);
     lv_obj_set_style_text_letter_space(t, 1, 0);
-    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 190, 0);
+    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 158, 0);
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     ridge();
 
@@ -782,12 +829,12 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
         int width;
     };
     static const Nav menu[] = {{"PL", Page::PL, 30}, {"EQ", Page::EQ, 28}, {"POD", Page::POD, 32},
-                               {"WTH", Page::Weather, 32}, {"NEWS", Page::News, 36}, {"CFG", Page::CFG, 32}};
+                               {"WTH", Page::Weather, 32}, {"NEWS", Page::News, 36}, {"CLK", Page::Clock, 30}, {"CFG", Page::CFG, 32}};
     static const Nav player[] = {{"PLAYER", Page::Player, 54}};
     if (active == Page::WiFi) return bar;  // the Wi-Fi setup manages its own exits
     for (const Nav &n : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
         lv_obj_t *b = button(bar, n.text, n.width, 18, FONT_SMALL);
-        if (n.page == active || (active == Page::Story && n.page == Page::News)) lv_obj_add_state(b, LV_STATE_CHECKED);
+        if (n.page == active || (active == Page::Story && n.page == Page::News) || (active == Page::Alarms && n.page == Page::Clock)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));
     }

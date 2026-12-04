@@ -13,6 +13,7 @@
 #include "nvs_flash.h"
 #include "settings.h"
 #include "storage.h"
+#include "timekeep.h"
 #include "weather.h"
 #include "web.h"
 #include "ui.h"
@@ -62,6 +63,7 @@ extern "C" void app_main()
 
     ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
     settings::init();               // after SD mount
+    timekeep::apply();              // time zone (SNTP starts with Wi-Fi)
     storage::init();                // LittleFS: data files when there is no SD card
     net::init();                    // background HTTP jobs (podcasts, weather)
     ESP_ERROR_CHECK(wifi::init());

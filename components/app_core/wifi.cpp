@@ -10,7 +10,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
-#include "esp_sntp.h"
+#include "timekeep.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -46,14 +46,6 @@ std::string saved_ssid()
     return std::string(reinterpret_cast<const char *>(cfg.sta.ssid), strnlen(reinterpret_cast<const char *>(cfg.sta.ssid), sizeof cfg.sta.ssid));
 }
 
-void start_sntp_once()
-{
-    if (esp_sntp_enabled()) return;
-    esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, app::NTP_SERVER);
-    esp_sntp_init();
-}
-
 void on_event(void *, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -78,7 +70,7 @@ void on_event(void *, esp_event_base_t base, int32_t id, void *data)
         if (esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA) esp_wifi_set_mode(WIFI_MODE_STA);  // setup done
         set_state(State::Connected, ip);
         xEventGroupSetBits(s_events, CONNECTED_BIT);
-        start_sntp_once();
+        timekeep::start();
     }
 }
 

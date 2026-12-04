@@ -19,7 +19,7 @@ int main()
     assert(!strcmp(day_of_week(2026, 12, 3), "THU") && !strcmp(day_of_week(2024, 2, 29), "THU") && !strcmp(day_of_week(2000, 1, 1), "SAT"));
 
     // Shape of a real Open-Meteo answer (Berlin).
-    const char *fc = R"({"latitude":52.5,"current":{"time":"2026-12-03T21:45","interval":900,"temperature_2m":2.6,
+    const char *fc = R"({"latitude":52.5,"utc_offset_seconds":3600,"current":{"time":"2026-12-03T21:45","interval":900,"temperature_2m":2.6,
         "apparent_temperature":0.2,"relative_humidity_2m":97,"wind_speed_10m":4.4,"weather_code":45,"is_day":0},
         "daily":{"time":["2026-12-03","2026-12-04","2026-12-05","2026-12-06","2026-12-07"],"weather_code":[61,51,45,45,3],
         "temperature_2m_max":[6.5,2.8,3.2,0.5,2.0],"temperature_2m_min":[2.1,1.1,0.5,-0.8,-0.7]}})";
@@ -27,7 +27,7 @@ int main()
     r.name = "Berlin";
     assert(parse_forecast(fc, r) && r.valid && r.name == "Berlin");
     assert(std::fabs(r.temp_c - 2.6f) < 1e-4 && std::fabs(r.feels_c - 0.2f) < 1e-4 && r.humidity == 97 && r.code == 45 && !r.day);
-    assert(r.updated == "21:45");
+    assert(r.updated == "21:45" && r.utc_offset_s == 3600);
     assert(!strcmp(r.days[0].dow, "FRI") && r.days[0].code == 51 && std::fabs(r.days[3].lo_c + 0.7f) < 1e-4 && !strcmp(r.days[3].dow, "MON"));
     Report bad;
     assert(!parse_forecast(R"({"error":true,"reason":"x"})", bad) && !bad.valid && !parse_forecast(nullptr, bad));

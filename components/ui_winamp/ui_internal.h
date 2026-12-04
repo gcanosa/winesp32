@@ -3,6 +3,7 @@
 // and navigation. Everything here runs in the LVGL task (or under bsp::lock()).
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 
 #include "countries.h"
@@ -38,6 +39,9 @@ void init_fonts();
 enum class Bevel : uint8_t { Raised, Sunken, Button, Window };  // Button / Window: black edge + 1 px inner bevel
 
 void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // absolute screen coords
+lv_obj_t *canvas_obj(lv_obj_t *parent, int w, int h);  // bare object for custom drawing (LV_EVENT_DRAW_MAIN)
+lv_area_t coords(lv_event_t *e);                       // the drawing object's screen area
+uint32_t lerp(uint32_t a, uint32_t b, float t);        // 0xRRGGBB blend
 void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
 lv_obj_t *screen();                                 // a new chassis-colored screen
 lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, Bevel b, int bevel_width = 1);
@@ -62,13 +66,17 @@ void style_textarea(lv_obj_t *ta);
 void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text));
 void defer(void (*fn)());  // run fn after the current event (it may delete the widget that fired it)
 
+// Settings forms (CFG, clock setup): a row is a fixed-width label then a container for its controls.
+lv_obj_t *form_row(lv_obj_t *parent, const char *name);
+void segmented(lv_obj_t *parent, std::initializer_list<const char *> options, int current, void (*on_pick)(int));
+void checkbox(lv_obj_t *parent, bool on, void (*changed)(bool));
 void scrollbar(lv_obj_t *obj);  // steel scroll thumb, shown only while the content overflows
 // Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, News, Story, PL, EQ, POD, CFG, WiFi, Diag };
+enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag };
 
 // Title bar: Wi-Fi and power mini icons, centered title between gold ridges, PL/EQ/POD/WTH/NEWS/CFG buttons (or a
 // PLAYER button on the swipe cards).
@@ -94,7 +102,17 @@ int weather_city();
 void news_build(lv_obj_t *tile);
 void news_encoder(int steps, bool click, bool long_press);
 void news_rebuild();       // after the NEW marks setting changes
-void show_tile(int column);  // 0 = player, 1 = weather, 2 = news
+void show_tile(int column);  // 0 = player, 1 = weather, 2 = news, 3 = clock
+void clock_build(lv_obj_t *tile);
+void clock_rebuild();
+void clock_encoder(int steps, bool click, bool long_press);
+bool clock_ringing();
+void clock_ring_encoder(int steps, bool click, bool long_press);
+void clock_start_timer(int seconds);  // 0 cancels
+int clock_timer_left();               // seconds, -1 when no timer runs
+lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, live
+lv_obj_t *clock_menu_open();
+void wake_screensaver();
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();

@@ -12,7 +12,7 @@ inline constexpr char DEVICE_NAME[] = "winamp";            // mDNS: http://winam
 inline constexpr char FALLBACK_AP_SSID[] = "WINAMP-SETUP";  // open AP when no Wi-Fi is configured
 inline constexpr int WIFI_RECONNECT_MIN_MS = 1000;     // backoff doubles up to the max
 inline constexpr int WIFI_RECONNECT_MAX_MS = 30000;
-inline constexpr char NTP_SERVER[] = "pool.ntp.org";
+inline constexpr char NTP_SERVER[] = "pool.ntp.org";  // default; settings.ntp_server overrides it
 
 // ---------------------------------------------------------------- audio
 enum class AudioOutput : uint8_t { OnboardCodec, ExternalI2S };  // see board_config.h for both pin sets
@@ -79,6 +79,39 @@ inline constexpr int SCREENSAVER_CITY_CYCLE_S = 20;
 // in ui_winamp/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
 struct Language { const char *code, *name; };
 inline constexpr Language LANGUAGES[] = {{"en", "English"}, {"es", "Espa\xC3\xB1ol"}};
+
+// ---------------------------------------------------------------- clock and alarms
+inline constexpr int MAX_ALARMS = 8;
+inline constexpr int ALARM_SNOOZE_MIN = 9;             // the classic clock-radio snooze
+inline constexpr int ALARM_RING_MAX_MIN = 10;          // an unanswered alarm stops by itself
+inline constexpr int ALARM_STREAM_TIMEOUT_S = 15;      // a radio alarm that isn't playing by then beeps instead
+inline constexpr int ALARM_MIN_VOLUME = 40;            // the beep is never quieter than this (percent)
+// Time zones offered in the UI as POSIX TZ strings (newlib). settings.timezone "" = automatic: the home city's UTC
+// offset from Open-Meteo, refreshed with the weather, so DST changes follow within one refresh.
+struct TimeZone { const char *name, *posix; };
+inline constexpr TimeZone TIME_ZONES[] = {
+    {"UTC", "UTC0"},
+    {"London, Lisbon", "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"Madrid, Paris, Berlin, Rome", "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"Athens, Helsinki, Kyiv", "EET-2EEST,M3.5.0/3,M10.5.0/4"},
+    {"Moscow, Istanbul", "<+03>-3"},
+    {"Dubai", "<+04>-4"},
+    {"India", "IST-5:30"},
+    {"Bangkok, Jakarta", "<+07>-7"},
+    {"China, Singapore, Perth", "CST-8"},
+    {"Tokyo, Seoul", "JST-9"},
+    {"Sydney, Melbourne", "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"Auckland", "NZST-12NZDT,M9.5.0,M4.1.0/3"},
+    {"Buenos Aires, Montevideo, S\xC3\xA3o Paulo", "<-03>3"},
+    {"Santiago", "<-04>4<-03>,M9.1.6/24,M4.1.6/24"},
+    {"Caracas, La Paz", "<-04>4"},
+    {"Bogot\xC3\xA1, Lima, Quito", "<-05>5"},
+    {"Mexico City", "CST6"},
+    {"New York, Toronto", "EST5EDT,M3.2.0,M11.1.0"},
+    {"Chicago", "CST6CDT,M3.2.0,M11.1.0"},
+    {"Denver", "MST7MDT,M3.2.0,M11.1.0"},
+    {"Los Angeles, Vancouver", "PST8PDT,M3.2.0,M11.1.0"},
+};
 
 // ---------------------------------------------------------------- weather
 inline constexpr int MAX_CITIES = 4;                   // home + 3

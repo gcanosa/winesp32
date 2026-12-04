@@ -136,3 +136,13 @@ Builds clean; translations, format arguments, affix handling and the country tab
 - [x] `tools/gen_flags.py` -> `countries.cpp`: 252 flags (21.5 KB, palette + run-length) and English/Spanish country names from flagcdn.com (public domain); PL > Browse shows country names in the UI language
 - [x] Web Console: dictionary in `console.js` (static page translated at load, script text through `t()`), language selector reloads the page, flag emoji on weather cards
 - [ ] Verify on hardware: every screen in Spanish for clipped labels (CFG rows, tab and PL buttons, player state text), flag colors on the panel, live switch from the Web Console while a menu is open
+
+## Phase 14: Vintage clock card, alarms, timer, NTP and time zone
+Builds clean; alarm schedule and POSIX offsets host-tested (`components/app_core/test/time_logic_test.cpp`); Web Console Clock tab checked in a browser against a mock API. The LVGL faces are not rendered anywhere yet: check them on the panel.
+- [x] `timekeep` (app_core): SNTP server from `settings.ntp_server` (restarted on change), TZ from `settings.timezone` (`app::TIME_ZONES` or any POSIX string) or automatic from the home city's UTC offset, refreshed with the weather
+- [x] Clock card (4th tileview column, CLK in the title bar): RGB LED (rainbow segments, glow, weekday column, temperature, date), grey LCD (time, AM/PM, temperature, humidity, date, weekday, next alarm), flip cards (animated flaps), Nixie tubes (mesh, ghost numerals, glow). Encoder turns skins, click opens Alarms
+- [x] Alarms: up to 8, once or on chosen weekdays, station or beep, snooze 9 min, auto-stop after 10 min, beep if the stream doesn't play within 15 s, volume raised to 40% for a muted radio; ringing screen on top of everything (encoder: turn = snooze, press = stop)
+- [x] Countdown timer (works without Wi-Fi), Setup tab (skin, 12/24 h, screensaver Weather/Clock, time zone, NTP server, sync status)
+- [x] Screensaver mode Clock; `audio::beep()`; Web Console Clock tab (skin, 24 h, screensaver, time zone + custom POSIX, NTP server, alarms editor), `/api/status` `clock`, `/api/settings` `time_zones`
+- [x] Spanish strings for all of it (device and console)
+- [ ] Verify on hardware: the four skins (layout, glow, flip animation smoothness and CPU), alarm ringing with a station and with the beep (ES8311 and external I2S), snooze/stop by touch and encoder, ringing during the screensaver and inside a menu, SNTP sync and DST with an automatic zone

@@ -43,6 +43,8 @@ E get_enum(const cJSON *o, const char *key, E def, const char *const (&names)[N]
 constexpr const char *OUTPUT_NAMES[] = {"onboard", "external"};  // order = app::AudioOutput
 constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app::ChannelMode
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
+constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie"};  // order = ClockSkin
+constexpr const char *SAVER_NAMES[] = {"weather", "clock"};      // order = SaverMode
 
 }  // namespace
 
@@ -61,6 +63,22 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "brightness", s.brightness);
     cJSON_AddStringToObject(r, "encoder_dial", DIAL_NAMES[int(s.encoder_dial)]);
     cJSON_AddStringToObject(r, "language", s.language.c_str());
+    cJSON_AddStringToObject(r, "ntp_server", s.ntp_server.c_str());
+    cJSON_AddStringToObject(r, "timezone", s.timezone.c_str());
+    cJSON_AddStringToObject(r, "clock_skin", SKIN_NAMES[int(s.clock_skin)]);
+    cJSON_AddBoolToObject(r, "clock_24h", s.clock_24h);
+    cJSON *alarms = cJSON_AddArrayToObject(r, "alarms");
+    for (const Alarm &a : s.alarms) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddNumberToObject(o, "hour", a.hour);
+        cJSON_AddNumberToObject(o, "minute", a.minute);
+        cJSON_AddNumberToObject(o, "days", a.days);
+        cJSON_AddBoolToObject(o, "on", a.on);
+        cJSON_AddStringToObject(o, "label", a.label.c_str());
+        cJSON_AddStringToObject(o, "station_name", a.station_name.c_str());
+        cJSON_AddStringToObject(o, "station_url", a.station_url.c_str());
+        cJSON_AddItemToArray(alarms, o);
+    }
     cJSON_AddBoolToObject(r, "fahrenheit", s.fahrenheit);
     cJSON_AddNumberToObject(r, "weather_refresh_min", s.weather_refresh_min);
     cJSON_AddBoolToObject(r, "home_auto_ip", s.home_auto_ip);
@@ -76,6 +94,7 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "screensaver_min", s.screensaver_min);
     cJSON_AddBoolToObject(r, "screensaver_during_playback", s.screensaver_during_playback);
     cJSON_AddBoolToObject(r, "screensaver_cycle", s.screensaver_cycle);
+    cJSON_AddStringToObject(r, "screensaver_mode", SAVER_NAMES[int(s.screensaver_mode)]);
     cJSON *feeds = cJSON_AddArrayToObject(r, "news_feeds");
     for (const NewsFeed &f : s.news_feeds) {
         cJSON *o = cJSON_CreateObject();
@@ -119,6 +138,19 @@ Settings from_json(const char *json)
     const std::string lang = get_str(r, "language", d.language);
     for (const app::Language &l : app::LANGUAGES)
         if (lang == l.code) s.language = lang;
+    s.ntp_server = get_str(r, "ntp_server", d.ntp_server);
+    if (s.ntp_server.empty() || s.ntp_server.size() > 63) s.ntp_server = d.ntp_server;
+    s.timezone = get_str(r, "timezone", d.timezone);
+    if (s.timezone.size() > 63) s.timezone = d.timezone;
+    s.clock_skin = get_enum(r, "clock_skin", d.clock_skin, SKIN_NAMES);
+    s.clock_24h = get_bool(r, "clock_24h", d.clock_24h);
+    const cJSON *a;
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
+    {
+        if (s.alarms.size() == size_t(app::MAX_ALARMS)) break;
+        s.alarms.push_back({get_int(a, "hour", 7, 0, 23), get_int(a, "minute", 0, 0, 59), uint8_t(get_int(a, "days", 0, 0, 127)),
+                            get_bool(a, "on", true), get_str(a, "label", ""), get_str(a, "station_name", ""), get_str(a, "station_url", "")});
+    }
     s.fahrenheit = get_bool(r, "fahrenheit", d.fahrenheit);
     s.weather_refresh_min = get_int(r, "weather_refresh_min", d.weather_refresh_min, 30, 60);
     s.home_auto_ip = get_bool(r, "home_auto_ip", d.home_auto_ip);
@@ -132,6 +164,7 @@ Settings from_json(const char *json)
     s.screensaver_min = get_int(r, "screensaver_min", d.screensaver_min, 0, 240);
     s.screensaver_during_playback = get_bool(r, "screensaver_during_playback", d.screensaver_during_playback);
     s.screensaver_cycle = get_bool(r, "screensaver_cycle", d.screensaver_cycle);
+    s.screensaver_mode = get_enum(r, "screensaver_mode", d.screensaver_mode, SAVER_NAMES);
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(r, "news_feeds"))
     {
         if (s.news_feeds.size() == size_t(app::NEWS_MAX_FEEDS)) break;

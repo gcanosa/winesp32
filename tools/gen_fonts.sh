@@ -21,4 +21,6 @@ for size in 8 16; do
     conv --font fonts/unscii-8.ttf -r "$LATIN" --size "$size" --bpp 1 --no-prefilter --force-fast-kern-format \
         --lv-fallback "$fallback" --lv-font-name "font_unscii_latin_$size" -o "$OUT/font_unscii_latin_$size.c"
 done
+# Clock skins (flip cards, nixie tubes): digits, colon and dash only, Montserrat-Medium.
+conv --font fonts/Montserrat-Medium.ttf -r 0x2D,0x30-0x3A --size 120 --bpp 4 --lv-font-name font_clock_120 -o "$OUT/font_clock_120.c"
 ls -l "$OUT"

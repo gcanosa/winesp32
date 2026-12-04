@@ -36,51 +36,12 @@ void show_tab(Tab t);
 void city_search();
 void feed_entry();
 
-// One row: fixed-width label, then the controls (returned container).
-lv_obj_t *row(const char *name)
-{
-    lv_obj_t *r = hbox(s_body, 6);
-    lv_obj_set_width(r, LV_PCT(100));
-    lv_obj_set_style_min_height(r, 26, 0);
-    lv_obj_t *l = label(r, name, LABEL, FONT_SMALL);
-    lv_obj_set_width(l, 108);
-    lv_obj_t *v = hbox(r, 4);
-    lv_obj_set_flex_grow(v, 1);
-    return v;
-}
-
-// Segmented buttons; on_pick gets the chosen index.
+lv_obj_t *row(const char *name) { return form_row(s_body, name); }
 void seg(lv_obj_t *parent, std::initializer_list<const char *> options, int current, void (*on_pick)(int))
 {
-    lv_obj_t *box = hbox(parent, 0);
-    lv_obj_set_user_data(box, reinterpret_cast<void *>(on_pick));
-    int i = 0;
-    for (const char *o : options) {
-        lv_obj_t *b = button(box, o, LV_SIZE_CONTENT, 20, FONT_SMALL);
-        lv_obj_set_style_pad_hor(b, 6, 0);
-        if (i == current) lv_obj_add_state(b, LV_STATE_CHECKED);
-        lv_obj_add_event_cb(b, [](lv_event_t *e) {
-            lv_obj_t *b = lv_event_get_target_obj(e), *box = lv_obj_get_parent(b);
-            for (uint32_t k = 0; k < lv_obj_get_child_count(box); k++) lv_obj_set_state(lv_obj_get_child(box, k), LV_STATE_CHECKED, false);
-            lv_obj_add_state(b, LV_STATE_CHECKED);
-            reinterpret_cast<void (*)(int)>(lv_obj_get_user_data(box))(int(uintptr_t(lv_event_get_user_data(e))));
-        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
-        i++;
-    }
+    segmented(parent, options, current, on_pick);
 }
-
-void check(lv_obj_t *parent, bool on, void (*changed)(bool))
-{
-    lv_obj_t *c = button(parent, nullptr, 16, 16);
-    lv_obj_set_style_bg_color(c, rgb(LCD), 0);
-    lv_obj_set_style_bg_grad_dir(c, LV_GRAD_DIR_NONE, 0);
-    lv_obj_set_style_bg_color(c, rgb(GREEN), LV_STATE_CHECKED);  // lit square, like the mockup
-    lv_obj_set_checkable(c, true);
-    if (on) lv_obj_add_state(c, LV_STATE_CHECKED);
-    lv_obj_add_event_cb(c, [](lv_event_t *e) {
-        reinterpret_cast<void (*)(bool)>(lv_event_get_user_data(e))(lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
-    }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(changed));
-}
+void check(lv_obj_t *parent, bool on, void (*changed)(bool)) { checkbox(parent, on, changed); }
 
 void range(lv_obj_t *parent, int min, int max, int value, void (*changed)(int))
 {

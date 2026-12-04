@@ -69,6 +69,13 @@ const LANG = {
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
     'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
     'Flash %s (%d KB) and reboot?': '¿Grabar %s (%d KB) y reiniciar?', 'Done, rebooting. Reload in ~20 s.': 'Listo, reiniciando. Recarga en ~20 s.',
+    'Clock': 'Reloj', 'CLOCK': 'RELOJ', 'TIME': 'HORA', 'SYNC': 'SINC', 'SKIN': 'ESTILO', '24-hour': '24 horas',
+    'TIME ZONE': 'ZONA HORARIA', 'NTP SERVER': 'SERVIDOR NTP', 'Auto (home city)': 'Auto (ciudad de inicio)',
+    'Custom POSIX...': 'POSIX propio...', 'POSIX TZ, e.g. CET-1CEST,M3.5.0,M10.5.0/3': 'TZ POSIX, ej. CET-1CEST,M3.5.0,M10.5.0/3',
+    'not set yet': 'sin hora aún', 'waiting': 'esperando', 'ALARMS': 'ALARMAS', 'SOUND': 'SONIDO',
+    'Label': 'Nombre', 'Save': 'Guardar', 'Cancel': 'Cancelar', 'Beep': 'Pitido', 'on': 'activa', 'No alarms yet.': 'No hay alarmas.',
+    'Once': 'Una vez', 'Every day': 'Todos los días', 'Weekdays': 'Lun a vie', 'Weekends': 'Fines de semana',
+    'No day ticked: the alarm rings once. Without Wi-Fi or a station it beeps.': 'Sin días marcados suena una vez. Sin Wi-Fi o sin emisora, pita.',
     'Upload failed': 'Falló la subida', 'Uploading (playback stopped)...': 'Subiendo (reproducción detenida)...',
   },
 };
@@ -100,7 +107,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
-  ({ player: loadEq, stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, system: loadSettings })[tab]?.();
+  ({ player: loadEq, stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, clock: loadClock, system: loadSettings })[tab]?.();
 };
 
 // ----------------------------------------------------------------------------------------------- player
@@ -180,6 +187,12 @@ async function poll() {
   $('sPsram').textContent = (s.psram / 1048576).toFixed(1) + ' MB';
   $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.sd ? t('YES') : 'NO';
   $('sPwr').textContent = s.power === 'battery' ? s.battery_percent + '%' : '5V';
+  if (dev.clock) {
+    const c = dev.clock;
+    $('ckNow').textContent = c.valid ? c.local : t('not set yet');
+    $('ckSync').textContent = c.last_sync ? new Date(c.last_sync * 1000).toLocaleTimeString() : t('waiting');
+    $('ckZone').textContent = c.zone + (c.auto_zone ? ' ' + t('(auto)') : '');
+  }
   if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); }
 }
 
@@ -424,6 +437,68 @@ $('otaGo').onclick = () => {
   $('otaMsg').textContent = t('Uploading (playback stopped)...');
   x.send(f);
 };
+
+// ------------------------------------------------------------------------------------------------ clock
+// Alarms are one settings array (days: bit 0 = Sunday, 0 = once); every change posts the whole list.
+const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+let alarms = [], alEdit = -1, alStations = [];
+const pad2 = n => String(n).padStart(2, '0');
+const daysText = d => d === 0 ? t('Once') : d === 127 ? t('Every day') : d === 62 ? t('Weekdays') : d === 65 ? t('Weekends')
+  : [1, 2, 3, 4, 5, 6, 0].filter(i => d >> i & 1).map(i => t(DAYS[i])).join(' ');
+$('alDays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-day="${i}"> ${t(DAYS[i])}</label>`).join(' ');
+async function loadClock() {
+  await loadSettings();
+  const s = await api('/api/settings');
+  const zones = s.time_zones || [], known = s.timezone === '' || zones.some(z => z.posix === s.timezone);
+  $('ckTz').innerHTML = `<option value="">${t('Auto (home city)')}</option>` +
+    zones.map(z => `<option value="${esc(z.posix)}">${esc(z.name)}</option>`).join('') + `<option value="custom">${t('Custom POSIX...')}</option>`;
+  $('ckTz').value = known ? s.timezone : 'custom';
+  $('ckPosix').value = known ? '' : s.timezone;
+  $('ckPosix').style.display = known ? 'none' : '';
+  alStations = (await api('/api/stations')).stations || [];
+  $('alSound').innerHTML = `<option value="-1">${t('Beep')}</option>` + alStations.map((st, i) => `<option value="${i}">${esc(st.name)}</option>`).join('');
+  alarms = s.alarms || [];
+  drawAlarms();
+}
+function drawAlarms() {
+  $('alList').innerHTML = alarms.map((a, i) => row(0, `${pad2(a.hour)}:${pad2(a.minute)}  ${a.label}`,
+    `${esc(daysText(a.days))} - ${esc(a.station_name || t('Beep'))}`,
+    `<label><input type="checkbox" data-on="${i}" ${a.on ? 'checked' : ''}> ${t('on')}</label><button class="btn" data-del="${i}">&#10005;</button>`,
+    i === alEdit ? 'sel' : '')).join('') || `<div class="row">${t('No alarms yet.')}</div>`;
+  $('alSave').textContent = alEdit < 0 ? t('Add') : t('Save');
+}
+const saveAlarms = () => settingsPost({ alarms }).then(r => { alarms = r.alarms || alarms; drawAlarms(); });
+$('alList').onclick = e => {
+  const on = e.target.dataset.on, del = e.target.dataset.del, r = e.target.closest('.row');
+  if (on !== undefined) { alarms[+on].on = e.target.checked; return saveAlarms(); }
+  if (del !== undefined) { alarms.splice(+del, 1); alEdit = -1; return saveAlarms(); }
+  if (!r || e.target.closest('label')) return;
+  alEdit = [...r.parentNode.children].indexOf(r);
+  const a = alarms[alEdit];
+  $('alTime').value = `${pad2(a.hour)}:${pad2(a.minute)}`;
+  $('alLabel').value = a.label;
+  document.querySelectorAll('[data-day]').forEach(c => c.checked = !!(a.days >> +c.dataset.day & 1));
+  $('alSound').value = String(alStations.findIndex(st => st.url === a.station_url));
+  drawAlarms();
+};
+$('alCancel').onclick = () => { alEdit = -1; drawAlarms(); };
+$('alSave').onclick = () => {
+  const [h, m] = $('alTime').value.split(':').map(Number);
+  if (isNaN(h)) return;
+  const st = alStations[+$('alSound').value];
+  let days = 0;
+  document.querySelectorAll('[data-day]').forEach(c => { if (c.checked) days |= 1 << +c.dataset.day; });
+  const a = { hour: h, minute: m, days, on: true, label: $('alLabel').value.trim(), station_name: st?.name || '', station_url: st?.url || '' };
+  if (alEdit >= 0) alarms[alEdit] = a; else if (alarms.length < 8) alarms.push(a);
+  alEdit = -1;
+  saveAlarms();
+};
+$('ckTz').onchange = e => {
+  const custom = e.target.value === 'custom';
+  $('ckPosix').style.display = custom ? '' : 'none';
+  if (!custom) settingsPost({ timezone: e.target.value });
+};
+$('ckPosix').onchange = e => settingsPost({ timezone: e.target.value.trim() });
 
 $('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => location.reload());
 

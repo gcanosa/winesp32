@@ -13,6 +13,18 @@
 namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
+enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie };
+enum class SaverMode : uint8_t { Weather, Clock };
+
+struct Alarm {
+    int hour = 7, minute = 0;
+    uint8_t days = 0;          // bit 0 = Sunday .. bit 6 = Saturday; 0 = once (switches itself off after ringing)
+    bool on = true;
+    std::string label;
+    std::string station_name;  // what to play; empty = beep
+    std::string station_url;
+    bool operator==(const Alarm &) const = default;
+};
 
 struct City {
     std::string name;
@@ -46,6 +58,12 @@ struct Settings {
     int brightness = app::DEFAULT_BRIGHTNESS;
     EncoderDial encoder_dial = EncoderDial::Volume;
     std::string language = app::LANGUAGES[0].code;  // always one of app::LANGUAGES
+    // clock
+    std::string ntp_server = app::NTP_SERVER;
+    std::string timezone;      // POSIX TZ string; "" = automatic (home city's UTC offset)
+    ClockSkin clock_skin = ClockSkin::Nixie;
+    bool clock_24h = true;
+    std::vector<Alarm> alarms;  // at most app::MAX_ALARMS
     // weather + screensaver
     bool fahrenheit = false;
     int weather_refresh_min = app::DEFAULT_WEATHER_REFRESH_MIN;
@@ -54,6 +72,7 @@ struct Settings {
     int screensaver_min = app::DEFAULT_SCREENSAVER_MIN;  // 0 = off
     bool screensaver_during_playback = app::DEFAULT_SCREENSAVER_DURING_PLAYBACK;
     bool screensaver_cycle = true;
+    SaverMode screensaver_mode = SaverMode::Weather;
     // news
     std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS
     int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;

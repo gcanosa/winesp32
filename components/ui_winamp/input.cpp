@@ -26,6 +26,7 @@ lv_obj_t *s_saver_catcher;
 
 void wake()
 {
+    if (!s_saver) return;
     s_saver = false;
     s_last_input = lv_tick_get();
     if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
@@ -41,10 +42,12 @@ void run_actions(void *)
     s_steps = 0;
     s_click = s_long = false;
     if (s_saver) return wake();
+    if (clock_ringing()) return clock_ring_encoder(steps, click, long_press);
     switch (page()) {
     case Page::Player: player_encoder(steps, click, long_press); break;
     case Page::Weather: weather_encoder(steps, click, long_press); break;
     case Page::News: news_encoder(steps, click, long_press); break;
+    case Page::Clock: clock_encoder(steps, click, long_press); break;
     default:
         if (long_press) back();
         break;
@@ -68,7 +71,8 @@ void filter(int &steps, bool &pressed)
     if (steps || pressed) s_last_input = now;
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
-    const bool menu = !s_saver && page() != Page::Player && page() != Page::Weather && page() != Page::News;
+    const bool menu = !s_saver && !clock_ringing() && page() != Page::Player && page() != Page::Weather &&
+                      page() != Page::News && page() != Page::Clock;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {
         s_steps += menu ? 0 : steps;
@@ -91,7 +95,7 @@ void idle_tick(lv_timer_t *)
 {
     const uint32_t now = lv_tick_get();
     if (s_saver) {
-        if (settings::get().screensaver_cycle && now - s_saver_cycled_at >= uint32_t(app::SCREENSAVER_CITY_CYCLE_S) * 1000) {
+        if (settings::get().screensaver_mode == settings::SaverMode::Weather && settings::get().screensaver_cycle && now - s_saver_cycled_at >= uint32_t(app::SCREENSAVER_CITY_CYCLE_S) * 1000) {
             s_saver_cycled_at = now;
             if (weather_city_count() > 1) weather_show_city((weather_city() + 1) % weather_city_count(), true);
         }
@@ -105,7 +109,8 @@ void idle_tick(lv_timer_t *)
     const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     if (idle < uint32_t(conf.screensaver_min) * 60000) return;
 
-    nav(Page::Weather);  // closes any open submenu
+    if (clock_ringing()) return;
+    nav(conf.screensaver_mode == settings::SaverMode::Clock ? Page::Clock : Page::Weather);  // closes any open submenu
     s_saver = true;
     s_saver_cycled_at = now;
     // A transparent layer over everything: the tap that wakes the device must not also press a button.
@@ -116,6 +121,8 @@ void idle_tick(lv_timer_t *)
 }
 
 }  // namespace
+
+void wake_screensaver() { wake(); }
 
 void input_init()
 {

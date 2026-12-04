@@ -58,6 +58,7 @@ std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
 settings::Eq s_eq;                 // under s_mutex
 std::atomic<uint32_t> s_eq_rev;    // bumped by set_eq(); the audio task reconfigures when it changes
+std::atomic<bool> s_beep;          // alarm beep while nothing plays
 
 template <typename F> void edit_status(F f)
 {
@@ -638,6 +639,22 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     esp_audio_simple_dec_close(dec);
 }
 
+// Alarm-clock beep: four 2 kHz pips, then a pause, every second. 20 ms per call, paced by the DMA.
+void beep_chunk(uint32_t &frame)
+{
+    constexpr int RATE = 16000, N = RATE / 50;
+    static constexpr int16_t SINE[8] = {0, 8485, 12000, 8485, 0, -8485, -12000, -8485};  // RATE / 8 = 2 kHz
+    if (frame == 0) output::start(settings::get().audio_output, RATE);
+    const int32_t gain = volume_gain_q15(std::max<int>(s_volume, app::ALARM_MIN_VOLUME));
+    int16_t buf[N * 2];
+    for (int i = 0; i < N; i++, frame++) {
+        const uint32_t ms = frame % RATE * 1000 / RATE;
+        const bool on = ms < 700 && ms % 200 < 100;
+        buf[2 * i] = buf[2 * i + 1] = on ? int16_t(SINE[frame % 8] * gain >> 15) : 0;
+    }
+    output::write(buf, N);
+}
+
 void audio_task(void *)
 {
     static uint8_t in[2048];
@@ -649,7 +666,15 @@ void audio_task(void *)
             std::lock_guard lock(s_mutex);
             s_levels = {};
         }
-        while (s_session == session && !s_feeding) vTaskDelay(pdMS_TO_TICKS(10));
+        uint32_t beep_frame = 0;
+        while (s_session == session && !s_feeding) {
+            if (s_beep) {
+                beep_chunk(beep_frame);
+                continue;
+            }
+            if (beep_frame) output::idle(), beep_frame = 0;
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
         if (s_session == session) play_session(session, in, sizeof in);
     }
 }
@@ -678,6 +703,7 @@ esp_err_t init()
 
 void play(const std::string &url, uint32_t start_ms) { request(Cmd::Play, url, start_ms); }
 void stop() { request(Cmd::Stop); }
+void beep(bool on) { s_beep = on; }
 void seek(uint32_t position_ms) { request(Cmd::Seek, {}, position_ms); }
 
 void pause()

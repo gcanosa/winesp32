@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "net.h"
 #include "settings.h"
+#include "timekeep.h"
 #include "weather.h"
 #include "weather_logic.h"
 #include "wifi.h"
@@ -83,6 +84,7 @@ void fetch_all()
             ESP_LOGW(TAG, "%s: %s", c.name.c_str(), resp.ok() ? "bad forecast" : resp.error.c_str());
             continue;
         }
+        if (i == 0) timekeep::set_home_offset(r.utc_offset_s);  // automatic time zone
         std::lock_guard lock(s_mutex);
         if (i < s_reports.size() && s_reports[i].name == c.name) {  // the list may have changed meanwhile
             r.name = c.name;
