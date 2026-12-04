@@ -37,9 +37,11 @@ int date_key(std::string_view rfc822);               // 20261112, 0 if unparseab
 std::vector<Podcast> parse_search(Directory dir, const char *json);
 std::string search_url(Directory dir, const std::string &query);  // without auth headers
 
-// radio-browser.info station search: the URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by
-// stream URL, in the order given (most clicked first).
-std::string radio_search_url(const std::string &query);
+// radio-browser.info: station query URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by
+// stream URL, in the order given. Countries come with the number of working stations in each.
+std::string radio_search_url(const StationQuery &q);
 std::vector<Station> parse_radio_search(const char *json);
+std::string radio_countries_url();
+std::vector<Country> parse_countries(const char *json);  // "The United States Of America" -> "United States Of America"
 
 }  // namespace media::detail

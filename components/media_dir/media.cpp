@@ -226,15 +226,27 @@ int add_station(const Station &st)
     return int(s_stations.size()) - 1;
 }
 
-std::vector<Station> search_stations(const std::string &query, std::string *error)
+std::vector<Station> find_stations(const StationQuery &q, std::string *error)
 {
-    const net::Response r = net::get(radio_search_url(query), 256 * 1024);
+    const net::Response r = net::get(radio_search_url(q), 256 * 1024);
     if (!r.ok()) {
         *error = r.error;
         return {};
     }
     std::vector<Station> out = parse_radio_search(r.body.c_str());
     if (out.empty()) *error = "no stations found";
+    return out;
+}
+
+std::vector<Country> station_countries(std::string *error)
+{
+    const net::Response r = net::get(radio_countries_url(), 64 * 1024);
+    if (!r.ok()) {
+        *error = r.error;
+        return {};
+    }
+    std::vector<Country> out = parse_countries(r.body.c_str());
+    if (out.empty()) *error = "no countries";
     return out;
 }
 

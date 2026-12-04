@@ -1,8 +1,9 @@
-// PL (playlist: favorites, stations, saved podcasts, station search) and POD (podcast search, feeds, episodes) submenus, plus the
+// PL (playlist: favorites, stations, saved podcasts, Browse the radio-browser.info directory) and POD (podcast search, feeds, episodes) submenus, plus the
 // Diagnostics screen used for board bring-up. Network work (search, RSS) runs as net jobs; results come back
 // under the LVGL lock and are dropped if the screen was closed or moved on meanwhile (s_gen).
 #include <cstdio>
 #include <functional>
+#include <iterator>
 #include <memory>
 
 #include "app_config.h"
@@ -65,65 +66,196 @@ lv_obj_t *tab_bar(lv_obj_t *parent, std::initializer_list<const char *> names, i
 
 // ----------------------------------------------------------------------------------------------------- PL
 
-enum PlTab { FAVORITES, STATIONS, PODCASTS, SEARCH };
+enum PlTab { FAVORITES, STATIONS, PODCASTS, BROWSE };
 PlTab s_pl_tab = STATIONS;
 lv_obj_t *s_pl_scr, *s_pl_list, *s_pl_count, *s_pl_tabs, *s_pl_entry;
 lv_group_t *s_pl_group;
-uint32_t s_pl_gen;                  // bumped on close: drops a late search result
-std::string s_find, s_find_status;  // last station search and its outcome ("" = results shown)
+
+// ---- Browse (radio-browser.info): Popular / Trending / Top voted, genres, name search, all filtered by one country.
+// State outlives the screen, so reopening PL shows the last results; s_qid drops answers to superseded queries.
+enum class BView : uint8_t { Home, Countries, Results };
+BView s_bview = BView::Home;
+std::string s_country, s_country_name;      // "" = anywhere
+std::string s_title, s_status, s_cstatus;   // results heading; "Loading..." or an error ("" once rows are shown)
+std::string s_last_name;                     // last name search, to edit
 std::vector<media::Station> s_found;
+std::vector<media::Country> s_countries;     // fetched once per boot
+uint32_t s_qid;
 
 void pl_fill(int tab);
 
-// Station search (radio-browser.info): keyboard over the list, then results; picking one adds it to Stations and plays.
-void station_search()
+void browse_show(BView v)
+{
+    s_bview = v;
+    if (s_pl_scr && !s_pl_entry && s_pl_tab == BROWSE) pl_fill(BROWSE);  // a late answer doesn't pull another tab over
+}
+
+void run_query(media::StationQuery q, const std::string &what)
+{
+    q.country = s_country;
+    s_title = what + "  -  " + (s_country.empty() ? std::string("anywhere") : s_country_name);
+    s_found.clear();
+    s_status = "Loading...";
+    browse_show(BView::Results);
+    net::post([id = ++s_qid, q] {
+        std::string error;
+        std::vector<media::Station> found = media::find_stations(q, &error);
+        if (!bsp::lock()) return;
+        if (id == s_qid) {
+            s_found = std::move(found);
+            s_status = s_found.empty() ? error : "";
+            if (s_bview == BView::Results) browse_show(BView::Results);
+        }
+        bsp::unlock();
+    });
+}
+
+void show_countries()
+{
+    if (s_countries.empty() && s_cstatus != "Loading...") {
+        s_cstatus = "Loading...";
+        net::post([] {
+            std::string error;
+            std::vector<media::Country> list = media::station_countries(&error);
+            if (!bsp::lock()) return;
+            s_countries = std::move(list);
+            s_cstatus = s_countries.empty() ? error : "";
+            if (s_bview == BView::Countries) browse_show(BView::Countries);
+            bsp::unlock();
+        });
+    }
+    browse_show(BView::Countries);
+}
+
+// Keyboard over the list; OK runs a name search in the chosen country.
+void name_search()
 {
     lv_group_set_default(s_pl_group);
     s_pl_entry = box(s_pl_scr, 5, 29, 470, 251);
     lv_obj_set_style_bg_opa(s_pl_entry, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_pl_entry, rgb(CHASSIS), 0);
-    text_entry(s_pl_entry, "Station name (radio-browser.info)", s_find.c_str(), [](const std::string *text) {
+    text_entry(s_pl_entry, "Station name", s_last_name.c_str(), [](const std::string *text) {
         lv_obj_delete(s_pl_entry);
         s_pl_entry = nullptr;
         if (text && !text->empty()) {
-            s_find = *text;
-            s_found.clear();
-            s_find_status = "Searching \"" + s_find + "\"...";
-            net::post([gen = s_pl_gen, q = s_find] {
-                std::string error;
-                std::vector<media::Station> found = media::search_stations(q, &error);
-                if (!bsp::lock()) return;
-                if (gen == s_pl_gen && s_pl_scr) {
-                    s_found = std::move(found);
-                    s_find_status = s_found.empty() ? error : "";
-                    if (s_pl_tab == SEARCH && !s_pl_entry) pl_fill(SEARCH);
-                }
-                bsp::unlock();
-            });
+            s_last_name = *text;
+            run_query({*text, "", "", media::StationOrder::Popular}, "\"" + *text + "\"");
+        } else {
+            pl_fill(BROWSE);
         }
-        pl_fill(SEARCH);
     });
     lv_group_set_default(nullptr);
 }
 
-void search_rows(lv_obj_t *&focus, int &count)
+lv_obj_t *button_grid(lv_obj_t *parent)
 {
-    lv_obj_t *again = list_row(s_pl_list, 0, s_find.empty() ? LV_SYMBOL_KEYBOARD "  Search stations by name..."
-                                                           : (LV_SYMBOL_KEYBOARD "  New search  (last: " + s_find + ")").c_str(), "", false);
-    lv_obj_add_event_cb(again, [](lv_event_t *) { later(station_search); }, LV_EVENT_CLICKED, nullptr);
-    focus = again;
-    if (!s_find_status.empty()) label(s_pl_list, ("  " + s_find_status).c_str(), s_find_status.starts_with("Searching") ? GREEN : AMBER, FONT_SMALL);
-    for (int i = 0; i < int(s_found.size()); i++, count++) {
+    lv_obj_t *g = hbox(parent, 3);
+    lv_obj_set_width(g, LV_PCT(100));
+    lv_obj_set_flex_flow(g, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_style_pad_row(g, 3, 0);
+    lv_obj_set_style_pad_all(g, 2, 0);
+    return g;
+}
+
+lv_obj_t *back_row(const std::string &text)
+{
+    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + text).c_str(), "", false);
+    lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+    lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { browse_show(BView::Home); }); }, LV_EVENT_CLICKED, nullptr);
+    return r;
+}
+
+void status_line(const std::string &text)
+{
+    if (!text.empty()) label(s_pl_list, ("  " + text).c_str(), text == "Loading..." ? GREEN : AMBER, FONT_SMALL);
+}
+
+void browse_home(lv_obj_t *&focus)
+{
+    struct Quick {
+        const char *text;
+        int width;
+    };
+    const std::string where = LV_SYMBOL_GPS " " + (s_country.empty() ? std::string("Anywhere") : s_country_name);
+    const Quick quick[] = {{LV_SYMBOL_KEYBOARD " Name", 82}, {"Popular", 82}, {"Trending", 82}, {"Top voted", 82}, {where.c_str(), 124}};
+    lv_obj_t *top = button_grid(s_pl_list);
+    for (int i = 0; i < 5; i++) {
+        lv_obj_t *b = button(top, quick[i].text, quick[i].width, 26, FONT_SMALL);
+        if (i == 4) {
+            lv_obj_t *l = lv_obj_get_child(b, 0);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_width(l, quick[i].width - 8);
+            lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_color(l, rgb(AMBER), 0);
+        }
+        if (i == 1) focus = b;
+        lv_obj_add_event_cb(b, [](lv_event_t *e) {
+            switch (int(uintptr_t(lv_event_get_user_data(e)))) {
+            case 0: later(name_search); break;
+            case 1: later([] { run_query({}, "Popular"); }); break;
+            case 2: later([] { run_query({"", "", "", media::StationOrder::Trending}, "Trending"); }); break;
+            case 3: later([] { run_query({"", "", "", media::StationOrder::Votes}, "Top voted"); }); break;
+            default: later(show_countries); break;
+            }
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
+    lv_obj_t *head = label(s_pl_list, "  GENRES", LABEL, FONT_SMALL);
+    lv_obj_set_style_pad_top(head, 3, 0);
+    lv_obj_t *grid = button_grid(s_pl_list);
+    for (int i = 0; i < int(std::size(app::RADIO_GENRES)); i++) {
+        lv_obj_t *b = button(grid, app::RADIO_GENRES[i].label, 113, 28, FONT_UI);
+        lv_obj_add_event_cb(b, [](lv_event_t *e) {
+            const app::Genre &g = app::RADIO_GENRES[uintptr_t(lv_event_get_user_data(e))];
+            later([&g] { run_query({"", g.tag, "", media::StationOrder::Popular}, g.label); });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    }
+}
+
+int browse_countries(lv_obj_t *&focus)
+{
+    focus = back_row("Country filter");
+    status_line(s_cstatus);
+    // Anywhere, then home (the weather's home city, if the directory has it), then the countries with most stations.
+    const settings::Settings conf = settings::get();
+    const std::string home = conf.cities.empty() ? "" : conf.cities[0].country;
+    std::vector<int> order = {-1};
+    for (int i = 0; i < int(s_countries.size()); i++)
+        if (s_countries[i].code == home) order.push_back(i);
+    for (int i = 0; i < int(s_countries.size()) && i < app::RADIO_COUNTRIES_SHOWN; i++)
+        if (s_countries[i].code != home) order.push_back(i);
+    for (int i : order) {
+        const bool any = i < 0;
+        const std::string name = any ? "Anywhere" : s_countries[i].name + (s_countries[i].code == home ? "  (home)" : "");
+        const std::string meta = any ? "all countries" : std::to_string(s_countries[i].stations);
+        const bool current = any ? s_country.empty() : s_countries[i].code == s_country;
+        lv_obj_t *r = list_row(s_pl_list, 0, name.c_str(), meta.c_str(), current);
+        if (current) focus = r;
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const int i = int(intptr_t(lv_event_get_user_data(e)));
+            s_country = i < 0 ? "" : s_countries[i].code;
+            s_country_name = i < 0 ? "" : s_countries[i].name;
+            later([] { browse_show(BView::Home); });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(intptr_t(i)));
+    }
+    return int(order.size()) - 1;
+}
+
+int browse_results(lv_obj_t *&focus)
+{
+    focus = back_row(s_title);
+    status_line(s_status);
+    for (int i = 0; i < int(s_found.size()); i++) {
         const media::Station &st = s_found[i];
         const std::string meta = st.genre + (st.genre.empty() || st.country.empty() ? "" : " - ") + st.country;
         lv_obj_t *r = list_row(s_pl_list, i + 1, st.name.c_str(), meta.c_str(), false);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
-            if (i < int(s_found.size())) media::play_station(media::add_station(s_found[i]));
+            if (i < int(s_found.size())) media::play_station(media::add_station(s_found[i]));  // pick = add + play
             later(back);
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
         if (i == 0) focus = r;
     }
+    return int(s_found.size());
 }
 
 void pl_fill(int tab)
@@ -136,8 +268,9 @@ void pl_fill(int tab)
     lv_obj_t *focus = nullptr;
     int count = 0;
     const media::Now now = media::now();
-    if (s_pl_tab == SEARCH) {
-        search_rows(focus, count);
+    if (s_pl_tab == BROWSE) {
+        if (s_bview == BView::Home) browse_home(focus);
+        else count = s_bview == BView::Countries ? browse_countries(focus) : browse_results(focus);
     } else if (s_pl_tab == PODCASTS) {
         const std::vector<media::Podcast> pods = media::subscriptions();
         for (int i = 0; i < int(pods.size()); i++, count++) {
@@ -370,16 +503,15 @@ lv_obj_t *pl_open()
     s_pl_group = lv_group_create();
     titlebar(scr, "WINAMP PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
-    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_KEYBOARD " Search"}, s_pl_tab, [](int tab) {
+    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse"}, s_pl_tab, [](int tab) {
+        if (tab == BROWSE && s_pl_tab == BROWSE) s_bview = BView::Home;  // the lit tab goes back to the top
         pl_fill(tab);
-        if (tab == SEARCH && s_find.empty()) station_search();  // nothing to show yet: straight to the keyboard
     });
     s_pl_list = list(scr, 5, 54, 470, 226);
     bottom_back(scr);
     s_pl_count = corner_pill(scr, "ITEMS");
     lv_obj_add_event_cb(scr, [](lv_event_t *) {
         s_pl_scr = s_pl_entry = nullptr;
-        s_pl_gen++;
     }, LV_EVENT_DELETE, nullptr);
     pl_fill(s_pl_tab);
     submenu_opened(scr, s_pl_group);

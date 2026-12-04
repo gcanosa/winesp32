@@ -62,6 +62,13 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 #eq-presets { position: absolute; right: 5px; top: 52px; width: 160px; height: 226px; z-index: 6; padding: 3px; }
 #eq-plist { height: 100%; }
 
+/* PL > Browse home (menus.cpp browse_home) */
+.bgrid { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px; }
+.bgrid .btn { color: var(--label); width: 113px; height: 28px; font-size: 11px; text-transform: none; }
+.bgrid.top .btn { width: 82px; height: 26px; font-size: 10px; }
+.bgrid.top .bwhere { width: 124px; overflow: hidden; text-overflow: ellipsis; justify-content: center; }
+.bhead { padding: 4px 6px 0; font-size: 10px; color: var(--label); }
+
 /* submenus */
 .sub-tabs { position: absolute; left: 5px; top: 29px; width: 470px; }
 .sub-body { position: absolute; left: 5px; top: 54px; width: 470px; height: 226px; }
@@ -181,7 +188,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
     <button class="btn" data-act="pltab" data-t="fav">Favorites</button>
     <button class="btn" data-act="pltab" data-t="all">Stations</button>
     <button class="btn" data-act="pltab" data-t="pod">Podcasts</button>
-    <button class="btn" data-act="pltab" data-t="find">&#8981; Search</button>
+    <button class="btn" data-act="pltab" data-t="browse">&#9835; Browse</button>
    </div>
    <div class="sub-body list sunken" id="pl-list"></div>
    <div class="bbar">
@@ -326,7 +333,7 @@ const NEWS = [
   ['Noticias Hoy', 'noticiashoy.test/liga', 86400 * 3, 0, 'Crónica: el Atlético remonta en el último minuto y sigue líder', ''],
 ].map(([source, link, ago, fresh, title, summary]) => ({ source, link: 'https://' + link, ago, fresh: !!fresh, title, summary }));
 
-// radio-browser.info results (media::search_stations): name, genre (first tag), country, codec, kbps.
+// radio-browser.info results (media::find_stations): name, genre (first tag), country, codec, kbps.
 const RB = [['Jazz FM', 'Jazz', 'GB', 'MP3', 128], ['Radio Swiss Jazz', 'Jazz', 'CH', 'AAC', 192], ['Smooth Jazz Lounge', 'Jazz', 'BR', 'MP3', 128],
   ['FIP Jazz', 'Eclectic', 'FR', 'AAC', 192], ['Rock Antenne', 'Rock', 'DE', 'MP3', 128], ['Radio Paradise', 'Eclectic', 'US', 'AAC', 320],
   ['KEXP 90.3', 'Indie', 'US', 'AAC', 160], ['BBC Radio 3', 'Classical', 'GB', 'AAC', 128], ['Classic FM', 'Classical', 'GB', 'MP3', 128],
@@ -340,13 +347,17 @@ const EQP = [['Flat', 0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], ['Rock', -3, [5, 3, -2
   ['Bass', -5, [8, 7, 5, 2, 0, 0, 0, 0, 0, 0]], ['Treble', -5, [-6, -6, -6, -2, 1, 5, 8, 9, 9, 9]], ['Speech', -1, [-6, -4, 0, 3, 4, 4, 2, 0, -2, -4]],
   ['Loudness', -5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]]];
 
+const GENRES = ['Pop', 'Rock', 'Jazz', 'Classical', 'Electronic', 'Chillout', 'Ambient', 'Hip-hop', 'Latin', 'Oldies', '80s', 'Metal', 'Country', 'Blues', 'Reggae', 'News'];
+const COUNTRIES = [['United States Of America', 'US', 12033], ['Germany', 'DE', 6618], ['France', 'FR', 3039], ['Brazil', 'BR', 2455],
+  ['Russia', 'RU', 2453], ['Greece', 'GR', 2070], ['United Kingdom', 'GB', 1961], ['China', 'CN', 1953], ['Mexico', 'MX', 1898], ['Italy', 'IT', 1775], ['Spain', 'ES', 1753]];
+
 const WIFI = [['HomeNet', -58, 1], ['Office-2G', -67, 1], ['Neighbor_5', -79, 1], ['Guest', -84, 0]];
 
 /* ------------------------------------------------------------------ state */
 const S = {
   play: 'stop', stream: 'IDLE', mode: 'RADIO', elapsed: 0, vol: 72, bri: 85, cur: 0, sel: 0, ep: [0, 1],
   tile: 0, city: 0, screen: null, nSel: 0, story: 0, marks: true, fi: -1, edit: null,
-  plTab: 'fav', plSel: 0, find: '', eqOn: false, eqPre: 0, eqPresets: false, eqLast: -1, eqPreset: '',
+  plTab: 'fav', plSel: 0, find: '', bview: 'home', bcc: '', btitle: '', eqOn: false, eqPre: 0, eqPresets: false, eqLast: -1, eqPreset: '',
   eq0: 0, eq1: 0, eq2: 0, eq3: 0, eq4: 0, eq5: 0, eq6: 0, eq7: 0, eq8: 0, eq9: 0, pod: { view: 'shows', show: 0, sel: 0, q: '', src: 'ITUNES' },
   cfgTab: 'wifi', wifiSel: 0, wifi: '4', power: '5V',
   units: 'C', refresh: 30, homeMode: 'AUTO-IP', ssMin: 5, ssPlay: false, ssCycle: true,
@@ -506,23 +517,32 @@ function syncRanges() {
 }
 
 function plItems() {
-  if (S.plTab === 'find') {
-    const q = S.find.toLowerCase(), res = q ? RB.filter(r => (r.name + r.genre).toLowerCase().includes(q)) : [];
-    return [{ name: '⌕ ' + (q ? `New search (now: "${S.find}")` : 'Search radio-browser.info…'), meta: '', go: ACT.findkbd },
-      ...res.map(r => ({ name: r.name, meta: `${r.genre} · ${r.cc} · ${r.kbps}k ${r.codec}`, cur: S.mode === 'RADIO' && ST[S.cur].name === r.name,
+  if (S.plTab === 'browse') {
+    const back = t => ({ name: '◄  ' + t, meta: '', back: 1, go: () => { S.bview = 'home'; S.plSel = 0; render(); } });
+    if (S.bview === 'countries') return [back('Country filter'), ...[['Anywhere', '', 0], ...COUNTRIES].map(([n, cc, k]) => ({
+      name: n + (cc === 'GB' ? '  (home)' : ''), meta: cc ? String(k) : 'all countries', cur: cc === S.bcc, go: () => { S.bcc = cc; S.bview = 'home'; render(); } }))];
+    if (S.bview === 'results') {
+      const q = S.find.toLowerCase(), res = RB.filter(r => !q || (r.name + r.genre).toLowerCase().includes(q)).filter(r => !S.bcc || r.cc === S.bcc);
+      return [back(S.btitle), ...res.map(r => ({ name: r.name, meta: `${r.genre} · ${r.cc} · ${r.kbps}k ${r.codec}`, cur: S.mode === 'RADIO' && ST[S.cur].name === r.name,
         go: () => { let i = ST.findIndex(s => s.name === r.name);
           if (i < 0) { ST.push({ name: r.name, genre: r.genre, kbps: r.kbps, khz: 44, codec: r.codec, ch: 'STEREO', fav: false, icy: 'Live' }); i = ST.length - 1; }
           S.mode = 'RADIO'; tune(i); closeScreen(); toast('ADDED TO STATIONS'); } }))];
+    }
+    return [];
   }
-  if (S.plTab === 'pod') return PODS.map((p, i) => [p, i]).filter(([p]) => p.sub).map(([p, i]) => ({ name: p.title, meta: p.author, go: () => { openScreen('pod'); S.pod.view = 'eps'; S.pod.show = i; S.pod.sel = 0; render(); } }));
   return ST.map((s, i) => [s, i]).filter(([s]) => S.plTab === 'all' || s.fav).map(([s, i]) => ({ name: (s.fav ? '★ ' : '') + s.name, meta: `${s.genre} · ${s.kbps}k ${s.codec}`, i, cur: S.mode === 'RADIO' && i === S.cur,
     go: () => { S.mode = 'RADIO'; tune(i); closeScreen(); } }));
 }
 function renderPL() {
   $$('#scr-pl [data-act=pltab]').forEach(b => b.classList.toggle('on', b.dataset.t === S.plTab));
   const it = plItems(); S.plSel = Math.min(S.plSel, Math.max(0, it.length - 1));
-  $('#pl-list').innerHTML = it.map((x, k) => rowHTML('plSel', k, x.name, x.meta, x.cur, 'plgo')).join('');
-  $('#pl-count').innerHTML = S.plTab === 'find' ? `<b>FOUND</b>${it.length - 1}` : `<b>ITEMS</b>${it.length}`;
+  const home = S.plTab === 'browse' && S.bview === 'home', where = S.bcc ? COUNTRIES.find(c => c[1] === S.bcc)[0] : 'Anywhere';
+  $('#pl-list').innerHTML = home ? `<div class="bgrid top"><button class="btn enc" data-act="bname">⌨ Name</button>` +
+      ['Popular', 'Trending', 'Top voted'].map(o => `<button class="btn enc" data-act="bquery" data-t="${o}">${o}</button>`).join('') +
+      `<button class="btn enc amber bwhere" data-act="bcountry">⌖ ${where}</button></div><div class="bhead">GENRES</div><div class="bgrid">` +
+      GENRES.map(g => `<button class="btn enc" data-act="bquery" data-t="${g}" data-g="${g.toLowerCase()}">${g}</button>`).join('') + '</div>'
+    : it.map((x, k) => rowHTML('plSel', k, x.back ? `<span class="amber">${x.name}</span>` : x.name, x.meta, x.cur, 'plgo')).join('');
+  $('#pl-count').innerHTML = S.plTab === 'browse' ? `<b>FOUND</b>${Math.max(0, it.length - 1)}` : `<b>ITEMS</b>${it.length}`;
   scrollSel($('#pl-list'));
 }
 
@@ -747,7 +767,7 @@ const ACT = {
   fav: () => { ST[S.cur].fav = !ST[S.cur].fav; render(); },
   mode: () => { stop(); S.mode = S.mode === 'RADIO' ? 'PODCAST' : 'RADIO'; S.sel = S.mode === 'RADIO' ? S.cur : S.ep[1]; render(); },
   prevgo: d => S.mode === 'RADIO' ? tune(+d.i) : playEp(S.ep[0], +d.i),
-  pltab: d => { S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); if (d.t === 'find' && !S.find) ACT.findkbd(); },
+  pltab: d => { if (d.t === 'browse' && S.plTab === 'browse') S.bview = 'home'; S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); },
   plgo: () => { const x = plItems()[S.plSel]; if (x) x.go(); },
   plfav: () => { const x = plItems()[S.plSel]; if (x && x.i !== undefined) { ST[x.i].fav = !ST[x.i].fav; render(); } },
   podkbd: () => showKbd(S.pod.src === 'RSS' ? 'FEED URL' : 'SEARCH', S.pod.q, v => {
@@ -759,7 +779,10 @@ const ACT = {
   podback: () => { S.pod.view = 'shows'; S.pod.sel = 0; render(); },
   podsub: () => { const p = S.pod.view === 'eps' ? PODS[S.pod.show] : (podShows()[S.pod.sel] || [])[0]; if (p) { p.sub = !p.sub; toast(p.sub ? 'SUBSCRIBED' : 'UNSUBSCRIBED'); render(); } },
   epplay: () => { playEp(S.pod.show, S.pod.sel); closeScreen(); },
-  findkbd: () => showKbd('STATION', S.find, v => { S.find = v; S.plSel = v ? 1 : 0; render(); toast(v ? 'SEARCHING RADIO-BROWSER…' : ''); }),
+  bname: () => showKbd('STATION', S.find, v => { if (!v) return; S.find = v; ACT.bquery({ t: `"${v}"` }, true); }),
+  bquery: (d, keep) => { if (!keep) S.find = d.g || ''; S.btitle = `${d.t}  -  ${S.bcc ? COUNTRIES.find(c => c[1] === S.bcc)[0] : 'anywhere'}`;
+    S.bview = 'results'; S.plSel = 1; S.fi = -1; render(); },
+  bcountry: () => { S.bview = 'countries'; S.plSel = 0; S.fi = -1; render(); },
   eqon: () => { S.eqOn = !S.eqOn; render(); },
   eqpresets: () => { S.eqPresets = !S.eqPresets; render(); },
   eqload: d => { const [n, pre, b] = EQP[+d.i]; S.eqPre = pre; b.forEach((v, i) => { S['eq' + i] = v; }); S.eqOn = true; S.eqPresets = false; S.eqLast = -1; S.eqPreset = n.toUpperCase(); render(); },

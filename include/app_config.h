@@ -89,8 +89,18 @@ inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // fre
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
-inline constexpr char RADIO_BROWSER_URL[] = "https://all.api.radio-browser.info/json/stations/search";  // free, no key
+inline constexpr char RADIO_BROWSER_URL[] = "https://all.api.radio-browser.info/json";  // free, no key, ~65k stations
 inline constexpr int RADIO_SEARCH_LIMIT = 40;          // asked for; non-playable codecs are dropped from these
+inline constexpr int RADIO_COUNTRIES_SHOWN = 80;       // Browse > Country: the countries with the most stations (+ home)
+// Browse genres: label shown, radio-browser tag (matched as a substring, so "jazz" also finds "smooth jazz").
+// Curated because the raw tags are noisy ("usa", "music", "radio" are among the most used).
+struct Genre { const char *label, *tag; };
+inline constexpr Genre RADIO_GENRES[] = {
+    {"Pop", "pop"}, {"Rock", "rock"}, {"Jazz", "jazz"}, {"Classical", "classical"},
+    {"Electronic", "electronic"}, {"Chillout", "chillout"}, {"Ambient", "ambient"}, {"Hip-hop", "hip hop"},
+    {"Latin", "latin"}, {"Oldies", "oldies"}, {"80s", "80s"}, {"Metal", "metal"},
+    {"Country", "country"}, {"Blues", "blues"}, {"Reggae", "reggae"}, {"News", "news"},
+};
 inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
 inline constexpr int RSS_MAX_EPISODES = 50;
 

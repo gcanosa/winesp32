@@ -104,8 +104,10 @@
       <div class="sunken" style="max-height:480px;overflow:auto"><table id="stTable"></table></div>
     </div>
     <div class="raised box">
-      <div class="rowf"><span class="k">FIND STATIONS</span><input type="text" id="rbQ" class="grow" placeholder="Station name (radio-browser.info)">
-        <button class="btn" id="rbSearch">Search</button></div>
+      <div class="label">DISCOVER STATIONS (radio-browser.info)</div>
+      <div class="rowf"><span class="seg" id="rbOrder"><button class="btn on" data-o="popular">Popular</button><button class="btn" data-o="trending">Trending</button><button class="btn" data-o="votes">Top voted</button></span>
+        <select id="rbTag"><option value="">Any genre</option></select><select id="rbCountry"><option value="">Anywhere</option></select></div>
+      <div class="rowf"><input type="text" id="rbQ" class="grow" placeholder="Station name (optional)"><button class="btn" id="rbSearch">Find</button></div>
       <div class="msg green" id="rbMsg"></div>
       <div class="sunken list" id="rbList" style="max-height:260px"></div>
     </div>

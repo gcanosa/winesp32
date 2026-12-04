@@ -140,7 +140,7 @@ function drawStations() {
     <td style="width:20px"><button class="check ${s.favorite ? 'on' : ''}" data-act="fav" title="Favorite"></button></td>
     <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></td></tr>`).join('');
 }
-async function loadStations() { stations = (await api('/api/stations')).stations || []; drawStations(); }
+async function loadStations() { stations = (await api('/api/stations')).stations || []; drawStations(); loadCountries(); }
 $('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = 'unsaved changes'; };
 $('stTable').onclick = e => {
   const act = e.target.dataset.act; if (!act) return;
@@ -157,11 +157,23 @@ $('stSave').onclick = async () => {
   const r = await api('/api/stations', { stations: stations.filter(s => s.url.includes('://')) }, 'PUT');
   $('stMsg').textContent = r.error || 'saved'; loadStations();
 };
-let found = [];
+// Same curated genres as app::RADIO_GENRES; any mix of name, genre, country and order (nothing = most played anywhere).
+const GENRES = { Pop: 'pop', Rock: 'rock', Jazz: 'jazz', Classical: 'classical', Electronic: 'electronic', Chillout: 'chillout', Ambient: 'ambient',
+  'Hip-hop': 'hip hop', Latin: 'latin', Oldies: 'oldies', '80s': '80s', Metal: 'metal', Country: 'country', Blues: 'blues', Reggae: 'reggae', News: 'news' };
+$('rbTag').innerHTML += Object.entries(GENRES).map(([l, t]) => `<option value="${t}">${l}</option>`).join('');
+let found = [], rbOrder = 'popular', rbCountries = false;
+$('rbOrder').onclick = e => { const b = e.target.closest('[data-o]'); if (!b) return; rbOrder = b.dataset.o;
+  document.querySelectorAll('#rbOrder .btn').forEach(x => x.classList.toggle('on', x === b)); $('rbSearch').onclick(); };
+$('rbTag').onchange = $('rbCountry').onchange = () => $('rbSearch').onclick();
+async function loadCountries() {
+  if (rbCountries) return; rbCountries = true;
+  const r = await api('/api/stations/countries');
+  $('rbCountry').innerHTML += (r.countries || []).map(c => `<option value="${esc(c.code)}">${esc(c.name)} (${c.stations})</option>`).join('');
+}
 $('rbSearch').onclick = async () => {
-  const q = $('rbQ').value.trim(); if (!q) return;
+  const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder });
   $('rbMsg').textContent = 'Searching...'; $('rbList').innerHTML = '';
-  const r = await api('/api/stations/search?q=' + encodeURIComponent(q));
+  const r = await api('/api/stations/search?' + p);
   found = r.results || [];
   $('rbMsg').textContent = r.error || `${found.length} stations: play adds it to the list, + only adds it.`;
   $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),

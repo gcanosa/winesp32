@@ -79,7 +79,17 @@ void test_search()
     assert(radio[1].name == "Live HLS" && radio[1].genre.empty());
     assert(radio[2].url == "http://d" && radio[2].name == "http://d");
     assert(parse_radio_search("{}").empty());
-    assert(radio_search_url("rock & roll").find("name=rock%20%26%20roll") != std::string::npos);
+    assert(radio_search_url({"rock & roll", "", "", StationOrder::Popular}).find("&name=rock%20%26%20roll") != std::string::npos);
+    const std::string browse = radio_search_url({"", "hip hop", "BR", StationOrder::Trending});
+    assert(browse.find("order=clicktrend") != std::string::npos && browse.find("&tag=hip%20hop") != std::string::npos);
+    assert(browse.find("&countrycode=BR") != std::string::npos && browse.find("&name=") == std::string::npos);
+    assert(radio_search_url({}).find("order=clickcount") != std::string::npos);
+
+    const auto countries = parse_countries(R"([{"name":"Germany","iso_3166_1":"DE","stationcount":6618},
+        {"name":"The United States Of America","iso_3166_1":"US","stationcount":12033},
+        {"name":"Nowhere","iso_3166_1":"","stationcount":3}, {"name":"Empty","iso_3166_1":"XX","stationcount":0}])");
+    assert(countries.size() == 2 && countries[0].code == "US" && countries[0].name == "United States Of America");
+    assert(countries[1].name == "Germany" && countries[1].stations == 6618);
 }
 
 int main()

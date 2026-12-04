@@ -301,14 +301,17 @@ esp_err_t put_stations(httpd_req_t *req)
     return ok(req);
 }
 
-// GET /api/stations/search?q=name: radio-browser.info, playable codecs only.
+// GET /api/stations/search?q=name&tag=jazz&country=BR&order=popular|trending|votes (all optional): radio-browser.info,
+// playable codecs only. No parameters = the most played stations worldwide.
 esp_err_t get_station_search(httpd_req_t *req)
 {
-    const std::string q = query(req, "q");
-    if (q.empty()) return fail(req, "400 Bad Request", "missing q");
+    const std::string order = query(req, "order");
+    media::StationQuery q{query(req, "q"), query(req, "tag"), query(req, "country"),
+                          order == "votes" ? media::StationOrder::Votes : order == "trending" ? media::StationOrder::Trending
+                                                                                               : media::StationOrder::Popular};
     return async_json(req, [q] {
         std::string error;
-        const std::vector<media::Station> found = media::search_stations(q, &error);
+        const std::vector<media::Station> found = media::find_stations(q, &error);
         Json j = obj();
         cJSON *arr = cJSON_AddArrayToObject(j.get(), "results");
         for (const media::Station &st : found) {
@@ -320,6 +323,25 @@ esp_err_t get_station_search(httpd_req_t *req)
             cJSON_AddItemToArray(arr, o);
         }
         if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
+        return j;
+    });
+}
+
+esp_err_t get_station_countries(httpd_req_t *req)
+{
+    return async_json(req, [] {
+        std::string error;
+        const std::vector<media::Country> list = media::station_countries(&error);
+        Json j = obj();
+        cJSON *arr = cJSON_AddArrayToObject(j.get(), "countries");
+        for (const media::Country &c : list) {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddStringToObject(o, "name", c.name.c_str());
+            cJSON_AddStringToObject(o, "code", c.code.c_str());
+            cJSON_AddNumberToObject(o, "stations", c.stations);
+            cJSON_AddItemToArray(arr, o);
+        }
+        if (list.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
         return j;
     });
 }
@@ -720,6 +742,7 @@ esp_err_t start()
         {"/api/stations", HTTP_PUT, put_stations},
         {"/api/stations/import", HTTP_POST, post_import},
         {"/api/stations/search", HTTP_GET, get_station_search},
+        {"/api/stations/countries", HTTP_GET, get_station_countries},
         {"/api/podcasts", HTTP_GET, get_podcasts},
         {"/api/podcasts", HTTP_POST, post_podcasts},
         {"/api/podcasts/search", HTTP_GET, get_search},

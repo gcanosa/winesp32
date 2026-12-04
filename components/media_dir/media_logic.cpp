@@ -281,10 +281,37 @@ std::string search_url(Directory dir, const std::string &query)
     }
 }
 
-std::string radio_search_url(const std::string &query)
+std::string radio_search_url(const StationQuery &q)
 {
-    return std::string(app::RADIO_BROWSER_URL) + "?hidebroken=true&order=clickcount&reverse=true&limit=" +
-           std::to_string(app::RADIO_SEARCH_LIMIT) + "&name=" + encode(query);
+    static const char *const orders[] = {"clickcount", "clicktrend", "votes"};  // order = StationOrder
+    std::string url = std::string(app::RADIO_BROWSER_URL) + "/stations/search?hidebroken=true&reverse=true&order=" +
+                      orders[int(q.order)] + "&limit=" + std::to_string(app::RADIO_SEARCH_LIMIT);
+    if (!q.name.empty()) url += "&name=" + encode(q.name);
+    if (!q.tag.empty()) url += "&tag=" + encode(q.tag);
+    if (!q.country.empty()) url += "&countrycode=" + encode(q.country);
+    return url;
+}
+
+std::string radio_countries_url()
+{
+    return std::string(app::RADIO_BROWSER_URL) + "/countries?order=stationcount&reverse=true&hidebroken=true";
+}
+
+std::vector<Country> parse_countries(const char *json)
+{
+    std::vector<Country> out;
+    const Json root = parse(json);
+    const cJSON *o;
+    cJSON_ArrayForEach(o, root.get())
+    {
+        Country c{str(o, "name"), str(o, "iso_3166_1"), int(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "stationcount")))};
+        if (c.code.size() != 2 || c.stations <= 0) continue;
+        if (c.name.starts_with("The ")) c.name.erase(0, 4);
+        if (c.name.empty()) c.name = c.code;
+        out.push_back(std::move(c));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Country &a, const Country &b) { return a.stations > b.stations; });
+    return out;
 }
 
 std::vector<Station> parse_radio_search(const char *json)

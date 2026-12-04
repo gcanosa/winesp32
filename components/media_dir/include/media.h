@@ -52,8 +52,21 @@ int import_m3u(const std::string &text);      // appends stations not already pr
 int import_json(const std::string &text);     // same, from a stations.json export
 std::string export_json();
 int add_station(const Station &s);            // appends unless its URL is already listed; returns its index
-// radio-browser.info by name, playable codecs only. Blocking (TLS): call from a net job.
-std::vector<Station> search_stations(const std::string &query, std::string *error);
+
+// ---- station directory (radio-browser.info). Blocking (TLS): call from net jobs.
+enum class StationOrder : uint8_t { Popular, Trending, Votes };
+struct StationQuery {
+    std::string name;     // part of the station name, "" = any
+    std::string tag;      // genre tag (substring), "" = any
+    std::string country;  // ISO 3166-1 code, "" = anywhere
+    StationOrder order = StationOrder::Popular;
+};
+struct Country {
+    std::string name, code;
+    int stations = 0;
+};
+std::vector<Station> find_stations(const StationQuery &q, std::string *error);  // playable codecs only
+std::vector<Country> station_countries(std::string *error);                     // most stations first
 
 // ---- podcasts
 std::vector<Podcast> subscriptions();
