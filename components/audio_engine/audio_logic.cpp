@@ -45,6 +45,7 @@ const char *format_name(Format f)
     case Format::OGG: return "OGG";
     case Format::TS: return "HLS";
     case Format::Playlist: return "PLS";
+    case Format::FLAC: return "FLAC";
     default: return "?";
     }
 }
@@ -53,6 +54,7 @@ Format detect_format(std::string_view content_type, std::string_view url)
 {
     if (contains(content_type, "mpegurl") || contains(content_type, "scpls")) return Format::Playlist;
     if (contains(content_type, "mp2t")) return Format::TS;
+    if (contains(content_type, "flac")) return Format::FLAC;  // audio/flac, audio/x-flac (Ogg FLAC is sniffed later)
     if (contains(content_type, "mpeg") || contains(content_type, "mp3")) return Format::MP3;
     if (contains(content_type, "aac")) return Format::AAC;  // audio/aac, audio/aacp
     if (contains(content_type, "mp4") || contains(content_type, "m4a")) return Format::M4A;
@@ -65,6 +67,7 @@ Format detect_format(std::string_view content_type, std::string_view url)
     if (ends_with(path, ".aac")) return Format::AAC;
     if (ends_with(path, ".m4a") || ends_with(path, ".mp4")) return Format::M4A;
     if (ends_with(path, ".ogg") || ends_with(path, ".opus")) return Format::OGG;
+    if (ends_with(path, ".flac")) return Format::FLAC;
     return Format::Unknown;
 }
 
@@ -174,6 +177,101 @@ std::string icy_stream_title(std::string_view meta)
     size_t end = meta.find("';");
     if (end == std::string_view::npos) end = meta.rfind('\'');
     return std::string(trim(meta.substr(0, end)));
+}
+
+bool is_ogg_flac(const uint8_t *p, size_t n)
+{
+    // "OggS", then the BOS packet "\x7FFLAC" right after the segment table (27 bytes + p[26] lacing values).
+    if (n < 27 || memcmp(p, "OggS", 4) != 0) return false;
+    const size_t at = 27 + p[26];
+    return n >= at + 5 && memcmp(p + at, "\x7F" "FLAC", 5) == 0;
+}
+
+void OggFlac::resync()
+{
+    have_ = 0, need_ = 27, left_ = 0, seg_ = 0, body_ = false;
+    pkt_.clear();
+}
+
+bool OggFlac::feed(const uint8_t *p, size_t n, std::string &out, std::string *title)
+{
+    for (;;) {
+        if (!body_) {  // the page header, then its segment table
+            if (n == 0) return true;
+            const size_t take = std::min(need_ - have_, n);
+            memcpy(hdr_ + have_, p, take);
+            have_ += take, p += take, n -= take;
+            if (have_ < need_) return true;
+            if (need_ == 27) {
+                if (memcmp(hdr_, "OggS", 4) != 0) return false;  // ponytail: no resync inside a connection; it reconnects
+                need_ += hdr_[26];
+                if (need_ > 27) continue;
+            }
+            body_ = true, seg_ = 0;
+            left_ = hdr_[26] ? hdr_[27] : 0;
+        }
+        const int segs = hdr_[26];
+        while (seg_ < segs && left_ == 0) {  // a segment ended; under 255 bytes it ends the packet too
+            if (hdr_[27 + seg_] < 255) packet_done(out, title);
+            if (++seg_ < segs) left_ = hdr_[27 + seg_];
+        }
+        if (seg_ >= segs) {
+            body_ = false, have_ = 0, need_ = 27;
+            continue;
+        }
+        if (n == 0) return true;
+        const size_t take = std::min(left_, n);
+        pkt_.append(reinterpret_cast<const char *>(p), take);
+        p += take, n -= take, left_ -= take;
+    }
+}
+
+namespace {
+uint32_t le32(const std::string &s, size_t at) { return uint8_t(s[at]) | uint8_t(s[at + 1]) << 8 | uint8_t(s[at + 2]) << 16 | uint32_t(uint8_t(s[at + 3])) << 24; }
+
+// "ARTIST - TITLE" from a FLAC VORBIS_COMMENT block (4-byte block header first); "" if it has neither. Untrusted.
+std::string comment_title(const std::string &b)
+{
+    std::string artist, title;
+    size_t at = 4;
+    if (at + 4 > b.size()) return {};
+    at += 4 + size_t(le32(b, at));  // vendor string
+    if (at + 4 > b.size()) return {};
+    uint32_t count = le32(b, at);
+    at += 4;
+    for (; count > 0 && at + 4 <= b.size(); count--) {
+        const size_t len = le32(b, at);
+        at += 4;
+        if (len > b.size() - at) break;
+        const std::string_view kv(b.data() + at, len);
+        at += len;
+        const size_t eq = kv.find('=');
+        if (eq == std::string_view::npos) continue;
+        const std::string_view key = kv.substr(0, eq), value = trim(kv.substr(eq + 1));
+        if (key.size() == 6 && contains(key, "artist")) artist = value;
+        else if (key.size() == 5 && contains(key, "title")) title = value;
+    }
+    return artist.empty() ? title : title.empty() ? artist : artist + " - " + title;
+}
+}  // namespace
+
+void OggFlac::packet_done(std::string &out, std::string *title)
+{
+    const auto byte = [this](size_t i) { return uint8_t(pkt_[i]); };
+    if (pkt_.size() >= 13 + 38 && byte(0) == 0x7F && pkt_.compare(1, 4, "FLAC") == 0 && pkt_.compare(9, 4, "fLaC") == 0) {
+        // First header packet: 0x7F "FLAC", version (2), header count (2), "fLaC", STREAMINFO (4 + 34).
+        if (!started_) {  // ponytail: later streams (a new song) are assumed to keep the format; their headers are dropped
+            out += "fLaC";
+            out += char(byte(13) | 0x80);  // STREAMINFO is the only metadata block the decoder gets
+            out.append(pkt_, 14, 37);
+            started_ = true;
+        }
+    } else if (!pkt_.empty() && byte(0) == 0xFF) {  // an audio frame (sync 0xFFF8 / 0xFFF9)
+        if (started_) out += pkt_;
+    } else if (!pkt_.empty() && (byte(0) & 0x7F) == 4 && title) {  // VORBIS_COMMENT
+        if (std::string t = comment_title(pkt_); !t.empty()) *title = std::move(t);
+    }
+    pkt_.clear();
 }
 
 size_t IcyDemux::feed(uint8_t *buf, size_t n, std::string *meta, bool *got_meta)

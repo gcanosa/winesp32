@@ -293,7 +293,8 @@ lv_obj_t *about_open()
     lv_obj_set_style_pad_row(info, 4, 0);
     const esp_app_desc_t *app = esp_app_get_description();
     text_line(info, "WINESP32", GREEN, FONT_BIG);
-    text_line(info, (std::string("FIRMWARE ") + app->version + "  " + app->date).c_str(), AMBER, FONT_MONO);
+    text_line(info, (std::string("FIRMWARE ") + app->version).c_str(), AMBER, FONT_MONO);
+    text_line(info, app->date, AMBER, FONT_MONO);  // its own line: a long version string left no room for it
     lv_obj_t *desc = label(info, "Internet radio, podcasts, weather, news and clocks for the ESP32-S3, with a 90s desktop player look.", LABEL, FONT_UI);
     lv_obj_set_width(desc, LV_PCT(100));
     lv_label_set_long_mode(desc, LV_LABEL_LONG_MODE_WRAP);

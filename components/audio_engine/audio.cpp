@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "audio.h"
@@ -242,9 +243,11 @@ bool fetch_text(std::string &url, std::string &body, std::string *error)
 void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total)
 {
     s_format = f == Format::Unknown ? Format::MP3 : f;  // most untyped radio streams are MP3
+    // STREAM_PREBUFFER_MS of audio when the bitrate is known (FLAC radio runs ~1.4 Mbps: ~350 KB), else a fixed amount;
+    // within half the ring either way.
     const size_t two_s = size_t(bitrate_kbps) * 125 * app::STREAM_PREBUFFER_MS / 1000;
-    s_prebuffer = std::min({bitrate_kbps ? std::max<size_t>(two_s, 8192) : app::STREAM_PREBUFFER_BYTES,
-                            app::STREAM_PREBUFFER_BYTES, s_ring_size / 2});
+    const size_t unknown = s_format == Format::FLAC ? s_ring_size / 2 : app::STREAM_PREBUFFER_BYTES;
+    s_prebuffer = std::min(bitrate_kbps ? std::max<size_t>(two_s, 8192) : unknown, s_ring_size / 2);
     s_total = total;
     edit_status([&](Status &s) {
         if (!h.name.empty()) s.station = h.name;
@@ -384,7 +387,9 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
 
     uint8_t *const buf = s_net_buf;
     int backoff = app::STREAM_RECONNECT_MIN_MS;
-    bool started = false;
+    bool started = false, sniffed = false;
+    std::optional<OggFlac> ogg;  // Ogg FLAC: unwrapped to native FLAC for the decoder
+    std::string flac;            // the unwrapped bytes of one read (reused)
     for (;;) {
         Headers h;
         int code = 0;
@@ -416,6 +421,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 begin_feeding(detect_format(h.content_type, url), h, h.bitrate_kbps,
                               length > 0 ? uint32_t(code == 206 ? offset + length : length) : 0);
             }
+            if (ogg) ogg->resync();  // the new connection starts on a page boundary
             IcyDemux demux(h.metaint);
             for (;;) {
                 const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof s_net_buf);
@@ -439,8 +445,28 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                     skip -= drop, data += drop, len -= drop, offset += drop;
                 }
                 if (offset == 0 && len > 0 && s_total > 0) s_audio_start = id3v2_size(data, len);
-                for (size_t sent = 0; sent < len && !s_has_request;)
-                    sent += xStreamBufferSend(s_ring, data + sent, len - sent, pdMS_TO_TICKS(100));
+                if (!sniffed && len > 0) {  // Ogg carries Vorbis, Opus or FLAC: only the first page tells
+                    sniffed = true;
+                    if (s_format == Format::OGG && is_ogg_flac(data, len)) {
+                        ogg.emplace();
+                        s_format = Format::FLAC;  // before any byte reaches the ring: the decoder isn't open yet
+                        edit_status([](Status &s) { s.codec = "FLAC"; });
+                    }
+                }
+                const uint8_t *out = data;
+                size_t out_len = len;
+                if (ogg) {
+                    flac.clear();
+                    std::string title;
+                    if (!ogg->feed(data, len, flac, &title)) {
+                        error = "bad Ogg stream";
+                        break;
+                    }
+                    if (!title.empty()) edit_status([&](Status &s) { s.title = std::move(title); });
+                    out = reinterpret_cast<const uint8_t *>(flac.data()), out_len = flac.size();
+                }
+                for (size_t sent = 0; sent < out_len && !s_has_request;)
+                    sent += xStreamBufferSend(s_ring, out + sent, out_len - sent, pdMS_TO_TICKS(100));
                 offset += len;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
             }
@@ -552,6 +578,7 @@ esp_audio_simple_dec_type_t decoder_type(Format f)
     case Format::M4A: return ESP_AUDIO_SIMPLE_DEC_TYPE_M4A;
     case Format::OGG: return ESP_AUDIO_SIMPLE_DEC_TYPE_OGG;
     case Format::TS: return ESP_AUDIO_SIMPLE_DEC_TYPE_TS;
+    case Format::FLAC: return ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC;
     default: return ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
     }
 }
@@ -564,6 +591,14 @@ void fail(uint32_t session, const char *why)
         s.error = why;
     });
     while (s_session == session) idle_step();  // until stop/play resets the pipeline
+}
+
+// 24- or 32-bit little-endian samples -> 16-bit, in place (the top two bytes of each).
+// ponytail: assumes packed samples of bits_per_sample / 8 bytes; not yet heard with a hi-res stream.
+void to_16bit(uint8_t *pcm, size_t samples, int width)
+{
+    auto *out = reinterpret_cast<int16_t *>(pcm);
+    for (size_t i = 0; i < samples; i++) out[i] = int16_t(pcm[i * width + width - 2] | pcm[i * width + width - 1] << 8);
 }
 
 // Decoded PCM (1 or 2 channels) -> stereo with downmix.
@@ -666,7 +701,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 esp_audio_simple_dec_get_info(dec, &info);
                 // Documented as bits/s, but the MP3 decoder reports kbps (128 for a 128 kbps stream).
                 if (info.bitrate && info.bitrate < 2000) info.bitrate *= 1000;
-                if (info.bits_per_sample != 16 || info.channel == 0) {
+                if (info.bits_per_sample < 16 || info.bits_per_sample > 32 || info.bits_per_sample % 8 || info.channel == 0) {
                     esp_audio_simple_dec_close(dec);
                     return fail(session, "unsupported sample format");
                 }
@@ -696,9 +731,11 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     }
                 }
             }
-            meas_frames += out.decoded_size / (2 * info.channel);
+            const int width = info.bits_per_sample / 8;  // 2, or 3 / 4 for hi-res FLAC
+            const size_t frames = out.decoded_size / (width * info.channel);
+            meas_frames += frames;
             if (muted) continue;
-            const size_t frames = out.decoded_size / (2 * info.channel);
+            if (width > 2) to_16bit(pcm.data(), frames * info.channel, width);
             const auto *samples = reinterpret_cast<const int16_t *>(pcm.data());
             Levels lv;
             {
@@ -714,16 +751,22 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
             }
             to_stereo(samples, frames, info.channel, downmix, stereo);
             eq.process(stereo.data(), frames);
-            analyze(stereo.data(), frames, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
-            waveform(stereo.data(), frames, lv.wave, app::SCOPE_POINTS);
-            mix(stereo.data(), frames, info.sample_rate);
-            output::write(stereo.data(), frames);
-            frames_played += frames;
-            const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
-            std::lock_guard lock(s_mutex);
-            s_levels = lv;
-            s_status.position_ms = pos;
-            if (s_status.state != State::Playing && !s_paused) s_status.state = State::Playing;
+            // Out in slices of about one MP3 frame: a FLAC block (4096 frames, 93 ms) would otherwise update the meters
+            // and the scope a third as often as MP3 does.
+            for (size_t at = 0; at < frames; at += app::AUDIO_SLICE_FRAMES) {
+                int16_t *slice = stereo.data() + 2 * at;
+                const size_t n = std::min(frames - at, app::AUDIO_SLICE_FRAMES);
+                analyze(slice, n, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
+                waveform(slice, n, lv.wave, app::SCOPE_POINTS);
+                mix(slice, n, info.sample_rate);
+                output::write(slice, n);
+                frames_played += n;
+                const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
+                std::lock_guard lock(s_mutex);
+                s_levels = lv;
+                s_status.position_ms = pos;
+                if (s_status.state != State::Playing && !s_paused) s_status.state = State::Playing;
+            }
         }
     }
     esp_audio_simple_dec_close(dec);

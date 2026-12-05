@@ -12,7 +12,7 @@
 
 namespace audio::detail {
 
-enum class Format : uint8_t { Unknown, MP3, AAC, M4A, OGG, TS, Playlist };
+enum class Format : uint8_t { Unknown, MP3, AAC, M4A, OGG, TS, Playlist, FLAC };
 const char *format_name(Format f);
 
 // From the Content-Type header first, then the URL's file extension. Unknown means "try MP3".
@@ -61,6 +61,24 @@ private:
     size_t meta_left_ = 0;
     bool want_len_ = false;
     std::string meta_;
+};
+
+// FLAC in an Ogg container (Icecast FLAC radio, RFC "Ogg FLAC" mapping) -> a native "fLaC" stream for the FLAC decoder,
+// which takes no Ogg. The first STREAMINFO is kept (marked as the last metadata block), later headers are dropped (a new
+// song restarts the logical stream), and Vorbis comments give the title.
+bool is_ogg_flac(const uint8_t *p, size_t n);  // the first bytes of a stream: an Ogg page carrying a FLAC header
+class OggFlac {
+public:
+    // Appends the FLAC bytes found in p[0..n) to out; a new "ARTIST - TITLE" goes to *title. False: lost Ogg sync.
+    bool feed(const uint8_t *p, size_t n, std::string &out, std::string *title);
+    void resync();  // a new connection starts on a page boundary; the stream header already went out
+private:
+    void packet_done(std::string &out, std::string *title);
+    uint8_t hdr_[27 + 255];  // page header + segment table
+    size_t have_ = 0, need_ = 27, left_ = 0;
+    int seg_ = 0;
+    bool body_ = false, started_ = false;
+    std::string pkt_;  // the packet being assembled (one FLAC frame: a few KB)
 };
 
 inline constexpr size_t SPECTRUM_WINDOW = 512;  // frames analyzed per call

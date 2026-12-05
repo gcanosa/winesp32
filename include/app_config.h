@@ -24,7 +24,7 @@ inline constexpr int DEFAULT_VOLUME = 60;              // 0..100
 inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
 inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
-inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...capped at this; also used when the bitrate is unknown
+inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...or this much when the bitrate is unknown
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
 inline constexpr int STREAM_STARVED_RECONNECT_MS = 5000; // rebuffering this long: the server sends slower than real
                                                          // time on a live connection, so reconnect (a fresh one bursts)
@@ -53,7 +53,8 @@ inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chain
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
-inline constexpr int SCOPE_POINTS = 64;  // oscilloscope trace: waveform samples per refresh
+inline constexpr int SCOPE_POINTS = 64;
+inline constexpr size_t AUDIO_SLICE_FRAMES = 1152;  // decoded audio goes out (and is metered) this much at a time: one MP3 frame  // oscilloscope trace: waveform samples per refresh
 // Graphic equalizer: ten classic bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
 inline constexpr int EQ_BANDS = 10;
 inline constexpr int EQ_FREQS[EQ_BANDS] = {60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000};

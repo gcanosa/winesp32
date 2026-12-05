@@ -30,6 +30,7 @@ static void test_format()
     assert(detect_format("Audio/X-MpegURL", "") == Format::Playlist);
     assert(detect_format("audio/x-scpls", "") == Format::Playlist);
     assert(detect_format("application/ogg", "") == Format::OGG);
+    assert(detect_format("audio/flac", "") == Format::FLAC && detect_format("", "http://x/a.flac") == Format::FLAC);
     assert(detect_format("", "https://x.org/ep1.MP3?token=a.m4a") == Format::MP3);
     assert(detect_format("application/octet-stream", "http://x/ep.m4a") == Format::M4A);
     assert(detect_format("", "http://x/listen.pls") == Format::Playlist);
@@ -248,8 +249,60 @@ static void test_alarm()
     assert(alarm_ramp(app::ALARM_RAMP_S * 1000) == 1 && alarm_ramp(3600000) == 1);
 }
 
+// One Ogg page holding whole packets (each under 255 * 255 bytes), lacing as RFC 3533 says.
+static std::string ogg_page(const std::vector<std::string> &packets, bool bos)
+{
+    std::string lacing, body;
+    for (const std::string &p : packets) {
+        size_t n = p.size();
+        for (; n >= 255; n -= 255) lacing += char(255);
+        lacing += char(n);
+        body += p;
+    }
+    std::string page = "OggS";
+    page += char(0), page += char(bos ? 2 : 0);
+    page.append(20, '\0');  // granule, serial, sequence, CRC: not checked
+    page += char(lacing.size());
+    return page + lacing + body;
+}
+
+static std::string le32(uint32_t v) { return {char(v), char(v >> 8), char(v >> 16), char(v >> 24)}; }
+
+static void test_ogg_flac()
+{
+    const std::string info(34, '\x11');
+    const std::string head = std::string("\x7F" "FLAC\x01\x00\x00\x02" "fLaC", 13) + '\x00' + std::string("\x00\x00\x22", 3) + info;
+    std::string comment = std::string("\x84\x00\x00\x00", 4) + le32(3) + "abc" + le32(3);
+    for (const char *kv : {"title=Song", "ARTIST=Band", "junk"}) comment += le32(uint32_t(strlen(kv))) + kv;
+    std::string frame(300, '\x22');  // spans two lacing segments
+    frame[0] = char(0xFF), frame[1] = char(0xF8);
+    const std::string frame2 = std::string("\xFF\xF9", 2) + "xyz";
+    // Song 1, then song 2 restarts the logical stream with its own headers (dropped) and a garbage page at the end.
+    const std::string stream = ogg_page({head}, true) + ogg_page({comment}, false) + ogg_page({frame, frame2}, false) +
+                               ogg_page({head}, true) + ogg_page({frame2}, false);
+    assert(is_ogg_flac(reinterpret_cast<const uint8_t *>(stream.data()), stream.size()));
+    assert(!is_ogg_flac(reinterpret_cast<const uint8_t *>("OggS"), 4));
+    const std::string want = std::string("fLaC") + '\x80' + std::string("\x00\x00\x22", 3) + info + frame + frame2 + frame2;
+    for (size_t chunk : {size_t(1), size_t(7), size_t(64), stream.size()}) {
+        OggFlac d;
+        std::string out, title;
+        for (size_t at = 0; at < stream.size(); at += chunk)
+            assert(d.feed(reinterpret_cast<const uint8_t *>(stream.data()) + at, std::min(chunk, stream.size() - at), out, &title));
+        assert(out == want);
+        assert(title == "Band - Song");
+        assert(!d.feed(reinterpret_cast<const uint8_t *>("NotOgg!!" "0123456789012345678901234"), 33, out, &title));
+    }
+    // A truncated comment block can't read past its end.
+    OggFlac d;
+    std::string out, title;
+    const std::string bad = ogg_page({std::string("\x84\x00\x00\x00", 4) + le32(999)}, false);
+    assert(d.feed(reinterpret_cast<const uint8_t *>(bad.data()), bad.size(), out, &title));
+    assert(title.empty() && out.empty());
+}
+
 int main()
 {
+    test_ogg_flac();
     test_format();
     test_playlist();
     test_icy_title();

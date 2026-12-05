@@ -180,7 +180,7 @@ lv_obj_t *eq_open()
         }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(uintptr_t(i)));
         lv_obj_add_event_cb(s, [](lv_event_t *e) { show_band(int(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_FOCUSED,
                             reinterpret_cast<void *>(uintptr_t(i)));
-        small(body, i == PREAMP ? "PREAMP" : FREQ_LABELS[i], center - 22, 10 + SLIDER_H + 9, 44, LV_TEXT_ALIGN_CENTER);
+        small(body, i == PREAMP ? "PRE" : FREQ_LABELS[i], center - 22, 10 + SLIDER_H + 9, 44, LV_TEXT_ALIGN_CENTER);
     }
     lv_group_set_default(nullptr);
     small(body, "+12 dB", 46, 10 + level_y(app::EQ_MAX_DB) - 4, 44, LV_TEXT_ALIGN_RIGHT);
