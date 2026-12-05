@@ -45,9 +45,9 @@ inline constexpr uint32_t I2C_CLOCK_HZ   = 400 * 1000;
 inline constexpr gpio_num_t TOUCH_RST_PIN = GPIO_NUM_18;  // active low
 inline constexpr gpio_num_t TOUCH_INT_PIN = GPIO_NUM_17;  // low while touched
 inline constexpr uint8_t TOUCH_I2C_ADDR   = 0x38;         // FT6336 default
-// Touch axes follow the panel's native portrait orientation; VERIFY with a tap test.
+// Touch reports in the panel's native portrait frame: screen x = 480 - raw y, screen y = raw x (corner test 2026-12-05).
 inline constexpr bool TOUCH_SWAP_XY  = true;
-inline constexpr bool TOUCH_MIRROR_X = true;
+inline constexpr bool TOUCH_MIRROR_X = false;
 inline constexpr bool TOUCH_MIRROR_Y = true;
 
 // ---------------------------------------------------------------- MicroSD: SDMMC 4-bit
