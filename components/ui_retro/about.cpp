@@ -1,6 +1,6 @@
-// About (CFG > ABOUT): an animated storm badge (rain, and lightning that strikes at random with a sky flash), the app
-// name, firmware version, description and credits, a QR code of the repository, and the credits scrolling on an LED
-// strip. Both animations redraw only their own area.
+// About (CFG > ABOUT): the app logo (assets/logo.png, flashing now and then like lightning), the app name, firmware
+// version, description and credits, a QR code of the repository, and the credits scrolling on an LED strip.
+// app_logo() is also the boot splash logo.
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -8,14 +8,16 @@
 #include "esp_app_desc.h"
 #include "ui_internal.h"
 
+LV_IMAGE_DECLARE(logo_splash);
+LV_IMAGE_DECLARE(logo_about);
+
 namespace ui {
 namespace {
 
-constexpr int BADGE = 132, STRIP_H = 30, PITCH = 3;
-lv_obj_t *s_badge, *s_strip;
+constexpr int STRIP_H = 30, PITCH = 3;
+lv_obj_t *s_strip;
 lv_timer_t *s_timer;
 uint32_t s_t0, s_next_strike, s_strike_at;
-int s_bolt;  // which bolt shape strikes
 std::string s_ticker;
 int s_ticker_pos;
 
@@ -30,19 +32,6 @@ void rect(lv_layer_t *L, int x, int y, int w, int h, uint32_t c, lv_opa_t opa = 
     lv_draw_rect(L, &d, &a);
 }
 
-void line(lv_layer_t *L, int x1, int y1, int x2, int y2, int width, uint32_t c, lv_opa_t opa)
-{
-    lv_draw_line_dsc_t d;
-    lv_draw_line_dsc_init(&d);
-    d.p1 = {lv_value_precise_t(x1), lv_value_precise_t(y1)};
-    d.p2 = {lv_value_precise_t(x2), lv_value_precise_t(y2)};
-    d.width = width;
-    d.color = rgb(c);
-    d.opa = opa;
-    d.round_start = d.round_end = 1;
-    lv_draw_line(L, &d);
-}
-
 // Brightness of the current strike, 0..255: a flicker (flash, dark, longer flash, fade).
 int strike_level()
 {
@@ -52,50 +41,6 @@ int strike_level()
     if (t < 230) return 255;
     if (t < 600) return 255 * int(600 - t) / 370;
     return 0;
-}
-
-void draw_badge(lv_event_t *e)
-{
-    lv_layer_t *L = lv_event_get_layer(e);
-    const lv_area_t a = coords(e);
-    const int x = a.x1, y = a.y1, s = BADGE;
-    const int flash = strike_level();
-    // App-icon tile: black edge, steel bevel, night sky that lights up with the strike.
-    rect(L, x, y, s, s, 0x06060A, LV_OPA_COVER, 22);
-    rect(L, x + 2, y + 2, s - 4, s - 4, 0x7A7AA0, LV_OPA_COVER, 20);
-    rect(L, x + 4, y + 4, s - 8, s - 8, 0x191926, LV_OPA_COVER, 18);
-    const uint32_t sky = lerp(0x0C0C24, 0x5A5A9A, flash / 255.0f);
-    rect(L, x + 6, y + 6, s - 12, s - 12, sky, LV_OPA_COVER, 16);
-
-    // Rain: slanted streaks moving down-left, wrapping inside the tile, behind the cloud.
-    const uint32_t t = lv_tick_elaps(s_t0);
-    for (int i = 0; i < 14; i++) {
-        const int col = (i * 37) % (s - 30), speed = 90 + (i * 23) % 60;
-        const int dy = int((t * speed / 1000 + i * 41) % (s - 40));
-        const int rx = x + 18 + (col + s - dy / 3) % (s - 30), ry = y + 40 + dy;
-        line(L, rx, ry, rx - 3, ry + 8, 2, 0x3FA9FF, LV_OPA_70);
-    }
-
-    // Lightning: a glow, then the bolt, while the strike lasts.
-    if (flash > 0) {
-        static constexpr int8_t BOLTS[2][5][2] = {{{6, 0}, {-10, 26}, {4, 26}, {-8, 56}, {-8, 56}},
-                                                   {{-4, 0}, {12, 22}, {-2, 24}, {14, 52}, {14, 52}}};
-        const int bx = x + s / 2 + (s_bolt ? -14 : 10), by = y + 58;
-        const auto bolt = [&](int w, uint32_t c, lv_opa_t opa) {
-            for (int k = 0; k < 3; k++)
-                line(L, bx + BOLTS[s_bolt][k][0], by + BOLTS[s_bolt][k][1], bx + BOLTS[s_bolt][k + 1][0], by + BOLTS[s_bolt][k + 1][1], w, c, opa);
-        };
-        bolt(12, 0xFFE600, lv_opa_t(flash * 30 / 255));
-        bolt(7, 0xFFF08A, lv_opa_t(flash * 90 / 255));
-        bolt(3, 0xFFFFFF, lv_opa_t(flash));
-    }
-
-    // Storm cloud: overlapping discs, lit from below by the strike.
-    const uint32_t top = lerp(0x5A5A7A, 0xE8ECF4, flash / 255.0f), under = lerp(0x2A2A40, 0xB8C0D0, flash / 255.0f);
-    static constexpr int16_t DISCS[][3] = {{38, 52, 18}, {58, 40, 24}, {84, 46, 20}, {100, 56, 14}, {30, 62, 12}};
-    for (const auto &d : DISCS) rect(L, x + d[0] - d[2], y + d[1] - d[2] + 3, 2 * d[2], 2 * d[2], under, LV_OPA_COVER, LV_RADIUS_CIRCLE);
-    for (const auto &d : DISCS) rect(L, x + d[0] - d[2], y + d[1] - d[2], 2 * d[2], 2 * d[2] - 3, top, LV_OPA_COVER, LV_RADIUS_CIRCLE);
-    rect(L, x + 22, y + 58, 88, 12, under, LV_OPA_COVER, 6);
 }
 
 void draw_strip(lv_event_t *e)
@@ -117,13 +62,7 @@ void draw_strip(lv_event_t *e)
 
 void tick(lv_timer_t *)
 {
-    if (!s_badge) return;
-    if (lv_tick_elaps(s_t0) >= s_next_strike) {  // the next strike in 1.5 to 4.5 s
-        s_strike_at = lv_tick_get();
-        s_next_strike = lv_tick_elaps(s_t0) + 1500 + uint32_t(rand() % 3000);
-        s_bolt = rand() % 2;
-    }
-    lv_obj_invalidate(s_badge);
+    if (!s_strip) return;
     if (!s_ticker.empty()) s_ticker_pos = (s_ticker_pos + 1) % (int(s_ticker.size()) * 6);
     lv_obj_invalidate(s_strip);
 }
@@ -141,6 +80,28 @@ lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv
 
 }  // namespace
 
+lv_obj_t *app_logo(lv_obj_t *parent, bool big)
+{
+    lv_obj_t *logo = lv_image_create(parent);
+    lv_image_set_src(logo, big ? &logo_splash : &logo_about);
+    lv_obj_set_style_image_recolor(logo, rgb(WHITE), 0);  // a lightning flash: the emblem flickers toward white
+    lv_obj_set_style_image_recolor_opa(logo, LV_OPA_TRANSP, 0);
+    s_t0 = lv_tick_get();
+    s_next_strike = 600;
+    lv_timer_t *t = lv_timer_create([](lv_timer_t *t) {
+        if (lv_tick_elaps(s_t0) >= s_next_strike) {  // the next strike in 1.5 to 4.5 s
+            s_strike_at = lv_tick_get();
+            s_next_strike = lv_tick_elaps(s_t0) + 1500 + uint32_t(rand() % 3000);
+        }
+        auto *logo = static_cast<lv_obj_t *>(lv_timer_get_user_data(t));
+        const lv_opa_t opa = lv_opa_t(strike_level() * 110 / 255);
+        if (opa != lv_obj_get_style_image_recolor_opa(logo, LV_PART_MAIN)) lv_obj_set_style_image_recolor_opa(logo, opa, 0);
+    }, 50, logo);
+    lv_obj_add_event_cb(logo, [](lv_event_t *e) { lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e))); },
+                        LV_EVENT_DELETE, t);
+    return logo;
+}
+
 lv_obj_t *about_open()
 {
     lv_obj_t *scr = screen();
@@ -148,9 +109,7 @@ lv_obj_t *about_open()
     titlebar(scr, "ABOUT", Page::About);
 
     lv_obj_t *left = panel(scr, 5, 29, 150, 216, Bevel::Raised);
-    s_badge = canvas_obj(left, BADGE, BADGE);
-    lv_obj_align(s_badge, LV_ALIGN_TOP_MID, 0, 6);
-    lv_obj_add_event_cb(s_badge, draw_badge, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_align(app_logo(left, false), LV_ALIGN_TOP_MID, 0, 8);
     lv_obj_t *qr = lv_qrcode_create(left);
     lv_qrcode_set_size(qr, 64);
     lv_qrcode_set_dark_color(qr, lv_color_black());
@@ -193,13 +152,11 @@ lv_obj_t *about_open()
     lv_obj_add_event_cb(close, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
     lv_group_set_default(nullptr);
 
-    s_t0 = lv_tick_get();
-    s_next_strike = 600;
     s_timer = lv_timer_create(tick, 50, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
-        s_badge = s_strip = nullptr;
+        s_strip = nullptr;
     }, LV_EVENT_DELETE, nullptr);
     submenu_opened(scr, group);
     return scr;

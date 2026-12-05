@@ -44,6 +44,7 @@ lv_area_t coords(lv_event_t *e);                       // the drawing object's s
 uint32_t lerp(uint32_t a, uint32_t b, float t);        // 0xRRGGBB blend
 void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
 lv_obj_t *screen();                                 // a new chassis-colored screen
+lv_obj_t *window(lv_obj_t *parent);                 // the same, as a full-screen object inside parent
 lv_obj_t *panel(lv_obj_t *parent, int x, int y, int w, int h, Bevel b, int bevel_width = 1);
 lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h);  // transparent, not scrollable
 lv_obj_t *hbox(lv_obj_t *parent, int gap);  // transparent flex row sized to its content
@@ -121,6 +122,7 @@ lv_obj_t *pod_open();
 void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
 lv_obj_t *about_open();  // CFG > ABOUT
+lv_obj_t *app_logo(lv_obj_t *parent, bool big);  // the emblem with a lightning flicker: 230 px (splash) or 140 px (About)
 void wifi_back();          // encoder long press inside the Wi-Fi setup
 void input_init();           // encoder filter + idle screensaver
 

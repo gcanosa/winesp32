@@ -112,6 +112,7 @@ void start()
     input_init();
     lv_timer_create([](lv_timer_t *) { apply_language(); }, 1000, nullptr);  // the Web Console can change it too
     lv_screen_load(s_main);
+    splash_progress(100);
 }
 
 void apply_language()

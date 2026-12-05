@@ -47,8 +47,8 @@ The console runs on USB Serial/JTAG, so use the board's native USB port.
 
 ## First boot
 
-1. The device boots into **Diagnostics** (`CONFIG_WINESP_BOOT_DIAGNOSTICS`, on by default). Work through the checks below, then
-   press Exit to reach the Player.
+1. Open **Diagnostics** from CFG > Display (or set `CONFIG_WINESP_BOOT_DIAGNOSTICS` in menuconfig to boot into it on a new
+   board). Work through the checks below, then press Exit to reach the Player.
 2. With no saved network, the **Wi-Fi setup** opens: pick a scanned network, or type a hidden one, and enter the password.
    For bench work you can also set a first-boot network in `idf.py menuconfig` → *WinESP32* (it is saved in `sdkconfig`,
    which is not committed).

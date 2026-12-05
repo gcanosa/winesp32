@@ -105,6 +105,7 @@ constexpr Pair ES[] = {
     {"DIAGNOSTICS", "DIAGN\xC3\x93STICO"},
     {"ABOUT", "ACERCA DE"},
     {"MADE BY", "HECHO POR"},
+    {"RADIO  //  PODCASTS  //  WEATHER  //  NEWS", "RADIO  //  PODCASTS  //  CLIMA  //  NOTICIAS"},
     {"Made by", "Hecho por"},
     {"SCAN FOR THE CODE", "ESCANEA EL C\xC3\x93" "DIGO"},
     {"Internet radio, podcasts, weather, news and clocks for the ESP32-S3, with a 90s desktop player look.",

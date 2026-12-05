@@ -13,9 +13,9 @@ menu "WinESP32"
 
     config WINESP_BOOT_DIAGNOSTICS
         bool "Open the diagnostics screen at boot"
-        default y
+        default n
         help
             Shows touch coordinates, encoder, color swatches, SD, power, Wi-Fi and audio state on boot, for
-            checking a new board. It is also reachable from CFG > Display > Diagnostics. Turn off once verified.
+            checking a new board. It is always reachable from CFG > Display > Diagnostics.
 
 endmenu

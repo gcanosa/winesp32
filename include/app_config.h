@@ -157,6 +157,7 @@ inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download;
 inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 // CFG > ABOUT credits.
+inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at least this long, its bar filling over it
 inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
 inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";
 inline constexpr const char *ABOUT_REPO_URL = "https://github.com/gcanosa/winesp32";

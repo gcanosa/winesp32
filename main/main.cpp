@@ -68,15 +68,28 @@ extern "C" void app_main()
 
     ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
     settings::init();               // after SD mount
+    const auto progress = [](int percent) {
+        if (bsp::lock()) ui::splash_progress(percent), bsp::unlock();
+    };
+    if (bsp::lock()) ui::splash_show(), bsp::unlock();
+    vTaskDelay(pdMS_TO_TICKS(60));                    // let LVGL draw it before the backlight comes on
+    bsp::set_brightness(settings::get().brightness);
     timekeep::apply();              // time zone (SNTP starts with Wi-Fi)
     storage::init();                // LittleFS: data files when there is no SD card
+    progress(15);
     net::init();                    // background HTTP jobs (podcasts, weather)
+    progress(25);
     ESP_ERROR_CHECK(wifi::init());
+    progress(40);
     ESP_ERROR_CHECK(audio::init());
+    progress(55);
     media::init();                  // stations, podcasts, resume positions
+    progress(65);
     weather::init();                // background refresh once Wi-Fi is up
+    progress(75);
     news::init();                   // RSS / Atom headlines, cached in news.json
     rates::init();                  // exchange rates, fetched only while the Ticker clock face is in use
+    progress(85);
     if (web::start() != ESP_OK) ESP_LOGE(TAG, "Web Console failed to start");
     if (bsp::lock()) {
         ui::start();
@@ -86,7 +99,6 @@ extern "C" void app_main()
         if (!wifi::has_saved_network()) ui::open_wifi_setup();  // first boot: pick a network on screen
         bsp::unlock();
     }
-    bsp::set_brightness(settings::get().brightness);  // backlight on only once there is something to show
     validate_ota();
     esp_timer_create_args_t health = {};
     health.callback = log_health;

@@ -462,11 +462,14 @@ void init_fonts()
     with(font_big, lv_font_unscii_16, font_unscii_latin_16);
 }
 
-lv_obj_t *screen()
+lv_obj_t *screen() { return window(nullptr); }
+
+lv_obj_t *window(lv_obj_t *parent)
 {
     init_styles();
-    lv_obj_t *s = lv_obj_create(nullptr);
+    lv_obj_t *s = lv_obj_create(parent);
     lv_obj_remove_style_all(s);
+    lv_obj_set_size(s, 480, 320);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s, rgb(CHASSIS), 0);
     lv_obj_set_style_bg_grad_color(s, rgb(CHASSIS_DK), 0);
