@@ -65,7 +65,7 @@ struct Glyph {
     uint16_t rows[12];
 };
 inline constexpr Glyph GLYPH_HEART = {9, 8, {0xC6, 0x1EF, 0x1FF, 0x1FF, 0xFE, 0x7C, 0x38, 0x10}};
-inline constexpr Glyph GLYPH_MOON = {10, 10, {0x70, 0xC0, 0x1C0, 0x3C0, 0x3C0, 0x3C0, 0x3E0, 0x1FE, 0xFC, 0x78}};
+inline constexpr Glyph GLYPH_MOON = {7, 7, {0x10, 0x30, 0x60, 0x70, 0x70, 0x3E, 0x1C}};
 lv_obj_t *glyph(lv_obj_t *parent, const Glyph &g, int scale);
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
