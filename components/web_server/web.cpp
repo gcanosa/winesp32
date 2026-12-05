@@ -25,6 +25,7 @@
 #include "esp_https_ota.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -32,6 +33,8 @@
 #include "media.h"
 #include "net.h"
 #include "news.h"
+#include "nvs.h"
+#include "psa/crypto.h"
 #include "settings.h"
 #include "storage.h"
 #include "timekeep.h"
@@ -155,6 +158,165 @@ esp_err_t async_json(httpd_req_t *req, std::function<Json()> work)
         httpd_req_async_handler_complete(copy);
     });
     return ESP_OK;
+}
+
+// ------------------------------------------------------------------------------------------------- login
+// Two roles: the admin may do anything; the user plays, picks podcasts, EQ, alarms, but deletes nothing and doesn't
+// touch the system (Wi-Fi, settings, firmware). Without an admin password the console is open and everyone is admin.
+// Sessions are a random cookie in a small table, touched only from the httpd task; a reboot logs everyone out.
+
+enum class Role : uint8_t { None, User, Admin };
+enum Account { ADMIN_PW, USER_PW };
+
+std::string s_hash[2];  // "salt:sha256", from NVS; empty = no password
+struct Session {
+    char token[33];
+    Role role;
+};
+Session s_sessions[app::WEB_SESSIONS];
+int s_next_session;
+
+std::string hex(const uint8_t *data, size_t len)
+{
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    for (size_t i = 0; i < len; i++) out += digits[data[i] >> 4], out += digits[data[i] & 15];
+    return out;
+}
+
+std::string random_hex(size_t bytes)
+{
+    uint8_t buf[16];
+    esp_fill_random(buf, bytes);
+    return hex(buf, bytes);
+}
+
+// ponytail: one salted SHA-256, no key stretching: whoever can read the flash owns the device anyway.
+std::string hash_password(const std::string &salt, const std::string &password)
+{
+    const std::string in = salt + password;
+    uint8_t h[32];
+    size_t len = 0;
+    psa_crypto_init();  // no-op once initialized
+    psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t *>(in.data()), in.size(), h, sizeof h, &len);
+    return salt + ":" + hex(h, sizeof h);
+}
+
+bool same(const std::string &a, const std::string &b)  // constant time
+{
+    if (a.size() != b.size()) return false;
+    uint8_t diff = 0;
+    for (size_t i = 0; i < a.size(); i++) diff |= uint8_t(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+bool matches(Account who, const std::string &password)
+{
+    const std::string &stored = s_hash[who];
+    const size_t colon = stored.find(':');
+    return colon != std::string::npos && same(stored, hash_password(stored.substr(0, colon), password));
+}
+
+void load_passwords()
+{
+    nvs_handle_t h;
+    if (nvs_open(app::NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return;
+    for (int who : {ADMIN_PW, USER_PW}) {
+        char buf[128];
+        size_t len = sizeof buf;
+        s_hash[who] = nvs_get_str(h, app::WEB_AUTH_KEYS[who], buf, &len) == ESP_OK ? buf : "";
+    }
+    nvs_close(h);
+}
+
+esp_err_t save_password(Account who, const std::string &password)  // empty = remove
+{
+    const std::string stored = password.empty() ? "" : hash_password(random_hex(16), password);
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(app::NVS_NAMESPACE, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+    err = stored.empty() ? nvs_erase_key(h, app::WEB_AUTH_KEYS[who]) : nvs_set_str(h, app::WEB_AUTH_KEYS[who], stored.c_str());
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    if (err == ESP_OK) s_hash[who] = stored;
+    return err;
+}
+
+bool login_enabled() { return !s_hash[ADMIN_PW].empty(); }
+
+std::string cookie_token(httpd_req_t *req)
+{
+    char tok[40];
+    size_t len = sizeof tok;
+    return httpd_req_get_cookie_val(req, "sid", tok, &len) == ESP_OK ? tok : "";
+}
+
+Role role_of(httpd_req_t *req)
+{
+    if (!login_enabled()) return Role::Admin;
+    const std::string tok = cookie_token(req);
+    if (tok.size() != 32) return Role::None;
+    for (const Session &s : s_sessions)
+        if (s.role != Role::None && same(s.token, tok)) return s.role;
+    return Role::None;
+}
+
+bool is_admin(httpd_req_t *req) { return role_of(req) == Role::Admin; }
+esp_err_t admin_only(httpd_req_t *req) { return fail(req, "403 Forbidden", "admin only"); }
+
+// A new session for this browser, answered with {"role": ...} and its cookie.
+esp_err_t start_session(httpd_req_t *req, Role role)
+{
+    Session &s = s_sessions[s_next_session++ % app::WEB_SESSIONS];  // ponytail: round robin, oldest login drops first
+    strcpy(s.token, random_hex(16).c_str());
+    s.role = role;
+    const std::string cookie = std::string("sid=") + s.token + "; Path=/; HttpOnly; SameSite=Strict";
+    httpd_resp_set_hdr(req, "Set-Cookie", cookie.c_str());
+    Json j = obj();
+    cJSON_AddStringToObject(j.get(), "role", role == Role::Admin ? "admin" : "user");
+    return send(req, j);
+}
+
+void end_sessions() { for (Session &s : s_sessions) s.role = Role::None; }
+
+// POST /api/login {"password": "..."}: the password picks the role.
+esp_err_t post_login(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string password = str(j.get(), "password");
+    if (!login_enabled() || matches(ADMIN_PW, password)) return start_session(req, Role::Admin);
+    if (matches(USER_PW, password)) return start_session(req, Role::User);
+    vTaskDelay(pdMS_TO_TICKS(app::WEB_LOGIN_FAIL_DELAY_MS));  // ponytail: stalls the whole server, fine for one household
+    return fail(req, "401 Unauthorized", "wrong password");
+}
+
+esp_err_t post_logout(httpd_req_t *req)
+{
+    const std::string tok = cookie_token(req);
+    for (Session &s : s_sessions)
+        if (s.role != Role::None && same(s.token, tok)) s.role = Role::None;
+    httpd_resp_set_hdr(req, "Set-Cookie", "sid=; Path=/; Max-Age=0");
+    return ok(req);
+}
+
+// POST /api/auth {"account": "admin" | "user", "password": "..."} (admin only). An empty user password removes the
+// user login. Every other browser is logged out; this one gets a fresh admin session.
+esp_err_t post_auth(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const Account who = str(j.get(), "account") == "user" ? USER_PW : ADMIN_PW;
+    const std::string password = str(j.get(), "password");
+    if ((who == ADMIN_PW || !password.empty()) && password.size() < app::WEB_PASSWORD_MIN)
+        return fail(req, "400 Bad Request", "password too short");
+    if (!password.empty() && matches(who == ADMIN_PW ? USER_PW : ADMIN_PW, password))
+        return fail(req, "400 Bad Request", "admin and user passwords must differ");
+    if (who == USER_PW && !login_enabled()) return fail(req, "400 Bad Request", "set the admin password first");
+    if (save_password(who, password) != ESP_OK) return fail(req, "500 Internal Server Error", "could not save");
+    end_sessions();
+    return start_session(req, Role::Admin);
 }
 
 // Internet update state (see get_update / post_update below).
@@ -290,6 +452,9 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(sys, "psram", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     cJSON_AddNumberToObject(sys, "uptime_s", double(esp_timer_get_time() / 1000000));
     cJSON_AddBoolToObject(sys, "sd", bsp::sd_mounted());
+    cJSON_AddStringToObject(sys, "role", is_admin(req) ? "admin" : "user");
+    cJSON_AddBoolToObject(sys, "login", login_enabled());
+    cJSON_AddBoolToObject(sys, "user_login", !s_hash[USER_PW].empty());
     cJSON_AddBoolToObject(sys, "data_on_sd", storage::on_sd());
     cJSON_AddNumberToObject(sys, "brightness", bsp::brightness());
     const bsp::PowerStatus p = bsp::power_status();
@@ -507,7 +672,10 @@ esp_err_t post_podcasts(httpd_req_t *req)
     const media::Podcast p = podcast_from(cJSON_GetObjectItemCaseSensitive(j.get(), "podcast"));
     if (p.feed_url.empty()) return fail(req, "400 Bad Request", "missing podcast.feed_url");
     if (cmd == "subscribe") media::subscribe(p);
-    else if (cmd == "unsubscribe") media::unsubscribe(p.feed_url);
+    else if (cmd == "unsubscribe") {
+        if (!is_admin(req)) return admin_only(req);
+        media::unsubscribe(p.feed_url);
+    }
     else if (cmd == "play") {
         std::vector<media::Episode> eps;
         const cJSON *o;
@@ -587,7 +755,10 @@ esp_err_t post_weather(httpd_req_t *req)
     const std::string cmd = str(j.get(), "cmd");
     if (cmd == "refresh") weather::refresh();
     else if (cmd == "locate") weather::locate_home();
-    else if (cmd == "remove") weather::remove_city(num(j.get(), "index", -1));
+    else if (cmd == "remove") {
+        if (!is_admin(req)) return admin_only(req);
+        weather::remove_city(num(j.get(), "index", -1));
+    }
     else if (cmd == "add") {
         const cJSON *p = cJSON_GetObjectItemCaseSensitive(j.get(), "place");
         const cJSON *lat = cJSON_GetObjectItemCaseSensitive(p, "lat"), *lon = cJSON_GetObjectItemCaseSensitive(p, "lon");
@@ -653,7 +824,10 @@ esp_err_t post_news(httpd_req_t *req)
             return r;
         });
     }
-    if (cmd == "remove") news::remove_feed(num(j.get(), "index", -1));
+    if (cmd == "remove") {
+        if (!is_admin(req)) return admin_only(req);
+        news::remove_feed(num(j.get(), "index", -1));
+    }
     else if (cmd == "refresh") news::refresh();
     else if (cmd == "viewed") news::mark_viewed();
     else return fail(req, "400 Bad Request", "unknown cmd");
@@ -682,6 +856,11 @@ esp_err_t post_settings(httpd_req_t *req)
 {
     const Json patch = json_body(req);
     if (!patch) return ESP_OK;
+    if (!is_admin(req))
+        for (const cJSON *item = patch->child; item; item = item->next)
+            if (std::none_of(std::begin(app::WEB_USER_SETTINGS), std::end(app::WEB_USER_SETTINGS),
+                             [item](const char *key) { return !strcmp(key, item->string); }))
+                return admin_only(req);
     Json merged(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     for (cJSON *item = patch->child; item; item = item->next) {
         if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
@@ -892,13 +1071,28 @@ esp_err_t post_ota(httpd_req_t *req)
     return ESP_OK;
 }
 
+struct Route {
+    const char *uri;
+    httpd_method_t method;
+    esp_err_t (*handler)(httpd_req_t *);
+    Role need;
+};
+
+esp_err_t guarded(httpd_req_t *req)
+{
+    const Route &r = *static_cast<const Route *>(req->user_ctx);
+    const Role have = role_of(req);
+    if (have < r.need) return have == Role::None ? fail(req, "401 Unauthorized", "login") : admin_only(req);
+    return r.handler(req);
+}
+
 }  // namespace
 
 esp_err_t start()
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = app::HTTP_PORT;
-    cfg.max_uri_handlers = 32;
+    cfg.max_uri_handlers = 40;
     cfg.stack_size = 8192;
     cfg.core_id = 0;
     cfg.lru_purge_enable = true;
@@ -907,47 +1101,48 @@ esp_err_t start()
     httpd_handle_t server = nullptr;
     esp_err_t err = httpd_start(&server, &cfg);
     if (err != ESP_OK) return err;
-    struct Route {
-        const char *uri;
-        httpd_method_t method;
-        esp_err_t (*handler)(httpd_req_t *);
-    };
+    load_passwords();
+    constexpr Role ANY = Role::None, USER = Role::User, ADMIN = Role::Admin;
     static const Route routes[] = {
-        {"/", HTTP_GET, get_index},
-        {"/console.js", HTTP_GET, get_js},
-        {"/retro.css", HTTP_GET, get_css},
-        {"/api/status", HTTP_GET, get_status},
-        {"/api/screenshot", HTTP_GET, get_screenshot},
-        {"/api/player", HTTP_POST, post_player},
-        {"/api/stations", HTTP_GET, get_stations},
-        {"/api/stations", HTTP_PUT, put_stations},
-        {"/api/stations/import", HTTP_POST, post_import},
-        {"/api/stations/search", HTTP_GET, get_station_search},
-        {"/api/stations/countries", HTTP_GET, get_station_countries},
-        {"/api/podcasts", HTTP_GET, get_podcasts},
-        {"/api/podcasts", HTTP_POST, post_podcasts},
-        {"/api/podcasts/search", HTTP_GET, get_search},
-        {"/api/podcasts/feed", HTTP_GET, get_feed},
-        {"/api/weather", HTTP_GET, get_weather},
-        {"/api/weather", HTTP_POST, post_weather},
-        {"/api/weather/search", HTTP_GET, get_places},
-        {"/api/news", HTTP_GET, get_news},
-        {"/api/news", HTTP_POST, post_news},
-        {"/api/settings", HTTP_GET, get_settings},
-        {"/api/settings", HTTP_POST, post_settings},
-        {"/api/wifi/scan", HTTP_GET, get_scan},
-        {"/api/wifi", HTTP_POST, post_wifi},
-        {"/api/reboot", HTTP_POST, post_reboot},
-        {"/api/storage", HTTP_POST, post_storage},
-        {"/api/ota", HTTP_POST, post_ota},
-        {"/api/update", HTTP_GET, get_update},
-        {"/api/update", HTTP_POST, post_update},
+        {"/", HTTP_GET, get_index, ANY},
+        {"/console.js", HTTP_GET, get_js, ANY},
+        {"/retro.css", HTTP_GET, get_css, ANY},
+        {"/api/status", HTTP_GET, get_status, USER},
+        {"/api/screenshot", HTTP_GET, get_screenshot, USER},
+        {"/api/player", HTTP_POST, post_player, USER},
+        {"/api/stations", HTTP_GET, get_stations, USER},
+        {"/api/stations", HTTP_PUT, put_stations, ADMIN},
+        {"/api/stations/import", HTTP_POST, post_import, ADMIN},
+        {"/api/stations/search", HTTP_GET, get_station_search, USER},
+        {"/api/stations/countries", HTTP_GET, get_station_countries, USER},
+        {"/api/podcasts", HTTP_GET, get_podcasts, USER},
+        {"/api/podcasts", HTTP_POST, post_podcasts, USER},
+        {"/api/podcasts/search", HTTP_GET, get_search, USER},
+        {"/api/podcasts/feed", HTTP_GET, get_feed, USER},
+        {"/api/weather", HTTP_GET, get_weather, USER},
+        {"/api/weather", HTTP_POST, post_weather, USER},
+        {"/api/weather/search", HTTP_GET, get_places, USER},
+        {"/api/news", HTTP_GET, get_news, USER},
+        {"/api/news", HTTP_POST, post_news, USER},
+        {"/api/settings", HTTP_GET, get_settings, USER},
+        {"/api/settings", HTTP_POST, post_settings, USER},
+        {"/api/wifi/scan", HTTP_GET, get_scan, ADMIN},
+        {"/api/wifi", HTTP_POST, post_wifi, ADMIN},
+        {"/api/reboot", HTTP_POST, post_reboot, ADMIN},
+        {"/api/storage", HTTP_POST, post_storage, ADMIN},
+        {"/api/ota", HTTP_POST, post_ota, ADMIN},
+        {"/api/update", HTTP_GET, get_update, ADMIN},
+        {"/api/update", HTTP_POST, post_update, ADMIN},
+        {"/api/login", HTTP_POST, post_login, ANY},
+        {"/api/logout", HTTP_POST, post_logout, ANY},
+        {"/api/auth", HTTP_POST, post_auth, ADMIN},
     };
     for (const Route &r : routes) {
         httpd_uri_t u = {};
         u.uri = r.uri;
         u.method = r.method;
-        u.handler = r.handler;
+        u.handler = guarded;
+        u.user_ctx = const_cast<Route *>(&r);
         httpd_register_uri_handler(server, &u);
     }
     ESP_LOGI(TAG, "Web Console on port %d", app::HTTP_PORT);

@@ -208,6 +208,16 @@ inline constexpr int STORAGE_POLL_S = 30;              // no card-detect pin: lo
 inline constexpr uint16_t HTTP_PORT = 80;
 inline constexpr size_t OTA_CHUNK_BYTES = 4096;
 inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services are not up by then
+// Web Console login. Open (everyone is admin) until an admin password is set in System; the password decides the
+// role. Salted SHA-256 hashes in NVS (never on the card); the device's CFG > Wi-Fi > Reset login erases them.
+inline constexpr const char *WEB_AUTH_KEYS[] = {"web_admin", "web_user"};  // NVS keys in NVS_NAMESPACE
+inline constexpr int WEB_SESSIONS = 8;                 // logged-in browsers; the oldest is dropped when full
+inline constexpr int WEB_LOGIN_FAIL_DELAY_MS = 1000;   // slows password guessing
+inline constexpr size_t WEB_PASSWORD_MIN = 4;
+// What the "user" role may change through POST /api/settings (EQ, units, refresh, clock look, alarms).
+inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "eq_on", "eq_preamp", "eq_bands", "fahrenheit",
+                                                    "weather_refresh_min", "home_auto_ip", "news_refresh_min",
+                                                    "news_max_items", "news_mark_new", "clock_skin", "clock_24h", "alarms"};
 // Internet update (Web Console > System): the latest GitHub release, built clean by .github/workflows/release.yml.
 inline constexpr char UPDATE_RELEASES_URL[] = "https://api.github.com/repos/gcanosa/winesp32/releases/latest";
 inline constexpr char UPDATE_ASSET[] = "winesp32.bin";     // the release file to install

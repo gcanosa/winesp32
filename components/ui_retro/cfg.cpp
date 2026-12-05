@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "net.h"
 #include "news.h"
+#include "nvs.h"
 #include "settings.h"
 #include "storage.h"
 #include "weather.h"
@@ -70,6 +71,18 @@ void tab_wifi(const settings::Settings &)
     lv_obj_add_event_cb(button(net, "Scan & connect...", 130, 20, FONT_SMALL), [](lv_event_t *) { open_wifi_setup(); },
                         LV_EVENT_CLICKED, nullptr);
     label(row("NOTE"), "Credentials stay in flash, never on the SD card", LABEL, FONT_SMALL);
+    lv_obj_add_event_cb(button(row("WEB LOGIN"), "Reset passwords", 130, 20, FONT_SMALL), [](lv_event_t *) {
+        ask("Reset web login?", tr("The Web Console opens without a password until a new one is set. The device restarts."),
+            "Reset", "Cancel", [] {
+                nvs_handle_t h;
+                if (nvs_open(app::NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+                    for (const char *key : app::WEB_AUTH_KEYS) nvs_erase_key(h, key);
+                    nvs_commit(h);
+                    nvs_close(h);
+                }
+                esp_restart();  // also drops the logged-in sessions
+            });
+    }, LV_EVENT_CLICKED, nullptr);
     s_live = [] {
         const wifi::Status w = wifi::status();
         lv_label_set_text(s_live_labels[0], w.ssid.empty() ? "-" : w.ssid.c_str());

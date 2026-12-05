@@ -16,6 +16,7 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
   or a Tour that slides through every city, News and the Clock in turn, every 20 s, 1 min or 5 min; or Blank, the backlight off.
   The Player's moon button turns the backlight off at any time; a touch or the knob brings it back at the same brightness.
 - Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, clock and alarms, settings, Wi-Fi, OTA.
+- Web Console login (System → WEB LOGIN): an admin password for everything, and an optional user password that plays, picks podcasts, sets EQ and alarms, but can't delete or change the system. Open until an admin password is set; CFG → Wi-Fi → Reset passwords on the device clears them. Plain HTTP, meant for a trusted home network: for access from outside use a VPN (WireGuard, Tailscale), don't forward the port.
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 

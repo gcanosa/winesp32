@@ -9,6 +9,7 @@ async function api(path, body, method) {
     headers: { 'Content-Type': typeof body === 'string' ? 'text/plain' : 'application/json' },
   };
   const r = await fetch(path, opts);
+  if (r.status === 401 && path !== '/api/login' && $('login').hidden) { $('login').hidden = false; $('loginPw').focus(); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
   return j;
@@ -85,7 +86,15 @@ const LANG = {
     'Label': 'Nombre', 'Save': 'Guardar', 'Cancel': 'Cancelar', 'Tone only': 'Solo tono', 'TONE': 'TONO', 'Classic': 'Clásico', 'Chime': 'Campana', 'Buzzer': 'Zumbador', 'No sound': 'Sin sonido', 'Reminder text (shown when it rings)': 'Texto del recordatorio (se muestra al sonar)', 'on': 'activa', 'No alarms yet.': 'No hay alarmas.',
     'Once': 'Una vez', 'Every day': 'Todos los días', 'Weekdays': 'Lun a vie', 'Weekends': 'Fines de semana',
     'No day ticked: the alarm rings once. Without Wi-Fi or a station it rings its tone; over music already playing, the tone rings and the music ducks.': 'Sin días marcados suena una vez. Sin Wi-Fi o sin emisora suena su tono; si ya hay música, suena el tono y la música baja.',
-    'Upload failed': 'Falló la subida', 'Uploading (playback stopped)...': 'Subiendo (reproducción detenida)...',
+    'Upload failed': 'Falló la subida',
+    'WEB CONSOLE LOGIN': 'INGRESO A LA CONSOLA', 'Log in': 'Entrar', 'LOG OUT': 'SALIR', 'Wrong password.': 'Clave incorrecta.',
+    'WEB LOGIN': 'ACCESO WEB', 'ADMIN PASSWORD': 'CLAVE ADMIN', 'USER PASSWORD': 'CLAVE USUARIO', 'Set': 'Poner',
+    'empty = no user login': 'vacía = sin usuario', 'Saved. This browser stays logged in (LOG OUT, top right, to try it); other browsers have to log in again.': 'Guardada. Este navegador sigue adentro (SALIR, arriba a la derecha, para probarla); los demás deben volver a entrar.',
+    'Type a new password first.': 'Escribe primero la clave nueva.',
+    'set: type a new one to change it': 'puesta: escribe otra para cambiarla', 'not set: the console is open': 'sin clave: la consola está abierta',
+    'set: type a new one, or Set it empty to remove it': 'puesta: escribe otra, o Poner vacía para quitarla',
+    'Without an admin password anyone on the network has full access. The user password can play, pick podcasts, EQ and alarms, but cannot delete or change the system.':
+      'Sin clave de admin cualquiera en la red tiene acceso total. La clave de usuario puede reproducir, elegir podcasts, EQ y alarmas, pero no borrar ni cambiar el sistema.', 'Uploading (playback stopped)...': 'Subiendo (reproducción detenida)...',
   },
 };
 let dict = {};
@@ -163,7 +172,11 @@ async function loadEq() { const s = await api('/api/settings'); eq = { on: !!s.e
 
 async function poll() {
   try { dev = await api('/api/status'); } catch { $('state').textContent = t('OFFLINE'); return; }
+  if (dev.error) return;  // logged out
   const a = dev.audio, n = dev.now, w = dev.wifi, s = dev.system;
+  document.body.dataset.role = s.role; $('logout').hidden = !s.login;
+  $('pwAdmin').placeholder = t(s.login ? 'set: type a new one to change it' : 'not set: the console is open');
+  $('pwUser').placeholder = t(s.user_login ? 'set: type a new one, or Set it empty to remove it' : 'empty = no user login');
   const active = !['stopped', 'paused', 'error'].includes(a.state);
   $('glyph').innerHTML = a.state === 'paused' ? '&#10074;&#10074;' : active ? '&#9654;' : '&#9632;';
   $('time').textContent = clock(a.position_ms);
@@ -235,8 +248,8 @@ function drawStations() {
     <td><input type="text" data-k="name" value="${esc(s.name)}"></td>
     <td><input type="text" data-k="url" value="${esc(s.url)}"></td>
     <td style="width:90px"><input type="text" data-k="genre" value="${esc(s.genre)}"></td>
-    <td style="width:20px"><button class="check ${s.favorite ? 'on' : ''}" data-act="fav" title="Favorite"></button></td>
-    <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></td></tr>`).join('');
+    <td style="width:20px" class="admin"><button class="check ${s.favorite ? 'on' : ''}" data-act="fav" title="Favorite"></button></td>
+    <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><span class="admin"><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></span></td></tr>`).join('');
 }
 async function loadStations() { stations = (await api('/api/stations')).stations || []; drawStations(); loadCountries(); }
 $('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = t('unsaved changes'); };
@@ -321,6 +334,7 @@ async function openFeed(p) {
   $('epBox').style.display = '';
   $('epTitle').textContent = `${podShow.title} - ${tf('%d episodes', podEpisodes.length)}`;
   $('epSub').textContent = t(podSubscribed ? 'Unsubscribe' : 'Subscribe');
+  $('epSub').classList.toggle('admin', podSubscribed);  // users subscribe, only the admin removes
   $('epList').innerHTML = podEpisodes.map((e, i) => row(i + 1, e.title,
     (e.resume_ms ? `<span class="res"><i style="width:${e.duration_s ? Math.min(100, e.resume_ms / 10 / e.duration_s) : 50}%"></i></span> ` : '') +
     esc(e.date) + (e.duration_s ? ' ' + Math.round(e.duration_s / 60) + 'm' : ''))).join('');
@@ -333,6 +347,7 @@ $('epList').onclick = e => {
 $('epSub').onclick = async () => {
   await api('/api/podcasts', { cmd: podSubscribed ? 'unsubscribe' : 'subscribe', podcast: podShow });
   podSubscribed = !podSubscribed; $('epSub').textContent = t(podSubscribed ? 'Unsubscribe' : 'Subscribe');
+  $('epSub').classList.toggle('admin', podSubscribed);
   if (!podList.searched) loadPodcasts();
 };
 
@@ -351,7 +366,7 @@ async function loadWeather() {
   $('wxLocate').classList.toggle('dis', !wx.home_auto_ip);
   $('wxCities').innerHTML = (wx.cities || []).map((c, i) => `<div class="sunken bev2 city">
     <div class="rowf"><span class="amber grow">${flagEmoji(c.country)} ${esc(c.name)}${c.country ? ', ' + esc(c.country) : ''}${c.home ? ' &#8962;' : ''}</span>
-    ${c.home && wx.home_auto_ip ? '' : `<button class="btn" data-rm="${i}">X</button>`}</div>
+    ${c.home && wx.home_auto_ip ? '' : `<button class="btn admin" data-rm="${i}">X</button>`}</div>
     ${c.valid ? `<div class="t">${deg(c.temp_c, wx.fahrenheit)}</div><div class="green">${WMO[c.code] ? t(WMO[c.code]) : tf('CODE %s', c.code)}</div>
     <div class="muted">${t('feels')} ${deg(c.feels_c, wx.fahrenheit)} · ${c.humidity}% · ${Math.round(wx.fahrenheit ? c.wind_kmh * 0.621 : c.wind_kmh)} ${wx.fahrenheit ? 'mph' : 'km/h'} · ${esc(c.updated)}</div>
     <div class="muted">${c.days.map(d => `${t(d.dow)} <span class="amber">${Math.round(wx.fahrenheit ? d.hi_c * 9 / 5 + 32 : d.hi_c)}°</span>/${Math.round(wx.fahrenheit ? d.lo_c * 9 / 5 + 32 : d.lo_c)}°`).join(' · ')}</div>`
@@ -389,7 +404,7 @@ async function loadNews() {
   $('nwAdd').classList.toggle('dis', feeds.length >= news.max_feeds);
   $('nwFeeds').innerHTML = feeds.map((f, i) => row(i + 1, f.name,
     (f.ok ? `&#10003; ${f.items}` : f.fetched ? `<span class="amber">${esc(f.error)}</span>` : '--') + ` <span class="muted">${esc(f.url)}</span>`,
-    `<button class="btn" data-rm="${i}">X</button>`)).join('') || `<div class="row muted">${t('No feeds yet: add an RSS or Atom URL above.')}</div>`;
+    `<button class="btn admin" data-rm="${i}">X</button>`)).join('') || `<div class="row muted">${t('No feeds yet: add an RSS or Atom URL above.')}</div>`;
   $('nwTitle').textContent = tf('HEADLINES (%d)', items.length);
   $('nwItems').innerHTML = items.map(it => `<div class="row"><span class="meta"><span class="amber">${esc(it.source.toUpperCase())}</span> ${esc(tAge(it.age))}${news.mark_new && it.fresh ? ` <b class="new">${t('NEW')}</b>` : ''}</span>
     <a href="${esc(safeLink(it.link))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`).join('')
@@ -416,6 +431,7 @@ $('nwRead').onclick = () => api('/api/news', { cmd: 'viewed' }).then(loadNews);
 
 // ----------------------------------------------------------------------------------------------- system
 async function loadSettings() {
+  fillPw();
   const s = await api('/api/settings');
   document.querySelectorAll('[data-set]').forEach(el => {
     const v = s[el.dataset.set];
@@ -534,6 +550,27 @@ $('ckTz').onchange = e => {
   if (!custom) settingsPost({ timezone: e.target.value });
 };
 $('ckPosix').onchange = e => settingsPost({ timezone: e.target.value.trim() });
+
+// ------------------------------------------------------------------------------------------------ login
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  const r = await api('/api/login', { password: $('loginPw').value });
+  if (r.error) { $('loginMsg').textContent = t('Wrong password.'); $('loginPw').select(); return; }
+  location.reload();
+};
+$('logout').onclick = () => api('/api/logout', {}).then(() => location.reload());
+// A set password shows as dots (never the real one, the device only keeps a hash); they clear when the field is
+// focused, so Set with the dots still there changes nothing, and focus + Set on the empty field removes the user login.
+const PW_MASK = '\u2022'.repeat(8);
+const fillPw = () => { const s = dev.system || {}; $('pwAdmin').value = s.login ? PW_MASK : ''; $('pwUser').value = s.user_login ? PW_MASK : ''; };
+['pwAdmin', 'pwUser'].forEach(id => $(id).onfocus = e => { if (e.target.value === PW_MASK) e.target.value = ''; });
+document.querySelectorAll('[data-pw]').forEach(b => b.onclick = async () => {
+  const input = $(b.dataset.pw === 'admin' ? 'pwAdmin' : 'pwUser');
+  if (input.value === PW_MASK) { $('pwMsg').textContent = t('Type a new password first.'); return; }
+  const r = await api('/api/auth', { account: b.dataset.pw, password: input.value });
+  await poll(); fillPw();
+  $('pwMsg').textContent = r.error || t('Saved. This browser stays logged in (LOG OUT, top right, to try it); other browsers have to log in again.');
+});
 
 $('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => location.reload());
 
