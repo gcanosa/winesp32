@@ -5,6 +5,8 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 #include "esp_ota_ops.h"
 #include "media.h"
@@ -44,10 +46,12 @@ void validate_ota()
 void log_health(void *)
 {
     const audio::Status st = audio::status();
-    ESP_LOGI("health", "heap %u (min %u, largest %u) psram %u (min %u) audio %d buf %d%% up %lld min",
+    TaskHandle_t lvgl = xTaskGetHandle("taskLVGL");
+    ESP_LOGI("health", "heap %u (min %u, largest %u) psram %u (min %u) lvgl stack free %u audio %d buf %d%% up %lld min",
              unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-             unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)), int(st.state), st.buffer_percent,
+             unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)), lvgl ? unsigned(uxTaskGetStackHighWaterMark(lvgl)) : 0,
+             int(st.state), st.buffer_percent,
              esp_timer_get_time() / 60000000);
 }
 }  // namespace

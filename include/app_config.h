@@ -70,7 +70,7 @@ inline constexpr int RESUME_SAVE_INTERVAL_S = 15;      // how often the playback
 
 // ---------------------------------------------------------------- display / UI
 inline constexpr int DEFAULT_BRIGHTNESS = 80;          // 0..100
-inline constexpr int LVGL_DRAW_BUF_LINES = 40;         // 2 buffers x 480 x 40 x 2 B, internal DMA RAM
+inline constexpr int LVGL_DRAW_BUF_LINES = 20;         // 2 buffers x 480 x 20 x 2 B, internal DMA RAM (40 left too little internal RAM)
 inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
 inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
@@ -173,7 +173,7 @@ inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services a
 // ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
 struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // plain ints: header stays host-compilable
 inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
-inline constexpr TaskCfg TASK_LVGL   {"lvgl",   8192,  4, 1};
+inline constexpr TaskCfg TASK_LVGL   {"lvgl",  16384,  4, 1};  // 8 KB overflowed drawing the Weather card
 inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer
 inline constexpr TaskCfg TASK_NET    {"net",    8192,  3, 0};  // weather, podcasts, geo: one job queue
 inline constexpr TaskCfg TASK_SETTINGS{"settings", 6144, 1, 0}; // debounced JSON save (FAT + cJSON)

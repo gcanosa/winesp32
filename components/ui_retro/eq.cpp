@@ -134,7 +134,7 @@ lv_obj_t *eq_open()
     s_eq = audio::eq();
     lv_obj_t *scr = s_scr = screen();
     s_group = lv_group_create();
-    titlebar(scr, "WINESP EQUALIZER", Page::EQ);
+    titlebar(scr, "EQUALIZER", Page::EQ);
     lv_group_set_default(s_group);
 
     s_on = led_button(scr, "ON", 52, 20);

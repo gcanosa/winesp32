@@ -374,7 +374,7 @@ lv_obj_t *cfg_open()
 {
     lv_obj_t *scr = screen();
     s_group = lv_group_create();
-    titlebar(scr, "WINESP PREFERENCES", Page::CFG);
+    titlebar(scr, "PREFERENCES", Page::CFG);
     lv_group_set_default(s_group);
     lv_obj_t *tabs = hbox(scr, 2);
     lv_obj_set_pos(tabs, 5, 29);

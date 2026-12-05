@@ -74,7 +74,7 @@ constexpr Pair ES[] = {
     {"Add city...", "Agregar..."},
     {"Add feed...", "Agregar..."},
     // CFG
-    {"WINESP PREFERENCES", "WINESP PREFERENCIAS"},
+    {"PREFERENCES", "PREFERENCIAS"},
     {"Display", "Pantalla"},
     {"Weather", "Clima"},
     {"News", "Noticias"},
@@ -140,7 +140,7 @@ constexpr Pair ES[] = {
     {"Checking the feed...", "Revisando la fuente..."},
     {"Not added: %s", "No se agreg\xC3\xB3: %s"},
     // PL
-    {"WINESP PLAYLIST", "WINESP LISTA"},
+    {"PLAYLIST", "LISTA"},
     {"ITEMS", "TOTAL"},
     {"Favorites", "Favoritas"},
     {"Stations", "Emisoras"},
@@ -173,7 +173,7 @@ constexpr Pair ES[] = {
     {"Unsubscribe", "Desuscribir"},
     {"%d episodes", "%d episodios"},
     // EQ
-    {"WINESP EQUALIZER", "WINESP ECUALIZADOR"},
+    {"EQUALIZER", "ECUALIZADOR"},
     {"FLAT", "PLANO"},
     {"Flat", "Plano"},
     {"Bass", "Graves"},
@@ -213,7 +213,7 @@ constexpr Pair ES[] = {
     {"OFFICIAL", "OFICIAL"},
     {"LATEST NEWS", "\xC3\x9ALTIMAS NOTICIAS"},
     {"WAITING FOR HEADLINES", "ESPERANDO TITULARES"},
-    {"WINESP ALARMS", "WINESP ALARMAS"},
+    {"ALARMS", "ALARMAS"},
     {"TIME'S UP", "TIEMPO CUMPLIDO"},
     {"ALARM", "ALARMA"},
     {"SNOOZE %d MIN", "POSPONER %d MIN"},

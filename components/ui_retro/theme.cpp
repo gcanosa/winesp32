@@ -819,7 +819,7 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);
     lv_obj_set_style_text_letter_space(t, 1, 0);
-    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 158, 0);
+    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 108, 0);  // menu pages: what the buttons leave
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     ridge();
 
@@ -828,12 +828,12 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
         Page page;
         int width;
     };
-    static const Nav menu[] = {{"PL", Page::PL, 30}, {"EQ", Page::EQ, 28}, {"POD", Page::POD, 32},
-                               {"WTH", Page::Weather, 32}, {"NEWS", Page::News, 36}, {"CLK", Page::Clock, 30}, {"CFG", Page::CFG, 32}};
-    static const Nav player[] = {{"PLAYER", Page::Player, 54}};
+    static const Nav menu[] = {{"PL", Page::PL, 32}, {"EQ", Page::EQ, 32}, {"POD", Page::POD, 38},
+                               {"WTH", Page::Weather, 40}, {"NEWS", Page::News, 44}, {"CLK", Page::Clock, 36}, {"CFG", Page::CFG, 38}};
+    static const Nav player[] = {{"PLAYER", Page::Player, 62}};
     if (active == Page::WiFi) return bar;  // the Wi-Fi setup manages its own exits
     for (const Nav &n : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
-        lv_obj_t *b = button(bar, n.text, n.width, 18, FONT_SMALL);
+        lv_obj_t *b = button(bar, n.text, n.width, 20, FONT_UI);
         if (n.page == active || (active == Page::Story && n.page == Page::News) || (active == Page::Alarms && n.page == Page::Clock)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));

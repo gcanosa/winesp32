@@ -507,7 +507,7 @@ lv_obj_t *pl_open()
 {
     lv_obj_t *scr = s_pl_scr = screen();
     s_pl_group = lv_group_create();
-    titlebar(scr, "WINESP PLAYLIST", Page::PL);
+    titlebar(scr, "PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
     s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse"}, s_pl_tab, [](int tab) {
         if (tab == BROWSE && s_pl_tab == BROWSE) s_bview = BView::Home;  // the lit tab goes back to the top
@@ -528,7 +528,7 @@ lv_obj_t *pod_open()
 {
     lv_obj_t *scr = s_pod_scr = screen();
     s_pod_group = lv_group_create();
-    titlebar(scr, "WINESP PODCASTS", Page::POD);
+    titlebar(scr, "PODCASTS", Page::POD);
     s_pod_body = box(scr, 5, 29, 470, 251);
     lv_group_set_default(s_pod_group);
     bottom_back(scr);
@@ -601,7 +601,7 @@ lv_obj_t *diag_open()
     }
     lv_obj_t *s = slider(scr, 360, 5, 100);
     lv_obj_align(s, LV_ALIGN_BOTTOM_MID, 0, -32);
-    lv_slider_set_value(s, bsp::brightness(), LV_ANIM_OFF);
+    lv_slider_set_value(s, settings::get().brightness, LV_ANIM_OFF);  // opened at boot, before main restores the backlight
     lv_obj_add_event_cb(s, [](lv_event_t *e) {
         const int v = lv_slider_get_value(lv_event_get_target_obj(e));
         bsp::set_brightness(v);

@@ -530,6 +530,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     Equalizer eq;
     uint32_t eq_rev = s_eq_rev - 1;  // configure on the first chunk
     bool muted = false;  // a resume seek is pending: the session is about to restart elsewhere
+    uint64_t meas_bytes = 0, meas_frames = 0;  // compressed bytes in, PCM frames out: bitrate when the decoder has none
 
     while (s_session == session) {
         if (s_paused) {
@@ -572,13 +573,21 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
             }
             raw.buffer += raw.consumed;
             raw.len -= raw.consumed;
+            meas_bytes += raw.consumed;
             if (out.decoded_size == 0) {
                 if (raw.consumed == 0) break;
                 continue;
             }
             bad = 0;
+            // No bitrate from the decoder: measure it over the first 2 s of audio (exact for CBR, an average for VBR).
+            if (have_info && s_bitrate == 0 && meas_frames >= 2 * info.sample_rate) {
+                s_bitrate = uint32_t(meas_bytes * 8 * info.sample_rate / meas_frames);
+                edit_status([](Status &s) { if (!s.bitrate_kbps) s.bitrate_kbps = int((s_bitrate + 500) / 1000); });
+            }
             if (!have_info) {
                 esp_audio_simple_dec_get_info(dec, &info);
+                // Documented as bits/s, but the MP3 decoder reports kbps (128 for a 128 kbps stream).
+                if (info.bitrate && info.bitrate < 2000) info.bitrate *= 1000;
                 if (info.bits_per_sample != 16 || info.channel == 0) {
                     esp_audio_simple_dec_close(dec);
                     return fail(session, "unsupported sample format");
@@ -608,6 +617,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     }
                 }
             }
+            meas_frames += out.decoded_size / (2 * info.channel);
             if (muted) continue;
             const size_t frames = out.decoded_size / (2 * info.channel);
             const auto *samples = reinterpret_cast<const int16_t *>(pcm.data());

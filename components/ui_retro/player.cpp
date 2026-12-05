@@ -172,7 +172,7 @@ lv_obj_t *slider_row(lv_obj_t *parent, int y, const char *name, int min, int max
 
 void player_build(lv_obj_t *tile)
 {
-    titlebar(tile, "WINESP32 // ESP32-S3", Page::Player);
+    titlebar(tile, "WINESP32", Page::Player);
 
     // Left LCD: state glyph, elapsed time, state text, spectrum.
     lv_obj_t *lcd = panel(tile, 5, 29, 210, 135, Bevel::Sunken, 2);
@@ -196,7 +196,7 @@ void player_build(lv_obj_t *tile)
     s_station = label(info, "", LABEL, FONT_UI);
     lv_label_set_recolor(s_station, true);
     lv_label_set_long_mode(s_station, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(s_station, 242);
+    lv_obj_set_size(s_station, 242, lv_font_get_line_height(lv_obj_get_style_text_font(s_station, LV_PART_MAIN)));  // one line: DOTS needs a fixed height, else it wraps onto the pills
     lv_obj_set_pos(s_station, 6, 32);
     lv_obj_t *pills = hbox(info, 4);
     lv_obj_set_pos(pills, 5, 51);
