@@ -323,4 +323,37 @@ void Equalizer::process(int16_t *stereo, size_t frames)
     }
 }
 
+uint32_t alarm_period(app::AlarmTone tone, uint32_t rate)
+{
+    return tone == app::AlarmTone::Chime ? rate * 5 / 2 : rate;
+}
+
+float alarm_sample(app::AlarmTone tone, uint32_t frame, uint32_t rate)
+{
+    constexpr float TAU = 6.2831853f;
+    const float t = float(frame) / float(rate);  // seconds into the pattern
+    switch (tone) {
+    case app::AlarmTone::Chime: {  // ding (E6) - dong (C6), each struck and ringing out, an octave partial on top
+        const bool dong = t >= 0.6f;
+        const float f = dong ? 1046.5f : 1318.5f, s = dong ? t - 0.6f : t;
+        return 0.5f * std::exp(-3.f * s) * (0.8f * std::sin(TAU * f * s) + 0.2f * std::sin(2 * TAU * f * s));
+    }
+    case app::AlarmTone::Buzzer:
+        if (t >= 0.5f) return 0;
+        return std::fmod(t * 440.f, 1.f) < 0.5f ? 0.25f : -0.25f;  // a square is loud for its level: kept lower
+    case app::AlarmTone::None:
+        return 0;
+    case app::AlarmTone::Classic:
+        break;
+    }
+    const uint32_t ms = frame * 1000ull / rate;
+    return ms < 700 && ms % 200 < 100 ? 0.37f * std::sin(TAU * 2000.f * t) : 0;
+}
+
+float alarm_ramp(uint32_t ms)
+{
+    const float start = app::ALARM_RAMP_START_PERCENT / 100.f;
+    return std::min(1.f, start + (1 - start) * float(ms) / (app::ALARM_RAMP_S * 1000.f));
+}
+
 }  // namespace audio::detail

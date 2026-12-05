@@ -27,7 +27,7 @@ int main()
     s.clock_palette = {1, 0, 2, 3, 0, 1, 7};
     s.screensaver_mode = SaverMode::Tour;
     s.screensaver_cycle_s = 60;
-    s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", ""}};
+    s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", "", app::AlarmTone::Buzzer}};
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
     s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
@@ -43,6 +43,10 @@ int main()
     assert(from_json(R"({"language": "xx"})").language == "en");
     const Settings al = from_json(R"({"ntp_server": "", "clock_skin": "?", "alarms": [{"hour": 30, "minute": -1, "days": 999}]})");
     assert(al.ntp_server == app::NTP_SERVER && al.clock_skin == d.clock_skin);
+    // A long reminder is cut to REMINDER_MAX_LEN bytes, never inside a character (here a 2-byte "é" at the edge).
+    const std::string text = std::string(size_t(app::REMINDER_MAX_LEN) - 1, 'a') + "\xC3\xA9";
+    const Settings rem = from_json((R"({"alarms": [{"label": ")" + text + R"(", "tone": "none"}]})").c_str());
+    assert(rem.alarms[0].label == text.substr(0, size_t(app::REMINDER_MAX_LEN) - 1) && rem.alarms[0].tone == app::AlarmTone::None);
     assert(al.alarms.size() == 1 && al.alarms[0].hour == 23 && al.alarms[0].minute == 0 && al.alarms[0].days == 127 && al.alarms[0].on);
     assert(c.volume == app::MAX_VOLUME && c.brightness == 5 && c.audio_output == d.audio_output);
     assert(c.cities.size() == 4 && c.cities[1].name == "b" && c.cities[1].lat == 90 && c.cities[3].name == "d");

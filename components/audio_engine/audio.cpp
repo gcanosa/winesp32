@@ -58,7 +58,16 @@ std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
 settings::Eq s_eq;                 // under s_mutex
 std::atomic<uint32_t> s_eq_rev;    // bumped by set_eq(); the audio task reconfigures when it changes
-std::atomic<bool> s_beep;          // alarm beep while nothing plays
+constexpr int ALARM_OFF = -1, ALARM_STREAM = -2;
+std::atomic<int> s_alarm{ALARM_OFF};  // ALARM_OFF, ALARM_STREAM (the station fades in) or an app::AlarmTone
+std::atomic<uint32_t> s_alarm_at;     // tick count when it started
+
+// Audio task only.
+uint32_t s_out_rate;  // the output's sample rate, 0 = never started
+struct {
+    uint32_t frame = 0, rate = 0, started = 0;  // position in the tone's pattern, at `rate`, for the alarm `started`
+    float duck = 1;                             // music gain under the tone, gliding
+} s_mix;
 
 template <typename F> void edit_status(F f)
 {
@@ -451,12 +460,58 @@ void stream_task(void *)
 
 // ----------------------------------------------------------------------------------------------- audio task
 
+// Volume and the alarm, in place on interleaved stereo at `rate`: the tone over the music, which glides down under it
+// and back up after, or the alarm station fading in.
+void mix(int16_t *stereo, size_t frames, uint32_t rate)
+{
+    const int alarm = s_alarm, vol = s_volume;
+    const uint32_t at = s_alarm_at;
+    const bool tone = alarm >= 0;
+    const float ramp = alarm == ALARM_OFF ? 1 : alarm_ramp(pdTICKS_TO_MS(xTaskGetTickCount() - at));
+    const float loud = volume_gain_q15(std::max(vol, app::ALARM_MIN_VOLUME)) / 32768.f * ramp;
+    const float music = alarm == ALARM_STREAM ? loud : volume_gain_q15(vol) / 32768.f;
+    const float duck_to = tone ? app::ALARM_DUCK_PERCENT / 100.f : 1, step = 1000.f / (rate * app::ALARM_DUCK_GLIDE_MS);
+    if (tone && at != s_mix.started) s_mix = {0, rate, at, s_mix.duck};  // a new alarm: its pattern from the top
+    if (tone && s_mix.rate && rate != s_mix.rate) s_mix.frame = uint32_t(uint64_t(s_mix.frame) * rate / s_mix.rate), s_mix.rate = rate;
+    const app::AlarmTone t = app::AlarmTone(tone ? alarm : 0);
+    const uint32_t period = alarm_period(t, rate);
+    if (s_mix.frame >= period) s_mix.frame = 0;
+    for (size_t i = 0; i < frames; i++) {
+        s_mix.duck += std::clamp(duck_to - s_mix.duck, -step, step);
+        float add = 0;
+        if (tone) {
+            add = alarm_sample(t, s_mix.frame, rate) * loud * 32767;
+            if (++s_mix.frame == period) s_mix.frame = 0;
+        }
+        const float g = music * s_mix.duck;
+        for (int c = 0; c < 2; c++) stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g + add, -32768.f, 32767.f));
+    }
+}
+
+// Every wait in the audio task (nothing to play, buffering, paused, ended, failed): 20 ms of silence with the amp
+// off, or a slice of the alarm tone while one rings, so an alarm sounds whatever the player is doing.
+void idle_step()
+{
+    if (s_alarm < 0) {
+        output::idle();
+        vTaskDelay(pdMS_TO_TICKS(20));
+        return;
+    }
+    if (!s_out_rate && output::start(settings::get().audio_output, 16000) == ESP_OK) s_out_rate = 16000;
+    if (!s_out_rate) return vTaskDelay(pdMS_TO_TICKS(20));
+    constexpr size_t N = 256;  // 5-16 ms, paced by the DMA
+    static int16_t buf[N * 2];
+    std::fill(std::begin(buf), std::end(buf), 0);
+    mix(buf, N, s_out_rate);
+    output::write(buf, N);
+}
+
 bool wait_prebuffer(uint32_t session)
 {
     edit_status([](Status &s) {  // keep showing Connecting/Reconnecting while the stream task is on it
         if (s.state == State::Playing) s.state = State::Buffering;
     });
-    while (s_session == session && !s_eos && xStreamBufferBytesAvailable(s_ring) < s_prebuffer) vTaskDelay(pdMS_TO_TICKS(20));
+    while (s_session == session && !s_eos && xStreamBufferBytesAvailable(s_ring) < s_prebuffer) idle_step();
     return s_session == session;
 }
 
@@ -478,7 +533,7 @@ void fail(uint32_t session, const char *why)
         s.state = State::Error;
         s.error = why;
     });
-    while (s_session == session) vTaskDelay(pdMS_TO_TICKS(20));  // until stop/play resets the pipeline
+    while (s_session == session) idle_step();  // until stop/play resets the pipeline
 }
 
 // Decoded PCM (1 or 2 channels) -> stereo with downmix.
@@ -492,12 +547,6 @@ void to_stereo(const int16_t *in, size_t frames, int channels, bool downmix, std
         out[2 * i] = int16_t(l);
         out[2 * i + 1] = int16_t(r);
     }
-}
-
-void apply_volume(std::vector<int16_t> &stereo)
-{
-    const int32_t gain = volume_gain_q15(s_volume);
-    for (int16_t &v : stereo) v = int16_t(v * gain >> 15);
 }
 
 void play_session(uint32_t session, uint8_t *in, size_t in_size)
@@ -534,8 +583,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
 
     while (s_session == session) {
         if (s_paused) {
-            output::idle();
-            vTaskDelay(pdMS_TO_TICKS(20));
+            idle_step();
             continue;
         }
         const size_t n = xStreamBufferReceive(s_ring, in, in_size, pdMS_TO_TICKS(20));
@@ -545,7 +593,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     s.state = State::Stopped;
                     s.ended = true;
                 });
-                while (s_session == session) vTaskDelay(pdMS_TO_TICKS(20));
+                while (s_session == session) idle_step();
                 break;
             }
             output::idle();
@@ -596,6 +644,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     esp_audio_simple_dec_close(dec);
                     return fail(session, "audio output failed");
                 }
+                s_out_rate = info.sample_rate;
                 have_info = true;
                 s_bitrate = info.bitrate;
                 const uint32_t total = s_total, start = s_audio_start;
@@ -637,7 +686,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
             eq.process(stereo.data(), frames);
             analyze(stereo.data(), frames, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
             waveform(stereo.data(), frames, lv.wave, app::SCOPE_POINTS);
-            apply_volume(stereo);
+            mix(stereo.data(), frames, info.sample_rate);
             output::write(stereo.data(), frames);
             frames_played += frames;
             const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
@@ -648,22 +697,6 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
         }
     }
     esp_audio_simple_dec_close(dec);
-}
-
-// Alarm-clock beep: four 2 kHz pips, then a pause, every second. 20 ms per call, paced by the DMA.
-void beep_chunk(uint32_t &frame)
-{
-    constexpr int RATE = 16000, N = RATE / 50;
-    static constexpr int16_t SINE[8] = {0, 8485, 12000, 8485, 0, -8485, -12000, -8485};  // RATE / 8 = 2 kHz
-    if (frame == 0) output::start(settings::get().audio_output, RATE);
-    const int32_t gain = volume_gain_q15(std::max<int>(s_volume, app::ALARM_MIN_VOLUME));
-    int16_t buf[N * 2];
-    for (int i = 0; i < N; i++, frame++) {
-        const uint32_t ms = frame % RATE * 1000 / RATE;
-        const bool on = ms < 700 && ms % 200 < 100;
-        buf[2 * i] = buf[2 * i + 1] = on ? int16_t(SINE[frame % 8] * gain >> 15) : 0;
-    }
-    output::write(buf, N);
 }
 
 void audio_task(void *)
@@ -677,15 +710,7 @@ void audio_task(void *)
             std::lock_guard lock(s_mutex);
             s_levels = {};
         }
-        uint32_t beep_frame = 0;
-        while (s_session == session && !s_feeding) {
-            if (s_beep) {
-                beep_chunk(beep_frame);
-                continue;
-            }
-            if (beep_frame) output::idle(), beep_frame = 0;
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
+        while (s_session == session && !s_feeding) idle_step();
         if (s_session == session) play_session(session, in, sizeof in);
     }
 }
@@ -714,7 +739,12 @@ esp_err_t init()
 
 void play(const std::string &url, uint32_t start_ms) { request(Cmd::Play, url, start_ms); }
 void stop() { request(Cmd::Stop); }
-void beep(bool on) { s_beep = on; }
+void alarm_start(std::optional<app::AlarmTone> tone)
+{
+    s_alarm_at = xTaskGetTickCount();
+    s_alarm = tone ? int(*tone) : ALARM_STREAM;
+}
+void alarm_stop() { s_alarm = ALARM_OFF; }
 void seek(uint32_t position_ms) { request(Cmd::Seek, {}, position_ms); }
 
 void pause()

@@ -1,7 +1,10 @@
 // Clock card (fourth tileview column), the alarm engine and the ringing screen.
 // Alarms are checked once per local minute (only once SNTP has set the clock); the countdown timer runs on the
-// LVGL tick, so it works offline. A ringing alarm plays its station, or beeps (no station, no Wi-Fi, or the stream
-// isn't playing after ALARM_STREAM_TIMEOUT_S), until Stop / Snooze or ALARM_RING_MAX_MIN.
+// LVGL tick, so it works offline. A ringing alarm plays its station, or its tone (no station, no Wi-Fi, or the stream
+// isn't playing after ALARM_STREAM_TIMEOUT_S), until Stop / Snooze (buttons or the knob) or ALARM_RING_MAX_MIN.
+// With music already playing, the alarm doesn't take it over: its tone rings over it, ducked, and it plays on after.
+// An alarm or timer with text is a reminder: the window shows the text instead of the clock face, stays up after the
+// sound gives out (or has none: tone None), until OK / Stop.
 #include <ctime>
 
 #include "audio.h"
@@ -23,21 +26,26 @@ time_t s_snooze_at;            // 0 = no snooze pending
 settings::Alarm s_snoozed;
 uint32_t s_timer_end;          // lv_tick of the countdown's end
 bool s_timer_on;
+settings::Alarm s_timer_alarm; // the countdown's reminder text and tone
 
 struct Ring {
-    bool on = false, timer = false, radio = false;
+    bool on = false, timer = false, radio = false, sounding = false;
     settings::Alarm alarm;
     uint32_t started = 0;
-    int volume = -1;  // the user's volume while a station rings louder, -1 = unchanged
     lv_obj_t *overlay = nullptr;
 } s_ring;
+
+void silence()
+{
+    audio::alarm_stop();
+    if (s_ring.radio) audio::stop();
+    s_ring.radio = s_ring.sounding = false;
+}
 
 void stop_ring()
 {
     if (!s_ring.on) return;
-    audio::beep(false);
-    if (s_ring.radio) audio::stop();
-    if (s_ring.volume >= 0) audio::set_volume(s_ring.volume);
+    silence();
     lv_obj_delete_async(s_ring.overlay);
     s_ring = {};
 }
@@ -58,17 +66,12 @@ void ring(const settings::Alarm &alarm, bool timer)
     s_ring.timer = timer;
     s_ring.alarm = alarm;
     s_ring.started = lv_tick_get();
-    s_ring.radio = !timer && !alarm.station_url.empty() && wifi::status().state == wifi::State::Connected;
-    if (s_ring.radio) {
-        if (audio::volume() < app::ALARM_MIN_VOLUME) {  // a muted radio must still wake you
-            s_ring.volume = audio::volume();
-            audio::set_volume(app::ALARM_MIN_VOLUME);
-        }
-        audio::play(alarm.station_url);
-    } else {
-        audio::stop();
-        audio::beep(true);
-    }
+    const audio::State st = audio::status().state;
+    const bool busy = st == audio::State::Playing || st == audio::State::Buffering;
+    s_ring.radio = !timer && !busy && !alarm.station_url.empty() && wifi::status().state == wifi::State::Connected;
+    if (s_ring.radio) audio::play(alarm.station_url), audio::alarm_start(std::nullopt);
+    else if (alarm.tone != app::AlarmTone::None) audio::alarm_start(alarm.tone);
+    s_ring.sounding = s_ring.radio || alarm.tone != app::AlarmTone::None;
 
     lv_obj_t *o = s_ring.overlay = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(o);
@@ -77,9 +80,30 @@ void ring(const settings::Alarm &alarm, bool timer)
     lv_obj_set_style_bg_color(o, rgb(CHASSIS_DK), 0);
     lv_obj_set_clickable(o, true);  // nothing underneath gets the taps
     lv_obj_t *frame = panel(o, 5, 5, 470, 230, Bevel::Sunken, 2);
-    clock_face(frame, 466, 226);
-    lv_obj_set_pos(lv_obj_get_child(frame, 0), 2, 2);
-    const std::string what = timer ? tr("TIME'S UP") : alarm.label.empty() ? tr("ALARM") : alarm.label;
+    if (alarm.label.empty()) {
+        clock_face(frame, 466, 226);
+        lv_obj_set_pos(lv_obj_get_child(frame, 0), 2, 2);
+    } else {  // a reminder: its text, with the time it went off above
+        if (timekeep::valid()) {
+            const time_t t = time(nullptr);
+            tm now;
+            localtime_r(&t, &now);
+            char hm[8];
+            const int h = settings::get().clock_24h ? now.tm_hour : (now.tm_hour + 11) % 12 + 1;
+            snprintf(hm, sizeof hm, "%02d:%02d", h, now.tm_min);
+            lv_obj_align(label(frame, hm, GREEN, FONT_MONO), LV_ALIGN_TOP_MID, 0, 10);
+        }
+        lv_obj_t *msg = lv_label_create(frame);  // the user's own words: never translated
+        lv_label_set_text(msg, alarm.label.c_str());
+        lv_obj_set_style_text_color(msg, rgb(WHITE), 0);
+        lv_obj_set_style_text_font(msg, FONT_BIG, 0);
+        lv_obj_set_style_text_align(msg, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_line_space(msg, 6, 0);
+        lv_label_set_long_mode(msg, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_width(msg, 420);
+        lv_obj_align(msg, LV_ALIGN_CENTER, 0, 8);
+    }
+    const std::string what = tr(timer ? "TIME'S UP" : !s_ring.sounding ? "REMINDER" : "ALARM");
     lv_obj_t *l = label(o, (LV_SYMBOL_BELL "  " + upper(what)).c_str(), AMBER, FONT_BIG);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_width(l, 460);
@@ -88,7 +112,7 @@ void ring(const settings::Alarm &alarm, bool timer)
     lv_obj_set_pos(snz, 8, 272);
     lv_obj_add_event_cb(snz, [](lv_event_t *) { defer(snooze); }, LV_EVENT_CLICKED, nullptr);
     if (timer) lv_obj_add_state(snz, LV_STATE_DISABLED);
-    lv_obj_t *stop = button(o, "STOP", 225, 40);
+    lv_obj_t *stop = button(o, s_ring.sounding ? "STOP" : "OK", 225, 40);
     lv_obj_set_pos(stop, 247, 272);
     lv_obj_set_style_text_color(stop, rgb(AMBER), 0);
     lv_obj_add_event_cb(stop, [](lv_event_t *) { defer(stop_ring); }, LV_EVENT_CLICKED, nullptr);
@@ -98,11 +122,15 @@ void ring_tick()
 {
     const uint32_t ms = lv_tick_elaps(s_ring.started);
     if (s_ring.radio && ms > uint32_t(app::ALARM_STREAM_TIMEOUT_S) * 1000 && audio::status().state != audio::State::Playing) {
-        audio::stop();  // the station didn't come up: beep instead
-        audio::beep(true);
+        audio::stop();  // the station didn't come up: the tone instead
         s_ring.radio = false;
+        s_ring.sounding = s_ring.alarm.tone != app::AlarmTone::None;
+        if (s_ring.sounding) audio::alarm_start(s_ring.alarm.tone);
     }
-    if (ms > uint32_t(app::ALARM_RING_MAX_MIN) * 60000) stop_ring();
+    if (s_ring.sounding && ms > uint32_t(app::ALARM_RING_MAX_MIN) * 60000) {
+        if (s_ring.alarm.label.empty()) return stop_ring();
+        silence();  // a reminder stays on screen
+    }
 }
 
 void refresh_card();
@@ -112,7 +140,7 @@ void engine_tick(lv_timer_t *)
     if (s_ring.on) ring_tick();
     if (s_timer_on && int32_t(lv_tick_get() - s_timer_end) >= 0) {
         s_timer_on = false;
-        ring({}, true);
+        ring(s_timer_alarm, true);
     }
     refresh_card();
     if (!timekeep::valid()) return;
@@ -212,9 +240,12 @@ void clock_ring_encoder(int steps, bool click, bool long_press)
     else if (steps) defer(snooze);
 }
 
-void clock_start_timer(int seconds)
+void clock_start_timer(int seconds, const std::string &text, app::AlarmTone tone)
 {
     s_timer_on = seconds > 0;
+    s_timer_alarm = {};
+    s_timer_alarm.label = text;
+    s_timer_alarm.tone = tone;
     s_timer_end = lv_tick_get() + uint32_t(seconds) * 1000;
     refresh_card();
 }

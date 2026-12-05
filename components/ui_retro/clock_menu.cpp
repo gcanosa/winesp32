@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <ctime>
 
+#include "audio.h"
 #include "media.h"
 #include "settings.h"
 #include "timekeep.h"
@@ -17,6 +18,24 @@ lv_obj_t *s_body, *s_tabs[3], *s_live, *s_tz;
 lv_group_t *s_group;
 int s_edit = -1;  // alarm being edited; MAX_ALARMS = a new one
 settings::Alarm s_draft;
+bool s_keep_draft;  // back from editing the draft's text: don't reload it from settings
+constexpr const char *TONE_NAMES[] = {"Classic", "Chime", "Buzzer", "No sound"};  // order = app::AlarmTone
+
+// Picking a tone plays it for ALARM_PREVIEW_MS (over any music, ducked, as it would ring).
+void preview(app::AlarmTone tone)
+{
+    if (clock_ringing()) return;
+    static lv_timer_t *stop;
+    if (stop) lv_timer_delete(stop);
+    stop = nullptr;
+    if (tone == app::AlarmTone::None) return audio::alarm_stop();
+    audio::alarm_start(tone);
+    stop = lv_timer_create([](lv_timer_t *) {
+        stop = nullptr;
+        if (!clock_ringing()) audio::alarm_stop();
+    }, app::ALARM_PREVIEW_MS, nullptr);
+    lv_timer_set_repeat_count(stop, 1);
+}
 std::vector<media::Station> s_stations;
 
 void show(Tab t);
@@ -122,7 +141,7 @@ void tab_alarms()
             defer([] { show(ALARMS); });
         }, LV_EVENT_CLICKED, nullptr);
         lv_obj_t *info = label(r, "", a.on ? LABEL : 0x6A6A80, FONT_SMALL);
-        const std::string sound = a.station_name.empty() ? tr("Beep") : a.station_name;
+        const std::string sound = a.station_name.empty() ? tr(TONE_NAMES[int(a.tone)]) : a.station_name;
         lv_label_set_text(info, (days_text(a.days) + "\n" + LV_SYMBOL_AUDIO " " + sound + (a.label.empty() ? "" : "  -  " + a.label)).c_str());
         lv_label_set_long_mode(info, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(info, 290);
@@ -139,10 +158,42 @@ void tab_alarms()
         }, LV_EVENT_CLICKED, nullptr);
 }
 
+// A button showing a reminder text (or the prompt to add one) that opens the keyboard on it; back to `back` after.
+std::string *s_text_target;
+Tab s_text_back;
+void text_button(lv_obj_t *parent, std::string *target, Tab back, int w)
+{
+    lv_obj_t *b = button(parent, "", w, 24, FONT_SMALL);
+    lv_obj_t *l = lv_obj_get_child(b, 0);
+    lv_label_set_text(l, (LV_SYMBOL_EDIT "  " + (target->empty() ? tr("Reminder text...") : *target)).c_str());
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_width(l, w - 12);
+    s_text_target = target;
+    s_text_back = back;
+    lv_obj_add_event_cb(b, [](lv_event_t *) {
+        defer([] {
+            lv_obj_clean(s_body);
+            s_live = nullptr;
+            lv_group_set_default(s_group);
+            text_entry(box(s_body, 0, 0, 458, 214), "Reminder text, shown when it rings", s_text_target->c_str(), [](const std::string *t) {
+                if (t) {
+                    size_t n = std::min(t->size(), size_t(app::REMINDER_MAX_LEN));
+                    while (n < t->size() && n > 0 && (uint8_t((*t)[n]) & 0xC0) == 0x80) n--;  // not inside a character
+                    *s_text_target = t->substr(0, n);
+                }
+                s_keep_draft = s_text_back == ALARMS;
+                show(s_text_back);
+            });
+            lv_group_set_default(nullptr);
+        });
+    }, LV_EVENT_CLICKED, nullptr);
+}
+
 void editor()
 {
     const std::vector<settings::Alarm> alarms = settings::get().alarms;
-    s_draft = s_edit < int(alarms.size()) ? alarms[s_edit] : settings::Alarm{};
+    if (!s_keep_draft) s_draft = s_edit < int(alarms.size()) ? alarms[s_edit] : settings::Alarm{};
+    s_keep_draft = false;
     lv_obj_t *top = hbox(s_body, 8);
     lv_obj_t *h = roller(top, 24, 1, s_draft.hour);
     lv_obj_add_event_cb(h, [](lv_event_t *e) { s_draft.hour = int(lv_roller_get_selected(lv_event_get_target_obj(e))); },
@@ -171,7 +222,7 @@ void editor()
     }
     label(side, "SOUND", LABEL, FONT_SMALL);
     s_stations = media::stations();
-    std::string opts = tr("Beep");
+    std::string opts = tr("Tone only");
     int sel = 0;
     for (int i = 0; i < int(s_stations.size()); i++) {
         opts += "\n" + s_stations[i].name;
@@ -186,6 +237,11 @@ void editor()
         s_draft.station_name = i < 0 ? "" : s_stations[i].name;
         s_draft.station_url = i < 0 ? "" : s_stations[i].url;
     }, LV_EVENT_VALUE_CHANGED, nullptr);
+    label(side, "TONE", LABEL, FONT_SMALL);
+    segmented(side, {"CLASSIC", "CHIME", "BUZZER", "OFF"}, int(s_draft.tone), [](int i) {
+        s_draft.tone = app::AlarmTone(i);
+        preview(s_draft.tone);
+    });
     label(side, s_draft.days ? "" : "No day: rings once.", 0x6A6A80, FONT_SMALL);
 
     lv_obj_t *bar = hbox(s_body, 6);
@@ -202,11 +258,14 @@ void editor()
         s_edit = -1;
         defer([] { show(ALARMS); });
     }, LV_EVENT_CLICKED, nullptr);
+    text_button(bar, &s_draft.label, ALARMS, 262);
     lv_group_focus_obj(h);
 }
 
 // ------------------------------------------------------------------------------------------------- timer
 int s_timer_min = 5, s_timer_sec = 0;
+std::string s_timer_text;
+app::AlarmTone s_timer_tone = app::AlarmTone::Classic;
 
 void tab_timer()
 {
@@ -231,10 +290,16 @@ void tab_timer()
     label(r, "SEC", LABEL, FONT_SMALL);
     lv_obj_add_event_cb(button(r, LV_SYMBOL_PLAY " Start", 90, 28, FONT_SMALL), [](lv_event_t *) {
         if (s_timer_min * 60 + s_timer_sec <= 0) return;
-        clock_start_timer(s_timer_min * 60 + s_timer_sec);
+        clock_start_timer(s_timer_min * 60 + s_timer_sec, s_timer_text, s_timer_tone);
         defer([] { show(TIMER); });
     }, LV_EVENT_CLICKED, nullptr);
-    label(s_body, "The timer runs without Wi-Fi and rings with a beep.", LABEL, FONT_SMALL);
+    lv_obj_t *opt = hbox(s_body, 8);
+    segmented(opt, {"CLASSIC", "CHIME", "BUZZER", "OFF"}, int(s_timer_tone), [](int i) {
+        s_timer_tone = app::AlarmTone(i);
+        preview(s_timer_tone);
+    });
+    text_button(opt, &s_timer_text, TIMER, 180);
+    label(s_body, "The timer runs without Wi-Fi.", LABEL, FONT_SMALL);
     lv_group_focus_obj(m);
 }
 

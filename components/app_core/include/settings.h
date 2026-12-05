@@ -20,9 +20,10 @@ struct Alarm {
     int hour = 7, minute = 0;
     uint8_t days = 0;          // bit 0 = Sunday .. bit 6 = Saturday; 0 = once (switches itself off after ringing)
     bool on = true;
-    std::string label;
-    std::string station_name;  // what to play; empty = beep
+    std::string label;         // the reminder text shown when it rings (up to app::REMINDER_MAX_LEN bytes)
+    std::string station_name;  // what to play; empty = the tone
     std::string station_url;
+    app::AlarmTone tone = app::AlarmTone::Classic;  // without a station, and over music already playing
     bool operator==(const Alarm &) const = default;
 };
 
@@ -64,7 +65,7 @@ struct Settings {
     ClockSkin clock_skin = ClockSkin::Nixie;
     bool clock_24h = true;
     std::array<int, 7> clock_palette{};  // per ClockSkin: color scheme, cycled by tapping the face
-    int visualizer = 0;      // Player visualizer, cycled by tapping it: 0 spectrum, 1 oscilloscope, 2 VU meters, 3 off
+    int visualizer = 0;      // Player visualizer, cycled by tapping it: 0 spectrum, 1 oscilloscope, 2 VU meters, 3 off, 4 continuous spectrum
     std::vector<Alarm> alarms;  // at most app::MAX_ALARMS
     // weather + screensaver
     bool fahrenheit = false;

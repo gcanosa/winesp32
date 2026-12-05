@@ -36,6 +36,7 @@ esp_err_t mount(int width)
 }  // namespace
 
 bool sd_mounted() { return s_card != nullptr; }
+bool sd_usage(uint64_t &total, uint64_t &free) { return s_card && esp_vfs_fat_info(app::SD_MOUNT, &total, &free) == ESP_OK; }
 
 namespace detail {
 esp_err_t sd_init()

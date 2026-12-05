@@ -32,6 +32,8 @@ void set_brightness(int percent);    // 0..100
 int brightness();
 
 bool sd_mounted();
+// Card size and free space in bytes; false without a card. Can take a moment on a big FAT32 card: call it rarely.
+bool sd_usage(uint64_t &total, uint64_t &free);
 PowerStatus power_status();
 
 // LVGL is not thread-safe. Any task other than the LVGL task must hold this lock while touching LVGL objects.

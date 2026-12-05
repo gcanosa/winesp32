@@ -1,12 +1,21 @@
 // About (CFG > ABOUT): the app logo (assets/logo.png, flashing now and then like lightning), the app name, firmware
-// version, description and credits, a QR code of the repository, and the credits scrolling on an LED strip.
+// version, description and credits, live system meters (CPU per core, RAM, PSRAM, SD card, Wi-Fi) and the uptime,
+// a QR code of the repository, and the credits scrolling on an LED strip.
 // app_logo() is also the boot splash logo.
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 
+#include "bsp.h"
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "ui_internal.h"
+#include "wifi.h"
 
 LV_IMAGE_DECLARE(logo_splash);
 LV_IMAGE_DECLARE(logo_about);
@@ -61,11 +70,88 @@ void draw_strip(lv_event_t *e)
     }
 }
 
+void update_meters();
+
 void tick(lv_timer_t *)
 {
     if (!s_strip) return;
+    static uint32_t metered;
+    if (lv_tick_elaps(metered) >= 1000) metered = lv_tick_get(), update_meters();
     if (!s_ticker.empty()) s_ticker_pos = (s_ticker_pos + 1) % (int(s_ticker.size()) * 6);
     lv_obj_invalidate(s_strip);
+}
+
+// ------------------------------------------------------------------------------------------------ meters
+// A row of LED segments, green / amber / red like a VU meter; the percentage is the object's user data.
+constexpr int METER_W = 60, METER_H = 8, SEG = 3;
+enum Meter { CPU0, CPU1, RAM, PSRAM, SD, WIFI, METERS };
+lv_obj_t *s_meter[METERS], *s_value[METERS], *s_uptime;
+uint32_t s_idle[2], s_idle_at;  // idle-task run time per core (us) at s_idle_at (esp_timer, us)
+uint64_t s_sd_total, s_sd_free;
+
+void draw_meter(lv_event_t *e)
+{
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int pct = int(uintptr_t(lv_obj_get_user_data(lv_event_get_current_target_obj(e)))), n = METER_W / SEG;
+    for (int i = 0; i < n; i++) {
+        const int at = i * 100 / n;  // where this segment sits on the scale
+        const uint32_t lit = at >= 85 ? RED : at >= 60 ? AMBER : GREEN;
+        rect(L, a.x1 + i * SEG, a.y1, SEG - 1, METER_H, at < pct ? lit : GHOST);
+    }
+}
+
+void meter(lv_obj_t *row, Meter m, const char *name)
+{
+    lv_obj_t *cell = hbox(row, 3);
+    lv_obj_t *l = lv_label_create(cell);  // technical names: never translated
+    lv_label_set_text(l, name);
+    lv_obj_set_style_text_color(l, rgb(LABEL), 0);
+    lv_obj_set_style_text_font(l, FONT_SMALL, 0);
+    lv_obj_set_width(l, 34);
+    s_meter[m] = canvas_obj(cell, METER_W, METER_H);
+    lv_obj_add_event_cb(s_meter[m], draw_meter, LV_EVENT_DRAW_MAIN, nullptr);
+    s_value[m] = lv_label_create(cell);
+    lv_obj_set_style_text_color(s_value[m], rgb(GREEN), 0);
+    lv_obj_set_style_text_font(s_value[m], FONT_SMALL, 0);
+    lv_obj_set_width(s_value[m], 42);
+}
+
+void set_meter(Meter m, int pct, const char *text = nullptr)
+{
+    if (!s_meter[m]) return;
+    pct = std::clamp(pct, 0, 100);
+    lv_obj_set_user_data(s_meter[m], reinterpret_cast<void *>(uintptr_t(pct)));
+    lv_obj_invalidate(s_meter[m]);
+    if (text) lv_label_set_text(s_value[m], text);
+    else lv_label_set_text_fmt(s_value[m], "%d%%", pct);
+}
+
+int used_pct(uint32_t caps)
+{
+    const size_t total = heap_caps_get_total_size(caps);
+    return total ? int(100 - uint64_t(heap_caps_get_free_size(caps)) * 100 / total) : 0;
+}
+
+void update_meters()
+{
+    const uint32_t now = uint32_t(esp_timer_get_time());
+    for (int c = 0; c < 2; c++) {  // CPU load = time not spent in the core's idle task since the last update
+        const uint32_t idle = uint32_t(ulTaskGetIdleRunTimeCounterForCore(c));
+        if (s_idle_at && now != s_idle_at) set_meter(Meter(CPU0 + c), 100 - int(uint64_t(idle - s_idle[c]) * 100 / (now - s_idle_at)));
+        s_idle[c] = idle;
+    }
+    s_idle_at = now;
+    set_meter(RAM, used_pct(MALLOC_CAP_INTERNAL));
+    set_meter(PSRAM, used_pct(MALLOC_CAP_SPIRAM));
+    if (s_sd_total) set_meter(SD, int(100 - s_sd_free * 100 / s_sd_total));
+    const wifi::Status w = wifi::status();
+    char dbm[16];
+    snprintf(dbm, sizeof dbm, "%d dBm", w.rssi);
+    if (w.rssi) set_meter(WIFI, (w.rssi + 90) * 100 / 60, dbm);  // -90 dBm (unusable) .. -30 dBm (next to the router)
+    else set_meter(WIFI, 0, "OFF");
+    const unsigned up = unsigned(esp_timer_get_time() / 1000000);
+    lv_label_set_text(s_uptime, trf("UPTIME %ud %02u:%02u:%02u", up / 86400, up / 3600 % 24, up / 60 % 60, up % 60).c_str());
 }
 
 lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv_font_t *font)
@@ -131,18 +217,32 @@ lv_obj_t *about_open()
     lv_obj_t *desc = label(info, "Internet radio, podcasts, weather, news and clocks for the ESP32-S3, with a 90s desktop player look.", LABEL, FONT_UI);
     lv_obj_set_width(desc, LV_PCT(100));
     lv_label_set_long_mode(desc, LV_LABEL_LONG_MODE_WRAP);
-    label(info, "MADE BY", LABEL, FONT_SMALL);
-    text_line(info, app::ABOUT_AUTHOR, WHITE, FONT_UI);
+    lv_obj_t *by = hbox(info, 6);  // the repository is in the QR code and on the strip below
+    label(by, "MADE BY", LABEL, FONT_SMALL);
+    lv_obj_t *author = text_line(by, app::ABOUT_AUTHOR, WHITE, FONT_UI);
+    lv_obj_set_width(author, LV_SIZE_CONTENT);
     text_line(info, app::ABOUT_EMAIL, GREEN, FONT_MONO);
-    text_line(info, app::ABOUT_REPO_URL, GREEN, FONT_MONO);
-    text_line(info, "MIT license  //  ESP-IDF, LVGL", LABEL, FONT_SMALL);
+
+    // ponytail: the SD card is measured once per opening (a FAT32 free-space scan can take a moment)
+    s_sd_total = 0;
+    bsp::sd_usage(s_sd_total, s_sd_free);
+    const Meter cells[] = {CPU0, CPU1, RAM, PSRAM, SD, WIFI};
+    const char *names[] = {"CPU0", "CPU1", "RAM", "PSRAM", "SD", "WIFI"};
+    lv_obj_t *row = nullptr;
+    int placed = 0;
+    std::fill(std::begin(s_meter), std::end(s_meter), nullptr);
+    for (int i = 0; i < METERS; i++) {
+        if (cells[i] == SD && !s_sd_total) continue;  // no card: no meter
+        if (placed++ % 2 == 0) row = hbox(info, 6);  // two meters a row: 2 x 142 px
+        meter(row, cells[i], names[i]);
+    }
 
     s_strip = canvas_obj(scr, 470, STRIP_H);
     lv_obj_set_pos(s_strip, 5, 250);
     lv_obj_add_event_cb(s_strip, draw_strip, LV_EVENT_DRAW_MAIN, nullptr);
     s_ticker = art::led_text(std::string("WINESP32 ") + app->version + "  +++  " + tr("Made by") + " " + app::ABOUT_AUTHOR +
                              "  +++  ESP-IDF  *  LVGL  *  OPEN-METEO  *  RADIO-BROWSER.INFO  *  ITUNES  *  PODCAST INDEX  *  FYYD"
-                             "  +++  " + app::ABOUT_REPO_URL + "  +++     ");
+                             "  +++  " + app::ABOUT_REPO_URL + "  +++  MIT LICENSE  +++     ");
     s_ticker_pos = 0;
 
     lv_group_set_default(group);
@@ -150,12 +250,17 @@ lv_obj_t *about_open()
     lv_obj_set_pos(close, 5, 287);
     lv_obj_add_event_cb(close, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
     lv_group_set_default(nullptr);
+    s_uptime = label(scr, "", 0x6A6A80, FONT_SMALL);
+    lv_obj_align(s_uptime, LV_ALIGN_BOTTOM_RIGHT, -8, -11);
+    s_idle_at = 0;
+    update_meters();
 
     s_timer = lv_timer_create(tick, 50, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) {
         lv_timer_delete(s_timer);
         s_timer = nullptr;
         s_strip = nullptr;
+        std::fill(std::begin(s_meter), std::end(s_meter), nullptr);
     }, LV_EVENT_DELETE, nullptr);
     submenu_opened(scr, group);
     return scr;

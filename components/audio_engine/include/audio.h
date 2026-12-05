@@ -4,6 +4,7 @@
 // All calls are thread-safe and return immediately; the work happens in the `stream` and `audio` tasks.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "app_config.h"
@@ -42,7 +43,11 @@ esp_err_t init();  // after bsp::init() (I2C bus) and settings::init() (output, 
 // Starts a stream or file. start_ms resumes a podcast; it is honored once the bitrate is known (MP3/AAC files).
 void play(const std::string &url, uint32_t start_ms = 0);
 void stop();
-void beep(bool on);  // alarm beep through the output while nothing plays (a stream takes over while it plays)
+// A ringing alarm, rising from quiet over app::ALARM_RAMP_S and never below app::ALARM_MIN_VOLUME. With a tone it
+// sounds whatever the player is doing (stopped, buffering, paused, playing): music ducks to ALARM_DUCK_PERCENT under
+// it and glides back when the alarm stops. Without one the stream being played is the alarm, and it fades in.
+void alarm_start(std::optional<app::AlarmTone> tone);
+void alarm_stop();
 void pause();   // live streams stop instead (there is nothing to resume into); resume() reconnects them
 void resume();
 void seek(uint32_t position_ms);  // ignored unless Status::seekable

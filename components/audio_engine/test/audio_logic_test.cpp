@@ -207,6 +207,32 @@ static void test_eq()
     assert(peak == 32767 || peak == 32768);
 }
 
+static void test_alarm()
+{
+    using app::AlarmTone;
+    for (AlarmTone tone : {AlarmTone::Classic, AlarmTone::Chime, AlarmTone::Buzzer})
+        for (uint32_t rate : {16000u, 44100u, 48000u}) {
+            const uint32_t n = alarm_period(tone, rate);
+            float peak = 0;
+            uint32_t loud = 0;
+            for (uint32_t f = 0; f < n; f++) {
+                const float v = alarm_sample(tone, f, rate);
+                peak = std::max(peak, std::fabs(v));
+                loud += std::fabs(v) > 0.01f;
+            }
+            assert(peak > 0.2f && peak <= 0.5f);    // audible, with headroom for the music under it
+            assert(loud > n / 10 && loud < n * 9 / 10);  // a pattern: sound and pauses
+        }
+    // Classic: pip at 50 ms, gap at 150 ms, quiet after 700 ms.
+    assert(alarm_sample(AlarmTone::Classic, 16000 * 150 / 1000, 16000) == 0);
+    assert(alarm_sample(AlarmTone::Classic, 16000 * 800 / 1000, 16000) == 0);
+    assert(alarm_sample(AlarmTone::Buzzer, 44100 * 3 / 4, 44100) == 0);
+    for (uint32_t f = 0; f < 16000; f += 7) assert(alarm_sample(AlarmTone::None, f, 16000) == 0);
+    assert(std::fabs(alarm_ramp(0) - app::ALARM_RAMP_START_PERCENT / 100.f) < 1e-6f);
+    assert(alarm_ramp(app::ALARM_RAMP_S * 500) > alarm_ramp(0) && alarm_ramp(app::ALARM_RAMP_S * 500) < 1);
+    assert(alarm_ramp(app::ALARM_RAMP_S * 1000) == 1 && alarm_ramp(3600000) == 1);
+}
+
 int main()
 {
     test_format();
@@ -217,5 +243,6 @@ int main()
     test_demux();
     test_spectrum();
     test_eq();
+    test_alarm();
     puts("audio_logic: OK");
 }

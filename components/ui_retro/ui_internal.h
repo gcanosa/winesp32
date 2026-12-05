@@ -113,7 +113,7 @@ void clock_rebuild();
 void clock_encoder(int steps, bool click, bool long_press);
 bool clock_ringing();
 void clock_ring_encoder(int steps, bool click, bool long_press);
-void clock_start_timer(int seconds);  // 0 cancels
+void clock_start_timer(int seconds, const std::string &text = {}, app::AlarmTone tone = app::AlarmTone::Classic);  // 0 cancels
 int clock_timer_left();               // seconds, -1 when no timer runs
 lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, live
 lv_obj_t *clock_menu_open();

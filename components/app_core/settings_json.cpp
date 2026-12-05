@@ -30,6 +30,13 @@ std::string get_str(const cJSON *o, const char *key, const std::string &def)
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
     return cJSON_IsString(v) ? v->valuestring : def;
 }
+// At most `max` bytes, cut at a character boundary.
+std::string utf8_prefix(std::string s, size_t max)
+{
+    if (s.size() <= max) return s;
+    while (max > 0 && (uint8_t(s[max]) & 0xC0) == 0x80) max--;
+    return s.substr(0, max);
+}
 // Enums are stored as names so the file stays readable; an unknown name keeps the default.
 template <typename E, size_t N>
 E get_enum(const cJSON *o, const char *key, E def, const char *const (&names)[N])
@@ -45,6 +52,7 @@ constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app:
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
 constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie", "weather", "analog", "ticker"};  // order = ClockSkin
 constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour"}; // order = SaverMode
+constexpr const char *TONE_NAMES[] = {"classic", "chime", "buzzer", "none"};  // order = app::AlarmTone
 
 }  // namespace
 
@@ -80,6 +88,7 @@ std::string to_json(const Settings &s)
         cJSON_AddStringToObject(o, "label", a.label.c_str());
         cJSON_AddStringToObject(o, "station_name", a.station_name.c_str());
         cJSON_AddStringToObject(o, "station_url", a.station_url.c_str());
+        cJSON_AddStringToObject(o, "tone", TONE_NAMES[int(a.tone)]);
         cJSON_AddItemToArray(alarms, o);
     }
     cJSON_AddBoolToObject(r, "fahrenheit", s.fahrenheit);
@@ -157,13 +166,14 @@ Settings from_json(const char *json)
         if (pi == s.clock_palette.size()) break;
         s.clock_palette[pi++] = cJSON_IsNumber(pal) ? std::clamp(pal->valueint, 0, 15) : 0;
     }
-    s.visualizer = get_int(r, "visualizer", 0, 0, 3);
+    s.visualizer = get_int(r, "visualizer", 0, 0, 4);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
     {
         if (s.alarms.size() == size_t(app::MAX_ALARMS)) break;
         s.alarms.push_back({get_int(a, "hour", 7, 0, 23), get_int(a, "minute", 0, 0, 59), uint8_t(get_int(a, "days", 0, 0, 127)),
-                            get_bool(a, "on", true), get_str(a, "label", ""), get_str(a, "station_name", ""), get_str(a, "station_url", "")});
+                            get_bool(a, "on", true), utf8_prefix(get_str(a, "label", ""), app::REMINDER_MAX_LEN), get_str(a, "station_name", ""), get_str(a, "station_url", ""),
+                            get_enum(a, "tone", app::AlarmTone::Classic, TONE_NAMES)});
     }
     s.fahrenheit = get_bool(r, "fahrenheit", d.fahrenheit);
     s.weather_refresh_min = get_int(r, "weather_refresh_min", d.weather_refresh_min, 30, 60);

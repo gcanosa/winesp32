@@ -75,9 +75,9 @@ const LANG = {
     'TIME ZONE': 'ZONA HORARIA', 'NTP SERVER': 'SERVIDOR NTP', 'Auto (home city)': 'Auto (ciudad de inicio)',
     'Custom POSIX...': 'POSIX propio...', 'POSIX TZ, e.g. CET-1CEST,M3.5.0,M10.5.0/3': 'TZ POSIX, ej. CET-1CEST,M3.5.0,M10.5.0/3',
     'not set yet': 'sin hora aún', 'waiting': 'esperando', 'ALARMS': 'ALARMAS', 'SOUND': 'SONIDO',
-    'Label': 'Nombre', 'Save': 'Guardar', 'Cancel': 'Cancelar', 'Beep': 'Pitido', 'on': 'activa', 'No alarms yet.': 'No hay alarmas.',
+    'Label': 'Nombre', 'Save': 'Guardar', 'Cancel': 'Cancelar', 'Tone only': 'Solo tono', 'TONE': 'TONO', 'Classic': 'Clásico', 'Chime': 'Campana', 'Buzzer': 'Zumbador', 'No sound': 'Sin sonido', 'Reminder text (shown when it rings)': 'Texto del recordatorio (se muestra al sonar)', 'on': 'activa', 'No alarms yet.': 'No hay alarmas.',
     'Once': 'Una vez', 'Every day': 'Todos los días', 'Weekdays': 'Lun a vie', 'Weekends': 'Fines de semana',
-    'No day ticked: the alarm rings once. Without Wi-Fi or a station it beeps.': 'Sin días marcados suena una vez. Sin Wi-Fi o sin emisora, pita.',
+    'No day ticked: the alarm rings once. Without Wi-Fi or a station it rings its tone; over music already playing, the tone rings and the music ducks.': 'Sin días marcados suena una vez. Sin Wi-Fi o sin emisora suena su tono; si ya hay música, suena el tono y la música baja.',
     'Upload failed': 'Falló la subida', 'Uploading (playback stopped)...': 'Subiendo (reproducción detenida)...',
   },
 };
@@ -460,13 +460,16 @@ async function loadClock() {
   $('ckPosix').value = known ? '' : s.timezone;
   $('ckPosix').style.display = known ? 'none' : '';
   alStations = (await api('/api/stations')).stations || [];
-  $('alSound').innerHTML = `<option value="-1">${t('Beep')}</option>` + alStations.map((st, i) => `<option value="${i}">${esc(st.name)}</option>`).join('');
+  $('alTone').innerHTML = Object.entries(TONES).map(([id, n]) => `<option value="${id}">${t(n)}</option>`).join('');
+  $('alSound').innerHTML = `<option value="-1">${t('Tone only')}</option>` + alStations.map((st, i) => `<option value="${i}">${esc(st.name)}</option>`).join('');
   alarms = s.alarms || [];
   drawAlarms();
 }
+const TONES = { classic: 'Classic', chime: 'Chime', buzzer: 'Buzzer', none: 'No sound' };  // = settings_json TONE_NAMES
+const toneName = id => t(TONES[id] || TONES.classic);
 function drawAlarms() {
   $('alList').innerHTML = alarms.map((a, i) => row(0, `${pad2(a.hour)}:${pad2(a.minute)}  ${a.label}`,
-    `${esc(daysText(a.days))} - ${esc(a.station_name || t('Beep'))}`,
+    `${esc(daysText(a.days))} - ${esc(a.station_name || toneName(a.tone))}`,
     `<label><input type="checkbox" data-on="${i}" ${a.on ? 'checked' : ''}> ${t('on')}</label><button class="btn" data-del="${i}">&#10005;</button>`,
     i === alEdit ? 'sel' : '')).join('') || `<div class="row">${t('No alarms yet.')}</div>`;
   $('alSave').textContent = alEdit < 0 ? t('Add') : t('Save');
@@ -483,6 +486,7 @@ $('alList').onclick = e => {
   $('alLabel').value = a.label;
   document.querySelectorAll('[data-day]').forEach(c => c.checked = !!(a.days >> +c.dataset.day & 1));
   $('alSound').value = String(alStations.findIndex(st => st.url === a.station_url));
+  $('alTone').value = a.tone || 'classic';
   drawAlarms();
 };
 $('alCancel').onclick = () => { alEdit = -1; drawAlarms(); };
@@ -492,7 +496,8 @@ $('alSave').onclick = () => {
   const st = alStations[+$('alSound').value];
   let days = 0;
   document.querySelectorAll('[data-day]').forEach(c => { if (c.checked) days |= 1 << +c.dataset.day; });
-  const a = { hour: h, minute: m, days, on: true, label: $('alLabel').value.trim(), station_name: st?.name || '', station_url: st?.url || '' };
+  const a = { hour: h, minute: m, days, on: true, label: $('alLabel').value.trim(), station_name: st?.name || '', station_url: st?.url || '',
+    tone: $('alTone').value };
   if (alEdit >= 0) alarms[alEdit] = a; else if (alarms.length < 8) alarms.push(a);
   alEdit = -1;
   saveAlarms();

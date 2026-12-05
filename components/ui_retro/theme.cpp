@@ -1,6 +1,7 @@
 // Retro widgets: bevels, buttons, pills, sliders, lists, 7-segment readouts, pixel sprites, spectrum and the
 // title bar with its Wi-Fi / power mini icons. Ported from web/mockup.html + web/retro.css.
 #include <algorithm>
+#include <cmath>
 #include <span>
 #include <vector>
 
@@ -155,8 +156,10 @@ lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
 }
 
 // ------------------------------------------------------------------------------------------ visualizer
-// Spectrum bars, oscilloscope, VU meters or nothing; tapping cycles them (settings.visualizer).
-enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_COUNT };
+// Spectrum bars, continuous spectrum, oscilloscope, VU meters or nothing; tapping cycles them in that order
+// (settings.visualizer keeps the enum value, so modes saved before VIS_SOLID was added stay the same).
+enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_SOLID, VIS_COUNT };
+constexpr Vis VIS_ORDER[] = {VIS_SPECTRUM, VIS_SOLID, VIS_SCOPE, VIS_VU, VIS_OFF};
 float s_lvl[16], s_peak[16], s_pv[16];
 float s_vu[2], s_vu_peak[2], s_vu_pv[2];
 int8_t s_wave[app::SCOPE_POINTS];
@@ -237,6 +240,26 @@ void draw_bars(lv_layer_t *L, const lv_area_t &a, int W, int H)
     }
 }
 
+// The classic continuous analyzer: 2 px columns with no gaps, the 16 bands smoothed across them, under the same fixed
+// gradient as the bars, with a peak dot on every column. Cheap to draw: one gradient for the whole box, then plain
+// fills blank each column above its level.
+void draw_solid(lv_layer_t *L, const lv_area_t &a, int W, int H)
+{
+    constexpr int COL = 2;
+    meter_bar(L, a.x1, a.y1 + H, W, H, H);
+    const auto at = [](const float *v, float p) {  // smoothstep between the two nearest band centers
+        const int i = std::clamp(int(std::floor(p)), 0, 15), j = std::min(i + 1, 15);
+        float f = std::clamp(p - float(i), 0.f, 1.f);
+        f = f * f * (3 - 2 * f);
+        return v[i] + (v[j] - v[i]) * f;
+    };
+    const auto pos = [W](int x) { return (x + COL / 2.f) * 16 / W - 0.5f; };
+    for (int x = 0; x < W; x += COL) fill(L, a.x1 + x, a.y1, std::min(COL, W - x), H - int(at(s_lvl, pos(x)) * (H - 2)), LCD);
+    for (int y = H - 3; y > 0; y -= 3) fill(L, a.x1, a.y1 + y, W, 1, LCD);  // fine LED rows over the lit part
+    for (int x = 0; x < W; x += COL)  // peaks last, so no row line hides them
+        if (const int pk = int(at(s_peak, pos(x)) * (H - 2)); pk > 0) fill(L, a.x1 + x, a.y1 + H - 2 - pk, std::min(COL, W - x), 1, LABEL);
+}
+
 // Phosphor trace, sample-and-hold style: a 2 px step per point with vertical joins.
 void draw_scope(lv_layer_t *L, const lv_area_t &a, int W, int H)
 {
@@ -279,9 +302,10 @@ void draw_spectrum(lv_event_t *e)
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    if (s_vis != VIS_VU)
+    if (s_vis != VIS_VU && s_vis != VIS_SOLID)
         for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
     if (s_vis == VIS_SPECTRUM) draw_bars(L, a, W, H);
+    else if (s_vis == VIS_SOLID) draw_solid(L, a, W, H);
     else if (s_vis == VIS_SCOPE) draw_scope(L, a, W, H);
     else if (s_vis == VIS_VU) draw_vu(L, a, W, H);
 }
@@ -781,7 +805,8 @@ lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h)
     s_vis = settings::get().visualizer % VIS_COUNT;
     lv_obj_set_clickable(s_spectrum, true);
     lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) {
-        s_vis = (s_vis + 1) % VIS_COUNT;
+        const int at = int(std::find(std::begin(VIS_ORDER), std::end(VIS_ORDER), s_vis) - std::begin(VIS_ORDER));
+        s_vis = VIS_ORDER[(at + 1) % VIS_COUNT];
         settings::update([](settings::Settings &st) { st.visualizer = s_vis; });
         lv_obj_invalidate(s_spectrum);
     }, LV_EVENT_CLICKED, nullptr);

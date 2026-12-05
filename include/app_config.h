@@ -17,6 +17,7 @@ inline constexpr char NTP_SERVER[] = "pool.ntp.org";  // default; settings.ntp_s
 // ---------------------------------------------------------------- audio
 enum class AudioOutput : uint8_t { OnboardCodec, ExternalI2S };  // see board_config.h for both pin sets
 enum class ChannelMode : uint8_t { Stereo, MonoDownmix };
+enum class AlarmTone : uint8_t { Classic, Chime, Buzzer, None };  // synthesized in audio_logic; None: a silent reminder
 inline constexpr AudioOutput DEFAULT_AUDIO_OUTPUT = AudioOutput::OnboardCodec;
 inline constexpr ChannelMode DEFAULT_CHANNEL_MODE = ChannelMode::MonoDownmix;  // onboard speaker is mono
 inline constexpr int DEFAULT_VOLUME = 60;              // 0..100
@@ -85,8 +86,14 @@ inline constexpr Language LANGUAGES[] = {{"en", "English"}, {"es", "Espa\xC3\xB1
 inline constexpr int MAX_ALARMS = 8;
 inline constexpr int ALARM_SNOOZE_MIN = 9;             // the classic clock-radio snooze
 inline constexpr int ALARM_RING_MAX_MIN = 10;          // an unanswered alarm stops by itself
-inline constexpr int ALARM_STREAM_TIMEOUT_S = 15;      // a radio alarm that isn't playing by then beeps instead
-inline constexpr int ALARM_MIN_VOLUME = 40;            // the beep is never quieter than this (percent)
+inline constexpr int ALARM_STREAM_TIMEOUT_S = 15;      // a radio alarm that isn't playing by then rings its tone instead
+inline constexpr int ALARM_MIN_VOLUME = 40;            // an alarm is never quieter than this (percent)
+inline constexpr int ALARM_RAMP_S = 30;                // an alarm rises from quiet to full over this ...
+inline constexpr int ALARM_RAMP_START_PERCENT = 25;    // ... starting at this much of its loudness
+inline constexpr int ALARM_DUCK_PERCENT = 15;          // music already playing drops to this under the alarm tone
+inline constexpr int ALARM_DUCK_GLIDE_MS = 500;        // full-scale glide of the duck, down and back up (no clicks)
+inline constexpr int REMINDER_MAX_LEN = 100;          // bytes of an alarm's / timer's reminder text
+inline constexpr int ALARM_PREVIEW_MS = 3000;          // a tone picked in the alarm editor plays this long
 // Time zones offered in the UI as POSIX TZ strings (newlib). settings.timezone "" = automatic: the home city's UTC
 // offset from Open-Meteo, refreshed with the weather, so DST changes follow within one refresh.
 struct TimeZone { const char *name, *posix; };

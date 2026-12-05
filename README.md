@@ -10,7 +10,7 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
   view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
 - Clock: a fourth card with seven skins (RGB LED, grey LCD, flip cards, Nixie tubes, a weather station with forecast,
   analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable as the screensaver.
-  Up to 8 alarms (once or on chosen weekdays) that play a station or beep, snooze, and a countdown timer. Time from NTP
+  Up to 8 alarms (once or on chosen weekdays) that play a station or one of three tones (classic, chime, buzzer; rising from quiet, over any music, which ducks under it), snooze, and a countdown timer. An alarm or the timer can carry a reminder text, shown full-screen when it goes off, with or without sound. Time from NTP
   (server configurable), time zone automatic from the Home city or picked from a list / any POSIX TZ string.
 - Screensaver after 1-30 idle minutes (optionally also while playing): the Weather card cycling its cities, the Clock,
   or a Tour that slides through every city, News and the Clock in turn, every 20 s, 1 min or 5 min.
