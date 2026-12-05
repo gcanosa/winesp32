@@ -49,6 +49,15 @@ std::atomic<bool> s_feeding;              // this session's format is known and 
 std::atomic<bool> s_eos;                  // the producer reached the end of a file
 std::atomic<Format> s_format;
 std::atomic<size_t> s_prebuffer;
+std::atomic<uint32_t> s_starved_at;       // tick when the decoder ran dry and began rebuffering, 0 = it isn't
+
+// A fresh connection gets the full STREAM_STARVED_RECONNECT_MS; only if the audio task is still waiting (it clears
+// the mark when fed, and that must win).
+void restart_starve_clock()
+{
+    uint32_t at = s_starved_at;
+    if (at) s_starved_at.compare_exchange_strong(at, xTaskGetTickCount() | 1);
+}
 std::atomic<uint32_t> s_base_ms;          // position of the session's first byte
 std::atomic<uint32_t> s_total;            // file size in bytes, 0 for live streams
 std::atomic<uint32_t> s_audio_start;      // bytes before the first audio frame (ID3 tag)
@@ -384,6 +393,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             return;
         }
         if (c) {
+            restart_starve_clock();  // connecting took time of its own
             // A server that ignores Range sends the whole file again: skip up to where we were.
             uint32_t skip = (offset > 0 && code == 200) ? offset : 0;
             if (!started) {
@@ -396,6 +406,12 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             for (;;) {
                 const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof buf);
                 if (n <= 0 || s_has_request) break;
+                // Connected but too slow: a server that dribbles below the bitrate never errors out, and only a
+                // new connection (Stop/Play by hand, before) got the stream back.
+                if (const uint32_t at = s_starved_at; at && xTaskGetTickCount() - at > pdMS_TO_TICKS(app::STREAM_STARVED_RECONNECT_MS)) {
+                    error = "stream too slow";
+                    break;
+                }
                 std::string meta;
                 bool got_meta;
                 size_t len = demux.feed(buf, size_t(n), &meta, &got_meta);
@@ -420,7 +436,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 s_eos = true;  // the audio task drains the buffer and reports the end
                 return;
             }
-            error = "connection lost";
+            if (error.empty()) error = "connection lost";
         }
         ESP_LOGW(TAG, "%s, retry in %d ms", error.c_str(), backoff);
         set_state(State::Reconnecting);
@@ -509,7 +525,9 @@ bool wait_prebuffer(uint32_t session)
     edit_status([](Status &s) {  // keep showing Connecting/Reconnecting while the stream task is on it
         if (s.state == State::Playing) s.state = State::Buffering;
     });
+    s_starved_at = xTaskGetTickCount() | 1;  // the stream task reconnects if this lasts (never 0: 0 means fed)
     while (s_session == session && !s_eos && xStreamBufferBytesAvailable(s_ring) < s_prebuffer) idle_step();
+    s_starved_at = 0;
     return s_session == session;
 }
 

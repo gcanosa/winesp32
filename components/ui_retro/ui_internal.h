@@ -10,6 +10,7 @@
 #include "i18n.h"
 #include "lvgl.h"
 #include "pixel_art.h"
+#include "settings.h"
 
 namespace ui {
 
@@ -61,6 +62,10 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // togg
 // Icons LVGL's symbol set lacks, from the same FontAwesome 5 (fonts/font_icons_14.c, tools/gen_fonts.sh).
 inline constexpr char ICON_HEART[] = "\xEF\x80\x84";  // U+F004
 inline constexpr char ICON_MOON[] = "\xEF\x86\x86";   // U+F186
+// The same idea for FONT_MONO (list meta columns, readouts): LV_SYMBOL_* aren't in Unscii, these CP437 marks are.
+inline constexpr char MONO_CHECK[] = "\xE2\x88\x9A";  // U+221A
+inline constexpr char MONO_PLAY[] = "\xE2\x96\xBA";   // U+25BA
+inline constexpr char MONO_HEART[] = "\xE2\x99\xA5";  // U+2665
 lv_obj_t *icon(lv_obj_t *parent, const char *glyph);    // in the parent's text color, so it follows a button's states
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
@@ -79,7 +84,7 @@ void defer(void (*fn)());  // run fn after the current event (it may delete the 
 lv_obj_t *form_row(lv_obj_t *parent, const char *name);
 void segmented(lv_obj_t *parent, std::initializer_list<const char *> options, int current, void (*on_pick)(int));
 void checkbox(lv_obj_t *parent, bool on, void (*changed)(bool));
-void scrollbar(lv_obj_t *obj);  // steel scroll thumb, shown only while the content overflows
+void scrollbar(lv_obj_t *obj);  // makes obj a touch-scrollable (vertical) area with a steel thumb, shown while it overflows
 // Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
@@ -123,6 +128,7 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, liv
 lv_obj_t *clock_menu_open();
 void wake_screensaver();
 bool screensaver_on();
+lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)
 bool screen_blank();   // the backlight is off: skip redraws nobody sees
 lv_obj_t *cfg_open();

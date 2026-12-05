@@ -14,7 +14,8 @@ namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
-enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off
+enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off
+enum class ComputerSaver : uint8_t { Maze, Pipes, Stars, Matrix, Random };  // SaverMode::Computer; Random picks one each time
 
 struct Alarm {
     int hour = 7, minute = 0;
@@ -77,6 +78,7 @@ struct Settings {
     bool screensaver_cycle = true;  // Weather mode: rotate through the cities
     int screensaver_cycle_s = app::DEFAULT_SCREENSAVER_CYCLE_S;
     SaverMode screensaver_mode = SaverMode::Weather;
+    ComputerSaver screensaver_computer = ComputerSaver::Random;
     // news
     std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS
     int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;

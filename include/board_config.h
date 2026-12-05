@@ -43,7 +43,10 @@ inline constexpr uint32_t I2C_CLOCK_HZ   = 400 * 1000;
 
 // ---------------------------------------------------------------- touch: FT6336 (FT5x06 family driver)
 inline constexpr gpio_num_t TOUCH_RST_PIN = GPIO_NUM_18;  // active low
-inline constexpr gpio_num_t TOUCH_INT_PIN = GPIO_NUM_17;  // low while touched
+// The wiki puts the touch INT on IO17, but used as an interrupt it fired constantly (no pull-up: the line floats):
+// the ISR -> event group -> timer task path took ~60% of a core and every edge woke LVGL for an I2C touch read on the
+// bus the codec shares (measured 2026-12-05). NC = LVGL polls the touch on its 33 ms input timer instead (~1%).
+inline constexpr gpio_num_t TOUCH_INT_PIN = GPIO_NUM_NC;  // IO17 per the wiki, low while touched
 inline constexpr uint8_t TOUCH_I2C_ADDR   = 0x38;         // FT6336 default
 // Touch reports in the panel's native portrait frame: screen x = 480 - raw y, screen y = raw x (corner test 2026-12-05).
 inline constexpr bool TOUCH_SWAP_XY  = true;

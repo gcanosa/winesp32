@@ -5,7 +5,8 @@
 #   font_latin_10/12/16:   Montserrat-Medium (SIL OFL, fonts/OFL.txt), behind the Montserrat UI fonts
 #   font_unscii_latin_8/16: unscii-8 (public domain, viznut.fi/unscii), behind the Unscii readouts. Same source and
 #                           options LVGL used for lv_font_unscii_8/16 (16 is unscii-8 doubled), so the pixels match.
-#                           Unscii lacks a few glyphs (single guillemets); those chain on to font_latin_*.
+#                           Unscii lacks a few glyphs (single guillemets); those chain on to font_latin_*. Also three
+#                           CP437 pixel marks for list columns (LV_SYMBOL_* aren't in Unscii): check, play, heart.
 set -e
 cd "$(dirname "$0")/.."
 LATIN=0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122
@@ -18,7 +19,7 @@ for size in 10 12 16; do
 done
 for size in 8 16; do
     fallback=font_latin_$([ "$size" = 8 ] && echo 10 || echo 16)
-    conv --font fonts/unscii-8.ttf -r "$LATIN" --size "$size" --bpp 1 --no-prefilter --force-fast-kern-format \
+    conv --font fonts/unscii-8.ttf -r "$LATIN,0x221A,0x25BA,0x2665" --size "$size" --bpp 1 --no-prefilter --force-fast-kern-format \
         --lv-fallback "$fallback" --lv-font-name "font_unscii_latin_$size" -o "$OUT/font_unscii_latin_$size.c"
 done
 # Clock skins (flip cards, nixie tubes): digits, colon and dash only, Montserrat-Medium.

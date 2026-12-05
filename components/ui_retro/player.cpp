@@ -57,7 +57,7 @@ void fill_preview()
     if (n.mode == media::Mode::Radio) {
         const std::vector<media::Station> list = media::stations();
         for (int i = 0; i < int(list.size()); i++) {
-            const std::string meta = (list[i].favorite ? LV_SYMBOL_OK " " : "") + list[i].genre;
+            const std::string meta = (list[i].favorite ? std::string(MONO_HEART) + " " : "") + list[i].genre;
             lv_obj_t *row = list_row(s_preview, i + 1, list[i].name.c_str(), meta.c_str(), i == cur, 27);
             if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
             lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
@@ -67,7 +67,7 @@ void fill_preview()
         const std::vector<media::Episode> list = media::episodes();
         for (int i = 0; i < int(list.size()); i++) {
             const uint32_t resume = media::resume_ms(list[i].url);
-            const std::string meta = resume ? LV_SYMBOL_PLAY " " + clock(resume) : list[i].date;
+            const std::string meta = resume ? std::string(MONO_PLAY) + " " + clock(resume) : list[i].date;
             lv_obj_t *row = list_row(s_preview, i + 1, list[i].title.c_str(), meta.c_str(), i == cur, 27);
             if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
             lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },

@@ -26,6 +26,8 @@ inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...capped at this; also used when the bitrate is unknown
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
+inline constexpr int STREAM_STARVED_RECONNECT_MS = 5000; // rebuffering this long: the server sends slower than real
+                                                         // time on a live connection, so reconnect (a fresh one bursts)
 // Preloaded stations: copied into stations.json on first boot, then managed in PL / the Web Console.
 struct StationDef {
     const char *name, *genre, *url;

@@ -25,6 +25,7 @@ bool s_blank;  // the saver is the backlight switched off (the Player's LCD butt
 uint32_t s_saver_cycled_at;
 int s_tour_step;
 lv_obj_t *s_saver_catcher;
+lv_obj_t *s_pc_screen;  // a PC screensaver's screen, shown instead of the cards
 
 void wake()
 {
@@ -37,6 +38,11 @@ void wake()
         s_blank = false;
         bsp::set_brightness(settings::get().brightness);
         return;
+    }
+    if (s_pc_screen) {
+        lv_screen_load(main_screen());
+        lv_obj_delete_async(s_pc_screen);
+        s_pc_screen = nullptr;
     }
     show_tile(0);
 }
@@ -148,6 +154,15 @@ void idle_tick(lv_timer_t *)
 
     if (clock_ringing()) return;
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
+    if (conf.screensaver_mode == settings::SaverMode::Computer) {
+        nav(Page::Player);  // closes any open submenu; waking lands here
+        lv_obj_t *scr = computer_saver_open(conf.screensaver_computer);
+        if (!scr) return start_saver(true);  // no PSRAM to spare: blank instead
+        start_saver(false);
+        s_pc_screen = scr;
+        lv_screen_load(scr);
+        return;
+    }
     nav(conf.screensaver_mode == settings::SaverMode::Clock ? Page::Clock : Page::Weather);  // closes any open submenu
     start_saver(false);
     if (conf.screensaver_mode == settings::SaverMode::Tour) {

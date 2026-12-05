@@ -1,5 +1,7 @@
 #include "bsp.h"
 
+#include <atomic>
+
 #include "app_config.h"
 #include "board_config.h"
 #include "driver/ledc.h"
@@ -11,6 +13,7 @@
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "freertos/semphr.h"
 #include "internal.h"
 
 namespace bsp {
@@ -57,6 +60,36 @@ esp_err_t backlight_init()
     c.duty = 0;  // dark until the first frame is drawn
     c.flags.output_invert = board::LCD_BL_ACTIVE_HIGH ? 0 : 1;
     return ledc_channel_config(&c);
+}
+
+// LVGL waits for each draw buffer's SPI transfer before reusing it. Without a wait callback it spins on core 0 for
+// the whole transfer (~4 ms per 20-line chunk at 40 MHz: core 0 read ~94% busy whenever anything animated). This
+// sleeps the LVGL task on a semaphore instead, given by the DMA-done interrupt. The flag (set on LV_EVENT_FLUSH_START,
+// cleared by the interrupt) is the truth; the semaphore only wakes, so a stale give costs one extra check.
+std::atomic<bool> s_flushing;
+SemaphoreHandle_t s_flush_done;
+
+bool flush_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t *, void *disp)
+{
+    lv_display_flush_ready(static_cast<lv_display_t *>(disp));
+    s_flushing = false;
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(s_flush_done, &woken);
+    return woken == pdTRUE;
+}
+
+void sleep_while_flushing(esp_lcd_panel_io_handle_t io)
+{
+    s_flush_done = xSemaphoreCreateBinary();
+    esp_lcd_panel_io_callbacks_t cbs = {};
+    cbs.on_color_trans_done = flush_done;  // replaces the port's, which only called lv_display_flush_ready()
+    esp_lcd_panel_io_register_event_callbacks(io, &cbs, s_disp);
+    lvgl_port_lock(0);
+    lv_display_add_event_cb(s_disp, [](lv_event_t *) { s_flushing = true; }, LV_EVENT_FLUSH_START, nullptr);
+    lv_display_set_flush_wait_cb(s_disp, [](lv_display_t *) {
+        while (s_flushing) xSemaphoreTake(s_flush_done, pdMS_TO_TICKS(5));  // timeout: belt and braces
+    });
+    lvgl_port_unlock();
 }
 
 esp_err_t display_init()
@@ -111,7 +144,9 @@ esp_err_t display_init()
     disp_cfg.flags.buff_dma = 1;
     disp_cfg.flags.swap_bytes = 1;  // SPI panels expect big-endian RGB565
     s_disp = lvgl_port_add_disp(&disp_cfg);
-    return s_disp ? ESP_OK : ESP_FAIL;
+    if (!s_disp) return ESP_FAIL;
+    sleep_while_flushing(io);
+    return ESP_OK;
 }
 
 esp_err_t touch_init()

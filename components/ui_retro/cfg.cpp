@@ -33,6 +33,7 @@ void (*s_live)();  // refreshes the current tab's readouts once a second
 lv_obj_t *s_live_labels[6];
 
 void show_tab(Tab t);
+int index_of(std::initializer_list<int> values, int v, int fallback);
 void city_search();
 void feed_entry();
 
@@ -93,12 +94,37 @@ void tab_audio(const settings::Settings &s)
     range(row("VOLUME"), 0, app::MAX_VOLUME, audio::volume(), [](int v) { audio::set_volume(v); });
 }
 
-void tab_display(const settings::Settings &)
+// All the screensaver settings, under the brightness: when, which, and the Weather / Tour step.
+void screensaver_rows(const settings::Settings &s)
+{
+    static const int minutes[] = {0, 1, 5, 10, 30}, cycle_s[] = {20, 60, 300};
+    lv_obj_t *ss = row("SCREENSAVER");
+    seg(ss, {"OFF", "1", "5", "10", "30"}, index_of({0, 1, 5, 10, 30}, s.screensaver_min, 2),
+        [](int i) { set([i](settings::Settings &s) { s.screensaver_min = minutes[i]; }); });
+    label(ss, "MIN", LABEL, FONT_SMALL);
+    seg(row("SHOW"), {"WEATHER", "CLOCK", "TOUR", "BLANK", "PC"}, int(s.screensaver_mode),
+        [](int i) { set([i](settings::Settings &s) { s.screensaver_mode = settings::SaverMode(i); }); });
+    seg(row("PC SAVER"), {"MAZE", "PIPES", "STARS", "MATRIX", "RANDOM"}, int(s.screensaver_computer), [](int i) {
+        set([i](settings::Settings &s) {
+            s.screensaver_computer = settings::ComputerSaver(i);
+            s.screensaver_mode = settings::SaverMode::Computer;  // picking one means wanting it
+        });
+        defer([] { show_tab(DISPLAY); });  // relight PC in the row above
+    });
+    check(row("DURING PLAYBACK"), s.screensaver_during_playback,
+          [](bool on) { set([on](settings::Settings &s) { s.screensaver_during_playback = on; }); });
+    check(row("CYCLE CITIES"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
+    seg(row("EVERY"), {"20 S", "1 MIN", "5 MIN"}, index_of({20, 60, 300}, s.screensaver_cycle_s, 0),
+        [](int i) { set([i](settings::Settings &s) { s.screensaver_cycle_s = cycle_s[i]; }); });
+}
+
+void tab_display(const settings::Settings &s)
 {
     range(row("BRIGHTNESS"), 5, 100, bsp::brightness(), [](int v) {
         bsp::set_brightness(v);
         set([v](settings::Settings &s) { s.brightness = v; });
     });
+    screensaver_rows(s);
     const bsp::PowerStatus p = bsp::power_status();
     lv_label_set_text(pill(row("POWER SOURCE"), "SRC"), tr(p.source == bsp::PowerSource::Battery ? "BATTERY" : "EXT 5V").c_str());
     lv_obj_t *bat = row("BATTERY");
@@ -157,21 +183,6 @@ void tab_weather(const settings::Settings &s)
     if (int(s.cities.size()) < app::MAX_CITIES)
         lv_obj_add_event_cb(button(row(s.cities.empty() ? "CITIES" : ""), LV_SYMBOL_PLUS " Add city...", 100, 20, FONT_SMALL),
                             [](lv_event_t *) { defer(city_search); }, LV_EVENT_CLICKED, nullptr);
-    static const int minutes[] = {0, 1, 5, 10, 30};
-    int cur = 2;
-    for (int i = 0; i < 5; i++)
-        if (minutes[i] == s.screensaver_min) cur = i;
-    lv_obj_t *ss = row("SCREENSAVER");
-    seg(ss, {"OFF", "1", "5", "10", "30"}, cur, [](int i) { set([i](settings::Settings &s) { s.screensaver_min = minutes[i]; }); });
-    label(ss, "MIN", LABEL, FONT_SMALL);
-    check(row("DURING PLAYBACK"), s.screensaver_during_playback,
-          [](bool on) { set([on](settings::Settings &s) { s.screensaver_during_playback = on; }); });
-    check(row("CYCLE CITIES"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
-    static const int cycle_s[] = {20, 60, 300};
-    int step = 0;
-    for (int i = 0; i < 3; i++)
-        if (cycle_s[i] == s.screensaver_cycle_s) step = i;
-    seg(row("EVERY"), {"20 S", "1 MIN", "5 MIN"}, step, [](int i) { set([i](settings::Settings &s) { s.screensaver_cycle_s = cycle_s[i]; }); });
 }
 
 int index_of(std::initializer_list<int> values, int v, int fallback)
@@ -384,9 +395,7 @@ lv_obj_t *cfg_open()
                             LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
     s_body = panel(scr, 5, 54, 470, 226, Bevel::Raised);
-    lv_obj_set_scrollable(s_body, true);
     scrollbar(s_body);
-    lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_body, 6, 0);
     lv_obj_set_style_pad_row(s_body, 3, 0);

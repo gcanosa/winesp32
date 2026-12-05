@@ -51,7 +51,8 @@ constexpr const char *OUTPUT_NAMES[] = {"onboard", "external"};  // order = app:
 constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app::ChannelMode
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
 constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie", "weather", "analog", "ticker"};  // order = ClockSkin
-constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour", "blank"}; // order = SaverMode
+constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour", "blank", "computer"}; // order = SaverMode
+constexpr const char *COMPUTER_NAMES[] = {"maze", "pipes", "stars", "matrix", "random"};  // order = ComputerSaver
 constexpr const char *TONE_NAMES[] = {"classic", "chime", "buzzer", "none"};  // order = app::AlarmTone
 
 }  // namespace
@@ -108,6 +109,7 @@ std::string to_json(const Settings &s)
     cJSON_AddBoolToObject(r, "screensaver_cycle", s.screensaver_cycle);
     cJSON_AddNumberToObject(r, "screensaver_cycle_s", s.screensaver_cycle_s);
     cJSON_AddStringToObject(r, "screensaver_mode", SAVER_NAMES[int(s.screensaver_mode)]);
+    cJSON_AddStringToObject(r, "screensaver_computer", COMPUTER_NAMES[int(s.screensaver_computer)]);
     cJSON *feeds = cJSON_AddArrayToObject(r, "news_feeds");
     for (const NewsFeed &f : s.news_feeds) {
         cJSON *o = cJSON_CreateObject();
@@ -190,6 +192,7 @@ Settings from_json(const char *json)
     s.screensaver_cycle = get_bool(r, "screensaver_cycle", d.screensaver_cycle);
     s.screensaver_cycle_s = get_int(r, "screensaver_cycle_s", d.screensaver_cycle_s, 10, 3600);
     s.screensaver_mode = get_enum(r, "screensaver_mode", d.screensaver_mode, SAVER_NAMES);
+    s.screensaver_computer = get_enum(r, "screensaver_computer", d.screensaver_computer, COMPUTER_NAMES);
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(r, "news_feeds"))
     {
         if (s.news_feeds.size() == size_t(app::NEWS_MAX_FEEDS)) break;

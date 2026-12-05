@@ -1,4 +1,7 @@
 // Boot sequence: NVS, board, settings, Wi-Fi, audio, UI, then OTA self-test.
+#include <algorithm>
+#include <cstdio>
+
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
@@ -53,6 +56,36 @@ void log_health(void *)
              unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM)), lvgl ? unsigned(uxTaskGetStackHighWaterMark(lvgl)) : 0,
              int(st.state), st.buffer_percent,
              esp_timer_get_time() / 60000000);
+
+    // Where the CPU went since the last line: the busiest tasks, as % of one core, with the core they're pinned to
+    // ("-" = either). Run time is in esp_timer microseconds, so u32 deltas over a minute are exact.
+    constexpr int MAX = 40, SHOW = 8;
+    static TaskStatus_t now[MAX];
+    static struct { TaskHandle_t task; uint32_t run; } before[MAX];
+    static int before_n;
+    static int64_t before_at;
+    const int n = int(uxTaskGetSystemState(now, MAX, nullptr));
+    const int64_t at = esp_timer_get_time();
+    struct Use { const char *name; uint32_t us; int core; } use[MAX];
+    for (int i = 0; i < n; i++) {
+        uint32_t prev = now[i].ulRunTimeCounter;  // a task born since the last line: counted from zero
+        for (int j = 0; j < before_n; j++)
+            if (before[j].task == now[i].xHandle) prev = before[j].run;
+        const BaseType_t core = xTaskGetCoreID(now[i].xHandle);
+        use[i] = {now[i].pcTaskName, now[i].ulRunTimeCounter - prev, core == tskNO_AFFINITY ? -1 : int(core)};
+    }
+    if (before_at) {
+        std::sort(use, use + n, [](const Use &a, const Use &b) { return a.us > b.us; });
+        char line[256];
+        int len = 0;
+        for (int i = 0; i < std::min(n, SHOW) && len < int(sizeof line) - 40; i++)
+            len += snprintf(line + len, sizeof line - len, " %s %c:%d%%", use[i].name, use[i].core < 0 ? '-' : char('0' + use[i].core),
+                            int(uint64_t(use[i].us) * 100 / uint64_t(at - before_at)));
+        ESP_LOGI("health", "cpu%s", line);
+    }
+    for (int i = 0; i < n; i++) before[i] = {now[i].xHandle, now[i].ulRunTimeCounter};
+    before_n = n;
+    before_at = at;
 }
 }  // namespace
 

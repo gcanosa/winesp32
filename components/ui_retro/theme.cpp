@@ -897,6 +897,12 @@ void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void 
 
 void scrollbar(lv_obj_t *obj)
 {
+    // Panels are built non-clickable (canvas_obj), and LVGL only starts a scroll from a clickable object: without
+    // this a drag over the labels or gaps fell through to the screen behind, and only a drag begun on a button
+    // scrolled.
+    lv_obj_set_clickable(obj, true);
+    lv_obj_set_scrollable(obj, true);
+    lv_obj_set_scroll_dir(obj, LV_DIR_VER);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_SCROLLBAR);
     lv_obj_set_style_bg_color(obj, rgb(BTN_TOP), LV_PART_SCROLLBAR);
     lv_obj_set_style_border_width(obj, 1, LV_PART_SCROLLBAR);
@@ -910,8 +916,6 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h)
 {
     lv_obj_t *l = panel(parent, x, y, w, h, Bevel::Sunken);
     scrollbar(l);
-    lv_obj_set_scrollable(l, true);
-    lv_obj_set_scroll_dir(l, LV_DIR_VER);
     lv_obj_set_flex_flow(l, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(l, 1, 0);
     lv_obj_set_style_text_color(l, rgb(GREEN), 0);

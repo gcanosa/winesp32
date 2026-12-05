@@ -451,7 +451,7 @@ void pod_home()
     const std::vector<media::Podcast> shows = results ? s_results : media::subscriptions();
     lv_obj_t *l = list(s_pod_body, 0, 40, 470, 211);
     for (int i = 0; i < int(shows.size()); i++) {
-        const std::string meta = media::subscribed(shows[i].feed_url) && results ? LV_SYMBOL_OK : "";
+        const std::string meta = media::subscribed(shows[i].feed_url) && results ? MONO_CHECK : "";
         lv_obj_t *r = list_row(l, i + 1, shows[i].title.c_str(), meta.c_str(), false);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
@@ -488,7 +488,7 @@ void pod_episodes()
         const media::Episode &ep = s_episodes[i];
         const uint32_t resume = media::resume_ms(ep.url) / 1000;
         char meta[32];
-        if (resume) snprintf(meta, sizeof meta, LV_SYMBOL_PLAY "%lu:%02lu", (unsigned long)(resume / 60), (unsigned long)(resume % 60));
+        if (resume) snprintf(meta, sizeof meta, "%s%lu:%02lu", MONO_PLAY, (unsigned long)(resume / 60), (unsigned long)(resume % 60));
         else if (ep.duration_s) snprintf(meta, sizeof meta, "%lum", (unsigned long)((ep.duration_s + 59) / 60));
         else snprintf(meta, sizeof meta, "%s", ep.date.c_str());
         lv_obj_t *r = list_row(l, i + 1, ep.title.c_str(), meta, now.mode == media::Mode::Podcast && now.episode.url == ep.url);

@@ -1,4 +1,4 @@
-// Clock submenu: Alarms (list + editor), Timer (countdown), Setup (skin, 12/24 h, screensaver, time zone, NTP).
+// Clock submenu: Alarms (list + editor), Timer (countdown), Setup (skin, 12/24 h, time zone, NTP).
 // Every change is written to settings at once, like CFG.
 #include <cstdio>
 #include <ctime>
@@ -315,9 +315,6 @@ void tab_setup()
     segmented(form_row(s_body, "FORMAT"), {"24H", "12H"}, !s.clock_24h, [](int i) {
         settings::update([i](settings::Settings &s) { s.clock_24h = i == 0; });
     });
-    segmented(form_row(s_body, "SCREENSAVER"), {"WEATHER", "CLOCK", "TOUR", "BLANK"}, int(s.screensaver_mode), [](int i) {
-        settings::update([i](settings::Settings &s) { s.screensaver_mode = settings::SaverMode(i); });
-    });
 
     std::string opts = tr("Auto (home city)");
     int sel = s.timezone.empty() ? 0 : -1;
@@ -417,9 +414,7 @@ lv_obj_t *clock_menu_open()
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
     s_body = panel(scr, 5, 54, 470, 226, Bevel::Raised);
-    lv_obj_set_scrollable(s_body, true);
     scrollbar(s_body);
-    lv_obj_set_scroll_dir(s_body, LV_DIR_VER);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_body, 6, 0);
     lv_obj_set_style_pad_row(s_body, 4, 0);

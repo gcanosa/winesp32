@@ -1,0 +1,461 @@
+// "PC" screensavers in the style of the 90s desktop ones: a 3D maze walk, growing pipes, a starfield and falling
+// code rain. Each draws into one 480 x 320 RGB565 canvas in PSRAM, on its own screen (so the cards underneath stop
+// redrawing). Pipes invalidate only what they drew; the others repaint the whole screen, which the 40 MHz SPI link
+// caps at ~15 fps, so their timers run at about that pace. While something plays, a dim line at the bottom says what.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "audio.h"
+#include "esp_heap_caps.h"
+#include "esp_random.h"
+#include "maze_logic.h"
+#include "media.h"
+#include "settings.h"
+#include "ui_internal.h"
+
+namespace ui {
+namespace {
+
+constexpr int W = 480, H = 320;
+uint16_t *s_px;  // the canvas pixels
+lv_obj_t *s_canvas, *s_title;
+lv_timer_t *s_frame, *s_title_timer;
+uint32_t s_seed = 1;
+
+uint32_t rnd()  // xorshift: plenty for pictures, and cheap
+{
+    s_seed ^= s_seed << 13;
+    s_seed ^= s_seed >> 17;
+    s_seed ^= s_seed << 5;
+    return s_seed;
+}
+int rnd(int n) { return int(rnd() % uint32_t(n)); }
+float frnd() { return float(rnd() & 0xFFFFFF) / 16777216.f; }
+uint16_t c565(uint32_t hex) { return lv_color_to_u16(lv_color_hex(hex)); }
+uint32_t scale(uint32_t hex, float f) { return lerp(0, hex, f); }
+
+void rect(int x, int y, int w, int h, uint16_t c)
+{
+    const int x0 = std::max(x, 0), y0 = std::max(y, 0), x1 = std::min(x + w, W), y1 = std::min(y + h, H);
+    if (x0 >= x1) return;
+    for (int j = y0; j < y1; j++) std::fill(s_px + j * W + x0, s_px + j * W + x1, c);
+}
+
+void *psram(size_t bytes) { return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM); }
+
+// ------------------------------------------------------------------------------------------------ starfield
+namespace stars {
+
+constexpr int N = 180;
+struct Star {
+    float x, y, z;  // z: 1 far .. 0 at the viewer
+    int16_t sx, sy;
+    uint8_t size;   // drawn size, 0 = not on screen
+};
+Star s[N];
+
+void spawn(Star &st, float z)
+{
+    st.x = frnd() * 2 - 1;
+    st.y = (frnd() * 2 - 1) * H / W;
+    st.z = z;
+}
+
+void start()
+{
+    for (Star &st : s) spawn(st, 0.05f + frnd() * 0.95f), st.size = 0;
+}
+
+void frame()
+{
+    for (Star &st : s) {
+        if (st.size) rect(st.sx, st.sy, st.size, st.size, 0);
+        st.size = 0;
+        st.z -= 0.014f;
+        if (st.z < 0.02f) spawn(st, 1);
+        const int x = W / 2 + int(st.x / st.z * W / 2), y = H / 2 + int(st.y / st.z * W / 2);
+        if (x < 0 || x >= W || y < 0 || y >= H) {
+            spawn(st, 1);
+            continue;
+        }
+        st.sx = int16_t(x), st.sy = int16_t(y);
+        st.size = st.z < 0.2f ? 3 : st.z < 0.45f ? 2 : 1;
+        rect(x, y, st.size, st.size, c565(scale(0xFFFFFF, std::min(1.f, (1 - st.z) * 1.4f))));
+    }
+    lv_obj_invalidate(s_canvas);
+}
+
+}  // namespace stars
+
+// ------------------------------------------------------------------------------------------------ code rain
+namespace rain {
+
+// 5x7 LED glyphs at 1.5x (dots 2-1-2-1-2 px wide, 2-1-2-... high) in 9 x 12 cells: 53 x 26 of them.
+constexpr int CW = 9, CH = 12, COLS = W / CW, ROWS = H / CH;
+constexpr uint8_t DOT_X[6] = {0, 2, 3, 5, 6, 8}, DOT_Y[8] = {0, 2, 3, 5, 6, 8, 9, 11};  // dot i spans [i], [i + 1]
+constexpr char GLYPHS[] = "0123456789ABCDEFGHJKLMNPQRSTUVXYZ:=+*<>";
+constexpr int NGLYPHS = sizeof GLYPHS - 1;
+struct Column {
+    float head, speed;  // head row (negative: waiting to fall), rows per frame
+    int fade;           // brightness lost per frame: the trail length
+};
+Column col[COLS];
+uint8_t bright[ROWS][COLS], glyph[ROWS][COLS], shown[ROWS][COLS];  // glyph: index * 2 + mirrored
+uint16_t pal[16];
+
+void reset(Column &k, int delay)
+{
+    k.head = -float(rnd(delay + 1));
+    k.speed = 0.4f + frnd() * 0.9f;  // rows per frame and trail rows: the same speed and length in pixels as at 2x
+    k.fade = std::max(1, int(255 * k.speed / float(7 + rnd(20))));
+}
+
+void start()
+{
+    for (Column &k : col) reset(k, ROWS * 2);
+    memset(bright, 0, sizeof bright);
+    memset(shown, 0, sizeof shown);
+    for (int q = 1; q < 15; q++) pal[q] = c565(lerp(0x000000, GREEN, std::pow(q / 14.f, 1.6f)));
+    pal[15] = c565(0xD8FFE0);  // the falling head
+}
+
+void draw(int r, int c)
+{
+    const int x = c * CW, y = r * CH, q = bright[r][c] >> 4;
+    shown[r][c] = uint8_t(q);
+    rect(x, y, CW, CH, 0);
+    if (!q) return;
+    const uint8_t *cols = art::led_glyph(GLYPHS[glyph[r][c] >> 1]);
+    const bool mirror = glyph[r][c] & 1;  // mirrored letters read as an alien script
+    for (int i = 0; i < 5; i++)
+        for (int j = 0; j < 7; j++)
+            if (cols[mirror ? 4 - i : i] >> j & 1)
+                rect(x + DOT_X[i], y + DOT_Y[j], DOT_X[i + 1] - DOT_X[i], DOT_Y[j + 1] - DOT_Y[j], pal[q]);
+}
+
+void frame()
+{
+    for (int c = 0; c < COLS; c++) {
+        Column &k = col[c];
+        for (int r = 0; r < ROWS; r++) {
+            if (bright[r][c]) bright[r][c] = uint8_t(std::max(0, bright[r][c] - k.fade));
+            if (bright[r][c] && rnd(60) == 0) glyph[r][c] = uint8_t(rnd(NGLYPHS * 2)), shown[r][c] = 0xFF;  // flicker
+        }
+        const int before = int(std::floor(k.head));
+        k.head += k.speed;
+        for (int r = std::max(before + 1, 0); r <= int(std::floor(k.head)) && r < ROWS; r++) {
+            bright[r][c] = 255;
+            glyph[r][c] = uint8_t(rnd(NGLYPHS * 2));
+            shown[r][c] = 0xFF;
+        }
+        if (k.head > ROWS + 255.f / k.fade * k.speed) reset(k, ROWS);  // trail gone: fall again, after a pause
+        for (int r = 0; r < ROWS; r++)
+            if (bright[r][c] >> 4 != shown[r][c]) draw(r, c);
+    }
+    lv_obj_invalidate(s_canvas);
+}
+
+}  // namespace rain
+
+// ------------------------------------------------------------------------------------------------ pipes
+// A 12 x 8 x 8 grid seen in perspective; a pipe runs cell to cell, turning at random, until it is boxed in or long
+// enough, then the next one starts in a new color. A tube is a run of shaded spheres, depth-tested per pixel, so
+// pipes pass in front of and behind each other. After a dozen pipes the screen clears.
+namespace pipes {
+
+constexpr int NX = 12, NY = 8, NZ = 8, SUB = 8;   // grid cells; spheres per cell
+constexpr float F = 350, Z0 = 8, R = 0.17f, JOINT = 0.25f;  // focal length (px), nearest plane, radii (cells)
+constexpr uint32_t COLORS[] = {0xD02020, 0x20B030, 0x2860E8, 0xE8C020, 0x20C0C0, 0xC030C0, 0xE87818, 0xC8C8C8};
+constexpr int8_t DIRS[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+constexpr int MAX_R = 24, PIPES_PER_SCREEN = 12;
+
+uint16_t *s_z;  // depth buffer
+bool s_used[NX][NY][NZ];
+int s_cell[3], s_dir, s_sub, s_len, s_pipes, s_color;
+uint16_t s_pal[64];  // the current pipe's color by light (index = how much the surface faces the light)
+lv_area_t s_dirty;
+
+// Per screen radius: light index (0xFF = outside the disc) and surface height (0..255) of every pixel.
+struct Shade {
+    std::vector<uint8_t> light, nz;
+};
+Shade s_shade[MAX_R + 1];
+
+const Shade &shade(int r)
+{
+    Shade &s = s_shade[r];
+    if (!s.light.empty()) return s;
+    const int d = 2 * r + 1;
+    s.light.assign(d * d, 0xFF);
+    s.nz.assign(d * d, 0);
+    const float lx = -0.42f, ly = -0.52f, lz = 0.74f;  // from the upper left, toward the viewer
+    for (int y = -r; y <= r; y++)
+        for (int x = -r; x <= r; x++) {
+            const float nx = (x + .5f) / (r + .5f), ny = (y + .5f) / (r + .5f), n2 = nx * nx + ny * ny;
+            if (n2 > 1) continue;
+            const float nzz = std::sqrt(1 - n2);
+            s.light[(y + r) * d + x + r] = uint8_t(std::clamp(nx * lx + ny * ly + nzz * lz, 0.f, 1.f) * 63);
+            s.nz[(y + r) * d + x + r] = uint8_t(nzz * 255);
+        }
+    return s;
+}
+
+void sphere(float i, float j, float k, float radius)
+{
+    const float x = i - (NX - 1) / 2.f, y = j - (NY - 1) / 2.f, z = Z0 + k;
+    const int cx = W / 2 + int(x * F / z), cy = H / 2 - int(y * F / z);
+    const int r = std::clamp(int(radius * F / z + .5f), 1, MAX_R), d = 2 * r + 1;
+    const Shade &s = shade(r);
+    for (int dy = -r; dy <= r; dy++) {
+        const int py = cy + dy;
+        if (py < 0 || py >= H) continue;
+        for (int dx = -r; dx <= r; dx++) {
+            const int px = cx + dx, at = (dy + r) * d + dx + r;
+            if (px < 0 || px >= W || s.light[at] == 0xFF) continue;
+            const uint16_t depth = uint16_t((z - radius * s.nz[at] / 255.f) * 3000);
+            if (depth >= s_z[py * W + px]) continue;
+            s_z[py * W + px] = depth;
+            s_px[py * W + px] = s_pal[s.light[at]];
+        }
+    }
+    s_dirty.x1 = std::min<int32_t>(s_dirty.x1, cx - r), s_dirty.y1 = std::min<int32_t>(s_dirty.y1, cy - r);
+    s_dirty.x2 = std::max<int32_t>(s_dirty.x2, cx + r), s_dirty.y2 = std::max<int32_t>(s_dirty.y2, cy + r);
+}
+
+bool free_cell(int i, int j, int k) { return i >= 0 && i < NX && j >= 0 && j < NY && k >= 0 && k < NZ && !s_used[i][j][k]; }
+
+void clear()
+{
+    std::fill(s_px, s_px + W * H, 0);
+    std::fill(s_z, s_z + W * H, 0xFFFF);
+    memset(s_used, 0, sizeof s_used);
+    s_pipes = 0;
+    lv_obj_invalidate(s_canvas);
+}
+
+void new_pipe()
+{
+    if (s_pipes >= PIPES_PER_SCREEN) clear();
+    for (int tries = 0;; tries++) {
+        s_cell[0] = rnd(NX), s_cell[1] = rnd(NY), s_cell[2] = rnd(NZ);
+        if (free_cell(s_cell[0], s_cell[1], s_cell[2])) break;
+        if (tries == 50) return clear();  // full: start over (the next frame picks a cell)
+    }
+    s_color = (s_color + 1 + rnd(int(std::size(COLORS)) - 1)) % int(std::size(COLORS));
+    for (int i = 0; i < 64; i++) {
+        const float l = i / 63.f;
+        s_pal[i] = c565(lerp(scale(COLORS[s_color], 0.12f + 0.88f * l), 0xFFFFFF, 0.9f * std::pow(l, 24.f)));
+    }
+    s_used[s_cell[0]][s_cell[1]][s_cell[2]] = true;
+    s_dir = rnd(6);
+    s_sub = 0;
+    s_len = 20 + rnd(50);
+    s_pipes++;
+    sphere(float(s_cell[0]), float(s_cell[1]), float(s_cell[2]), JOINT);
+}
+
+void start()
+{
+    s_z = static_cast<uint16_t *>(psram(W * H * 2));
+    s_color = 0;
+    if (s_z) clear(), new_pipe();
+}
+
+void step()
+{
+    if (s_sub == 0) {  // at a cell center: where next
+        int open[6], n = 0;
+        for (int d = 0; d < 6; d++)
+            if (free_cell(s_cell[0] + DIRS[d][0], s_cell[1] + DIRS[d][1], s_cell[2] + DIRS[d][2])) open[n++] = d;
+        if (!n || --s_len <= 0) return new_pipe();
+        const int8_t *ahead = DIRS[s_dir];
+        const bool straight = free_cell(s_cell[0] + ahead[0], s_cell[1] + ahead[1], s_cell[2] + ahead[2]) && rnd(100) < 65;
+        if (!straight) {
+            s_dir = open[rnd(n)];
+            sphere(float(s_cell[0]), float(s_cell[1]), float(s_cell[2]), JOINT);  // the elbow
+        }
+        s_used[s_cell[0] + DIRS[s_dir][0]][s_cell[1] + DIRS[s_dir][1]][s_cell[2] + DIRS[s_dir][2]] = true;
+    }
+    const float t = float(++s_sub) / SUB;
+    sphere(s_cell[0] + DIRS[s_dir][0] * t, s_cell[1] + DIRS[s_dir][1] * t, s_cell[2] + DIRS[s_dir][2] * t, R);
+    if (s_sub == SUB) {
+        for (int a = 0; a < 3; a++) s_cell[a] += DIRS[s_dir][a];
+        s_sub = 0;
+    }
+}
+
+void frame()
+{
+    if (!s_z) return;
+    s_dirty = {W, H, -1, -1};
+    for (int i = 0; i < 3; i++) step();
+    if (s_dirty.x2 >= s_dirty.x1) lv_obj_invalidate_area(s_canvas, &s_dirty);
+}
+
+void stop()
+{
+    heap_caps_free(s_z);
+    s_z = nullptr;
+    for (Shade &s : s_shade) s = {};
+}
+
+}  // namespace pipes
+
+// ------------------------------------------------------------------------------------------------ maze
+// A random maze walked by the right-hand rule, raycast in 2-pixel columns with brick walls that darken with
+// distance. Reaching the far corner builds a new maze.
+namespace maze {
+
+constexpr int TEX = 64, SHADES = 8, RAYS = W / 2;
+constexpr float WALL = 0.6f;  // wall height / corridor width
+
+logic::Maze s_maze;   // the grid and the walker (maze_logic.h)
+uint16_t *s_tex;      // SHADES x TEX x TEX
+uint16_t s_sky[H];    // ceiling (top half) and floor (bottom half) color by row
+
+void generate() { s_maze.generate([](int n) { return rnd(n); }, lv_tick_get()); }
+
+void start()
+{
+    s_tex = static_cast<uint16_t *>(psram(SHADES * TEX * TEX * 2));
+    if (!s_tex) return;
+    for (int v = 0; v < TEX; v++)
+        for (int u = 0; u < TEX; u++) {
+            const int row = v / 16, bu = (u + (row & 1) * 16) % 32;  // 4 rows of 32 x 16 bricks, staggered
+            const bool mortar = v % 16 < 2 || bu < 2;
+            const uint32_t brick = lerp(0x8A3A22, 0xB4583A, float((row * 7 + (u + (row & 1) * 16) / 32 * 3) % 5) / 4);
+            const uint32_t c = lerp(mortar ? 0x7A7468 : brick, 0, float(rnd(20)) / 100);
+            for (int s = 0; s < SHADES; s++) s_tex[(s * TEX + v) * TEX + u] = c565(scale(c, 1 - s * 0.11f));
+        }
+    for (int y = 0; y < H / 2; y++) s_sky[y] = c565(lerp(0x34344E, 0x0C0C16, float(y) / (H / 2)));
+    for (int y = H / 2; y < H; y++) s_sky[y] = c565(lerp(0x101010, 0x5A4A3A, float(y - H / 2) / (H / 2)));
+    generate();
+}
+
+void frame()
+{
+    if (!s_tex) return;
+    float px, py, a;
+    if (!s_maze.advance(lv_tick_get(), px, py, a)) generate();  // the far corner: a new maze
+    const float dx = std::cos(a), dy = std::sin(a), plx = -dy * 0.8f, ply = dx * 0.8f;  // ~77 degree view
+    static int16_t top[RAYS], bot[RAYS];
+    static int32_t step[RAYS];
+    static const uint16_t *tex[RAYS];  // the texture column, at its shade
+    for (int c = 0; c < RAYS; c++) {
+        const float cam = 2 * (c + .5f) / RAYS - 1, rx = dx + plx * cam, ry = dy + ply * cam;
+        int mx = int(px), my = int(py);
+        const float ddx = rx == 0 ? 1e30f : std::fabs(1 / rx), ddy = ry == 0 ? 1e30f : std::fabs(1 / ry);
+        const int sx = rx < 0 ? -1 : 1, sy = ry < 0 ? -1 : 1;
+        float tx = (rx < 0 ? px - mx : mx + 1 - px) * ddx, ty = (ry < 0 ? py - my : my + 1 - py) * ddy;
+        int side;
+        do {  // the border is all wall, so this ends
+            if (tx < ty) tx += ddx, mx += sx, side = 0;
+            else ty += ddy, my += sy, side = 1;
+        } while (!s_maze.grid[my][mx]);
+        const float dist = std::max(0.05f, side ? ty - ddy : tx - ddx);
+        float wx = side ? px + dist * rx : py + dist * ry;
+        wx -= std::floor(wx);
+        int u = int(wx * TEX);
+        if ((side == 0 && rx > 0) || (side == 1 && ry < 0)) u = TEX - 1 - u;
+        const int h = int(WALL * H / dist), shade = std::clamp(int(dist * 0.8f) + side, 0, SHADES - 1);
+        top[c] = int16_t(std::max(-32000, H / 2 - h / 2)), bot[c] = int16_t(std::min(32000, H / 2 + h / 2));
+        step[c] = (TEX << 16) / std::max(1, h);
+        tex[c] = s_tex + shade * TEX * TEX + u;
+    }
+    for (int y = 0; y < H; y++) {  // row by row: PSRAM is much faster written in order
+        uint32_t *row = reinterpret_cast<uint32_t *>(s_px + y * W);
+        const uint32_t sky = s_sky[y] * 0x10001u;
+        for (int c = 0; c < RAYS; c++) {
+            if (y < top[c] || y >= bot[c]) row[c] = sky;
+            else row[c] = tex[c][(((y - top[c]) * step[c]) >> 16 & (TEX - 1)) * TEX] * 0x10001u;
+        }
+    }
+    lv_obj_invalidate(s_canvas);
+}
+
+void stop()
+{
+    heap_caps_free(s_tex);
+    s_tex = nullptr;
+}
+
+}  // namespace maze
+
+// ------------------------------------------------------------------------------------------------ the screen
+
+// What plays, in one dim line; hidden when nothing does.
+void update_title(lv_timer_t *)
+{
+    const audio::Status st = audio::status();
+    using S = audio::State;
+    std::string text;
+    if (st.state != S::Stopped && st.state != S::Paused && st.state != S::Error) {
+        const media::Now n = media::now();
+        const bool radio = n.mode == media::Mode::Radio;
+        text = LV_SYMBOL_AUDIO "  " + n.title;
+        const std::string &more = radio ? st.title : n.subtitle;
+        if (!more.empty()) text += "  -  " + more;
+    }
+    lv_obj_set_hidden(s_title, text.empty());
+    if (!text.empty() && text != lv_label_get_text(s_title)) lv_label_set_text(s_title, text.c_str());
+}
+
+settings::ComputerSaver s_kind;
+
+void cleanup(lv_event_t *)
+{
+    lv_timer_delete(s_frame);
+    lv_timer_delete(s_title_timer);
+    if (s_kind == settings::ComputerSaver::Pipes) pipes::stop();
+    if (s_kind == settings::ComputerSaver::Maze) maze::stop();
+    heap_caps_free(s_px);  // the canvas only drops its cache entry when deleted: it no longer reads the pixels
+    s_px = nullptr;
+    s_canvas = s_title = nullptr;
+}
+
+}  // namespace
+
+lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
+{
+    using K = settings::ComputerSaver;
+    if (kind == K::Random) kind = K(esp_random() % 4);
+    s_px = static_cast<uint16_t *>(psram(W * H * 2));
+    if (!s_px) return nullptr;
+    s_kind = kind;
+    s_seed = esp_random() | 1;
+    std::fill(s_px, s_px + W * H, 0);
+    lv_obj_t *scr = lv_obj_create(nullptr);
+    lv_obj_remove_style_all(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    s_canvas = lv_canvas_create(scr);
+    lv_canvas_set_buffer(s_canvas, s_px, W, H, LV_COLOR_FORMAT_RGB565);
+
+    s_title = lv_label_create(scr);
+    lv_obj_set_style_text_font(s_title, FONT_SMALL, 0);
+    lv_obj_set_style_text_color(s_title, rgb(0x8890A8), 0);
+    lv_obj_set_style_bg_color(s_title, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_title, LV_OPA_60, 0);
+    lv_obj_set_style_pad_hor(s_title, 6, 0);
+    lv_obj_set_style_pad_ver(s_title, 2, 0);
+    lv_obj_set_style_max_width(s_title, W - 16, 0);
+    lv_label_set_long_mode(s_title, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(s_title, "");
+    lv_obj_align(s_title, LV_ALIGN_BOTTOM_LEFT, 8, -6);
+    update_title(nullptr);
+    s_title_timer = lv_timer_create(update_title, 2000, nullptr);
+
+    switch (kind) {
+    case K::Maze: maze::start(), s_frame = lv_timer_create([](lv_timer_t *) { maze::frame(); }, 60, nullptr); break;
+    case K::Pipes: pipes::start(), s_frame = lv_timer_create([](lv_timer_t *) { pipes::frame(); }, 30, nullptr); break;
+    case K::Stars: stars::start(), s_frame = lv_timer_create([](lv_timer_t *) { stars::frame(); }, 60, nullptr); break;
+    default: rain::start(), s_frame = lv_timer_create([](lv_timer_t *) { rain::frame(); }, 70, nullptr); break;
+    }
+    lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
+    return scr;
+}
+
+}  // namespace ui
