@@ -76,7 +76,7 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag };
+enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag, About };
 
 // Title bar: Wi-Fi and power mini icons, centered title between gold ridges, PL/EQ/POD/WTH/NEWS/CFG buttons (or a
 // PLAYER button on the swipe cards).
@@ -120,6 +120,7 @@ lv_obj_t *eq_open();
 lv_obj_t *pod_open();
 void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
+lv_obj_t *about_open();  // CFG > ABOUT
 void wifi_back();          // encoder long press inside the Wi-Fi setup
 void input_init();           // encoder filter + idle screensaver
 

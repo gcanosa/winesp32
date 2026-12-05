@@ -166,7 +166,7 @@ void slide_to(int index)
 void slides_build(lv_obj_t *tile)
 {
     s_slides = panel(tile, 5, 29, SLIDE_W, 260, Bevel::Sunken, 2);
-    lv_obj_add_flag(s_slides, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(s_slides, true);
     lv_obj_add_event_cb(s_slides, [](lv_event_t *) {
         if (s_items.empty()) return;
         select(s_slide, false);
@@ -175,7 +175,7 @@ void slides_build(lv_obj_t *tile)
     s_slide_body = box(s_slides, 10, 8, SLIDE_W - 20, 222);
     lv_obj_set_flex_flow(s_slide_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_slide_body, 8, 0);
-    lv_obj_remove_flag(s_slide_body, LV_OBJ_FLAG_CLICKABLE);  // taps go to the panel
+    lv_obj_set_clickable(s_slide_body, false);  // taps go to the panel
     lv_obj_t *track = box(s_slides, 10, 240, SLIDE_BAR_W, 4);  // time left on this headline
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(track, rgb(0x14141F), 0);
@@ -200,8 +200,8 @@ void slides_build(lv_obj_t *tile)
 void show_mode()
 {
     const bool slides = s_slides_on;
-    lv_obj_set_flag(s_list, LV_OBJ_FLAG_HIDDEN, slides);
-    lv_obj_set_flag(s_slides, LV_OBJ_FLAG_HIDDEN, !slides);
+    lv_obj_set_hidden(s_list, slides);
+    lv_obj_set_hidden(s_slides, !slides);
 }
 
 void rebuild()

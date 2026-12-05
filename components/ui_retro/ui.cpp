@@ -71,6 +71,7 @@ void nav(Page to)
     case Page::POD: s_page = to, pod_open(); break;
     case Page::CFG: s_page = to, cfg_open(); break;
     case Page::Diag: s_page = to, diag_open(); break;
+    case Page::About: s_page = to, about_open(); break;
     case Page::WiFi: open_wifi_setup(); break;
     }
 }
@@ -78,6 +79,7 @@ void nav(Page to)
 void back()
 {
     if (s_page == Page::WiFi) return wifi_back();
+    if (s_page == Page::About) return nav(Page::CFG);
     if (s_sub) {
         const bool story = s_page == Page::Story;
         close_sub();

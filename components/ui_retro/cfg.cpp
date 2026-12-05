@@ -234,6 +234,8 @@ void tab_news(const settings::Settings &s)
 
 void tab_system(const settings::Settings &)
 {
+    lv_obj_add_event_cb(button(row("ABOUT"), "WINESP32", 90, 20, FONT_SMALL), [](lv_event_t *) { nav(Page::About); },
+                        LV_EVENT_CLICKED, nullptr);
     lv_obj_t *fw = row("FIRMWARE");
     lv_label_set_text(pill(fw, "VER"), esp_app_get_description()->version);
     const esp_partition_t *run = esp_ota_get_running_partition();

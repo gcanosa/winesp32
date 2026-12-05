@@ -156,6 +156,10 @@ inline constexpr bool DEFAULT_NEWS_MARK_NEW = true;    // NEW badge on headlines
 inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download; a cut-off feed still yields its first items
 inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
+// CFG > ABOUT credits.
+inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
+inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";
+inline constexpr const char *ABOUT_REPO_URL = "https://github.com/gcanosa/winesp32";
 inline constexpr uint32_t NEWS_SLIDE_MS = 9000;          // News card slides: time on each headline
 
 // ---------------------------------------------------------------- storage
@@ -178,7 +182,9 @@ struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // pl
 // internal flash is written (both cores pause; LittleFS data files when there is no SD card). 6 x 480 wasn't enough.
 inline constexpr int I2S_DMA_DESC = 8, I2S_DMA_FRAMES = 600;
 inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
-inline constexpr TaskCfg TASK_LVGL   {"lvgl",  16384,  4, 1};  // 8 KB overflowed drawing the Weather card
+// LVGL on core 0, not with the audio task: drawing on core 1 starved the I2S DMA and cut the sound on every screen
+// switch (underruns ~300 ms after each nav, gone with LVGL on core 0). 8 KB of stack overflowed drawing the Weather card.
+inline constexpr TaskCfg TASK_LVGL   {"lvgl",  16384,  4, 0};
 inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer
 inline constexpr TaskCfg TASK_NET    {"net",    8192,  3, 0};  // weather, podcasts, geo: one job queue
 inline constexpr TaskCfg TASK_SETTINGS{"settings", 6144, 1, 0}; // debounced JSON save (FAT + cJSON)

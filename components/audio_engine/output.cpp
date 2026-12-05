@@ -1,4 +1,3 @@
-#include <atomic>
 // I2S output. One driver for both pin sets in board_config.h; the onboard set adds MCLK and the ES8311 codec.
 // The channel is (re)configured when a track starts with a different output or sample rate.
 #include "output.h"
@@ -10,12 +9,20 @@
 #include "es8311_codec.h"
 #include "esp_check.h"
 #include "esp_codec_dev_defaults.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 
 namespace audio::output {
 namespace {
-std::atomic<uint32_t> s_underruns;  // DMA ran dry: logged on the next write
+volatile uint32_t s_underruns;  // DMA ran dry: logged on the next write
+
+// In IRAM: with I2S_ISR_IRAM_SAFE the driver calls it while flash (and the cache) is busy.
+IRAM_ATTR bool count_underrun(i2s_chan_handle_t, i2s_event_data_t *, void *)
+{
+    s_underruns = s_underruns + 1;  // only this ISR writes it
+    return false;
+}
 
 const char *TAG = "audio_out";
 i2s_chan_handle_t s_tx;
@@ -85,7 +92,7 @@ esp_err_t open_channel(app::AudioOutput output, uint32_t rate)
     chan.auto_clear_after_cb = true;  // play silence on underrun / pause instead of repeating the last buffer
     ESP_RETURN_ON_ERROR(i2s_new_channel(&chan, &s_tx, nullptr), TAG, "new channel");
     i2s_event_callbacks_t cbs = {};
-    cbs.on_send_q_ovf = [](i2s_chan_handle_t, i2s_event_data_t *, void *) -> bool { s_underruns++; return false; };
+    cbs.on_send_q_ovf = count_underrun;
     i2s_channel_register_event_callback(s_tx, &cbs, nullptr);
 
     i2s_std_config_t std = {};
@@ -159,7 +166,10 @@ void write(const int16_t *stereo, size_t frames)
     if (!s_amp_on) set_amp(true);  // after the first real samples, so the amp doesn't pop on noise
     size_t written;
     static uint32_t seen;
-    if (s_underruns != seen) { ESP_LOGW(TAG, "I2S underrun x%lu", (unsigned long)(s_underruns - seen)); seen = s_underruns; }
+    if (const uint32_t n = s_underruns; n != seen) {
+        ESP_LOGW(TAG, "I2S underrun x%lu", (unsigned long)(n - seen));
+        seen = n;
+    }
     i2s_channel_write(s_tx, stereo, frames * 4, &written, portMAX_DELAY);
 }
 

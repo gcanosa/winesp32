@@ -133,6 +133,10 @@ esp_err_t touch_init()
     cfg.flags.swap_xy = board::TOUCH_SWAP_XY;
     cfg.flags.mirror_x = board::TOUCH_MIRROR_X;
     cfg.flags.mirror_y = board::TOUCH_MIRROR_Y;
+    cfg.process_coordinates = [](esp_lcd_touch_handle_t, uint16_t *x, uint16_t *, uint16_t *, uint8_t *n, uint8_t) {
+        constexpr int MID = board::LCD_V_RES / 2;  // raw x is screen y (before the swap)
+        for (int i = 0; i < *n; i++) x[i] = uint16_t(MID + (int(x[i]) - MID) * board::TOUCH_Y_SCALE_PCT / 100);
+    };
     esp_lcd_touch_handle_t tp;
     ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_ft5x06(io, &cfg, &tp), TAG, "FT6336 touch");
 

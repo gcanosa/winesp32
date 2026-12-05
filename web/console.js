@@ -266,7 +266,7 @@ $('rbSearch').onclick = async () => {
   $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
     `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
 };
-$('rbQ').onkeydown = e => e.key === 'Enter' && $('rbSearch').onclick();
+$('rbQ').onkeydown = e => { if (e.key === 'Enter') $('rbSearch').onclick(); };  // a false return would swallow the key
 $('rbList').onclick = async e => {
   const b = e.target.closest('[data-rb]'); if (!b) return;
   const r = await api('/api/player', { cmd: 'add_station', station: found[+b.dataset.i], value: +b.dataset.rb });
@@ -298,7 +298,7 @@ $('podSearch').onclick = async () => {
   podList = r.results || []; podList.searched = true;
   $('podMsg').textContent = r.error || ''; drawPodList(tf('RESULTS FOR "%s"', q.toUpperCase()));
 };
-$('podQ').onkeydown = e => e.key === 'Enter' && $('podSearch').onclick();
+$('podQ').onkeydown = e => { if (e.key === 'Enter') $('podSearch').onclick(); };  // a false return would swallow the key
 $('podOpen').onclick = () => $('podFeed').value && openFeed({ feed_url: $('podFeed').value.trim(), title: '', author: '', image: '' });
 async function openFeed(p) {
   $('podMsg').textContent = t('Loading feed...');
@@ -360,7 +360,7 @@ $('wxSearch').onclick = async () => {
   places = r.results || []; $('wxMsg').textContent = r.error || t('Click a place to add it.');
   $('wxResults').innerHTML = places.map((p, i) => row(i + 1, `${p.name}${p.region ? ', ' + p.region : ''}`, flagEmoji(p.country) + ' ' + esc(p.country))).join('');
 };
-$('wxQ').onkeydown = e => e.key === 'Enter' && $('wxSearch').onclick();
+$('wxQ').onkeydown = e => { if (e.key === 'Enter') $('wxSearch').onclick(); };  // a false return would swallow the key
 $('wxResults').onclick = async e => {
   const r = e.target.closest('.row'); if (!r) return;
   const res = await api('/api/weather', { cmd: 'add', place: places[[...r.parentNode.children].indexOf(r)] });
@@ -392,7 +392,7 @@ $('nwAdd').onclick = async () => {
   if (!r.error) { $('nwUrl').value = ''; setTimeout(loadNews, 5000); }
   loadNews();
 };
-$('nwUrl').onkeydown = e => e.key === 'Enter' && $('nwAdd').onclick();
+$('nwUrl').onkeydown = e => { if (e.key === 'Enter') $('nwAdd').onclick(); };  // a false return would swallow the key
 $('nwFeeds').onclick = e => e.target.dataset.rm && confirm(t('Remove this feed?')) && api('/api/news', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadNews);
 $('nwRefresh').onchange = e => settingsPost({ news_refresh_min: +e.target.value });
 $('nwMax').onchange = e => settingsPost({ news_max_items: +e.target.value }).then(() => setTimeout(loadNews, 4000));

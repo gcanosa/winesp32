@@ -25,8 +25,8 @@ esp_http_client (HTTP/HTTPS, redirects, ICY) ─▶ PSRAM ring buffer ─▶ esp
 | `stream` | 0 | 8 | 8 KB | HTTP(S) reader → ring buffer, reconnect with backoff. TLS needs the 8 KB. |
 | `httpd` (IDF) | 0 | 5 | 8 KB | Web Console + REST API. OTA upload runs in its handler. |
 | `net` | 0 | 3 | 8 KB | One job queue for weather, geocoding, IP geolocation, podcast search and RSS. One at a time, so only one TLS session's memory is in use. |
-| `audio` | 1 | 10 | 8 KB | Decode + I2S write. Highest app priority, alone on core 1 with LVGL. |
-| `lvgl` (esp_lvgl_port) | 1 | 4 | 8 KB | UI rendering; reads player/weather state snapshots under a mutex. |
+| `audio` | 1 | 10 | 8 KB | Decode + I2S write. Highest app priority, alone on core 1. |
+| `lvgl` (esp_lvgl_port) | 0 | 4 | 16 KB | UI rendering; reads player/weather state snapshots under a mutex. On core 1 its drawing starved the I2S DMA and cut the audio on every screen switch. |
 | `settings` | 0 | 1 | 6 KB | Debounced save: waits until there have been no changes for 2 s, then writes JSON to SD and NVS. |
 | main | — | — | 8 KB | Init only. Marks the OTA image valid, then returns. |
 

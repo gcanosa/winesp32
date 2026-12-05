@@ -43,3 +43,6 @@ CONFIG_LV_FONT_MONTSERRAT_12=y
 CONFIG_LV_FONT_UNSCII_8=y
 CONFIG_LV_FONT_UNSCII_16=y
 CONFIG_LV_USE_QRCODE=y
+# Core 0 runs LVGL plus Wi-Fi/TLS; during the boot fetches its idle task can starve for 5 s. Not a hang, but the
+# watchdog report printed from the ISR stalled the screen every few seconds. Core 1 (audio) is still checked.
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set

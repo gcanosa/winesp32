@@ -49,6 +49,9 @@ inline constexpr uint8_t TOUCH_I2C_ADDR   = 0x38;         // FT6336 default
 inline constexpr bool TOUCH_SWAP_XY  = true;
 inline constexpr bool TOUCH_MIRROR_X = false;
 inline constexpr bool TOUCH_MIRROR_Y = true;
+// Taps read about 7% too far from the vertical centre (the top row reports y=0, the bottom row y=319), which made the
+// bottom buttons hard to hit; screen y is scaled back toward the centre by this percentage (taps logged 2026-12-05).
+inline constexpr int TOUCH_Y_SCALE_PCT = 93;
 
 // ---------------------------------------------------------------- MicroSD: SDMMC 4-bit
 inline constexpr gpio_num_t SD_CLK_PIN = GPIO_NUM_38;
