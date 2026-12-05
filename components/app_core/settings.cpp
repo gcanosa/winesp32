@@ -1,6 +1,7 @@
 // Settings storage: JSON on the SD card while it holds the data (storage::on_sd(), user-editable) plus an NVS copy,
 // always written (Wi-Fi-free, so it can stay in flash when the card goes).
 // Saves run in a small task, debounced, so turning the volume knob doesn't write flash on every click.
+#include <atomic>
 #include <mutex>
 
 #include "esp_log.h"
@@ -19,6 +20,7 @@ constexpr char SD_NAME[] = "settings.json";  // in app::SETTINGS_DIR, editable o
 std::mutex s_mutex;
 Settings s_current;
 TaskHandle_t s_saver;
+std::atomic<uint32_t> s_revision;
 
 std::string read_nvs()
 {
@@ -98,9 +100,12 @@ void update(const std::function<void(Settings &)> &change)
         change(next);
         if (next == s_current) return;
         s_current = std::move(next);
+        s_revision++;
     }
     if (s_saver) xTaskNotifyGive(s_saver);
 }
+
+uint32_t revision() { return s_revision; }
 
 void flush() { save(); }
 

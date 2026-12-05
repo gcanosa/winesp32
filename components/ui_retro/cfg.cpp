@@ -80,6 +80,7 @@ void tab_wifi(const settings::Settings &)
                     nvs_commit(h);
                     nvs_close(h);
                 }
+                storage::flush();
                 esp_restart();  // also drops the logged-in sessions
             });
     }, LV_EVENT_CLICKED, nullptr);
@@ -295,6 +296,7 @@ void tab_system(const settings::Settings &)
     lv_obj_add_event_cb(button(row("POWER"), "Reboot", 70, 20, FONT_SMALL), [](lv_event_t *) {
         audio::stop();
         settings::flush();
+        storage::flush();
         esp_restart();
     }, LV_EVENT_CLICKED, nullptr);
     s_live = [] {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "audio.h"
+#include "board_config.h"
 #include "bsp.h"
 #include "settings.h"
 #include "storage.h"
@@ -66,6 +67,7 @@ struct IconCache {
     bool battery = false, charging = false;
     int percent = -1;
     int sd = 0;        // 0 no card, 1 a card not used for data, 2 data on the card
+    bool operator==(const IconCache &) const = default;
 };
 IconCache s_icons;
 std::vector<lv_obj_t *> s_icon_objs;
@@ -73,14 +75,19 @@ lv_timer_t *s_icon_timer;
 
 void refresh_icons(lv_timer_t *)
 {
+    const IconCache was = s_icons;
     const wifi::Status w = wifi::status();
     s_icons.wifi = w.state == wifi::State::Connected ? (w.rssi > -60 ? 4 : w.rssi > -70 ? 3 : w.rssi > -80 ? 2 : 1)
                    : w.state == wifi::State::Connecting ? -2 : -1;
-    const bsp::PowerStatus p = bsp::power_status();
-    s_icons.battery = p.source == bsp::PowerSource::Battery;
-    s_icons.charging = p.is_charging;
-    s_icons.percent = p.battery_percent;
+    if (board::BATTERY_FITTED) {  // else always 5 V: no ADC reads (8 a call) just to show the plug
+        const bsp::PowerStatus p = bsp::power_status();
+        s_icons.battery = p.source == bsp::PowerSource::Battery;
+        s_icons.charging = p.is_charging;
+        s_icons.percent = p.battery_percent;
+    }
     s_icons.sd = storage::on_sd() ? 2 : bsp::sd_mounted() ? 1 : 0;
+    // Redraw only on a change, or while the Wi-Fi bars animate (connecting).
+    if (s_icons == was && s_icons.wifi != -2) return;
     for (lv_obj_t *o : s_icon_objs) lv_obj_invalidate(o);
 }
 
@@ -95,6 +102,7 @@ void track_icon(lv_obj_t *o)
         s_icon_timer = lv_timer_create(refresh_icons, 300, nullptr);
         refresh_icons(nullptr);
     }
+    lv_obj_invalidate(o);  // a new icon draws the current state
 }
 
 void draw_wifi(lv_event_t *e)

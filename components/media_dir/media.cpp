@@ -60,10 +60,10 @@ void save_now()
     if (dirty & RESUME) storage::write(RESUME_FILE, resume);
 }
 
-void mark(uint8_t what)
+void mark(uint8_t what, bool visible = true)  // visible: the lists show the change (UI and Web Console redraw)
 {
     s_dirty |= what;
-    s_revision++;
+    if (visible) s_revision++;
     if (!s_save_queued.exchange(true)) net::post(save_now);
 }
 
@@ -89,7 +89,8 @@ void remember_position(const audio::Status &st)
         if (it == s_db.positions.end() && s_db.positions.size() >= MAX_POSITIONS) s_db.positions.erase(s_db.positions.begin());
         s_db.positions[st.url] = st.position_ms;
     }
-    mark(RESUME);
+    // While it plays only the saved copy needs it: shown on pause / stop / end, not by rebuilding the lists every 15 s.
+    mark(RESUME, finished || st.state != audio::State::Playing);
 }
 
 void play_station_at(int index, bool skipping);
@@ -226,15 +227,6 @@ void set_favorite(const std::string &url, bool on)
         }
     if (s_now.mode == Mode::Radio && s_now.station >= 0) s_now.favorite = s_stations[s_now.station].favorite;
     mark(STATIONS);
-}
-
-std::vector<int> favorite_indexes()
-{
-    std::lock_guard lock(s_mutex);
-    std::vector<int> out;
-    for (size_t i = 0; i < s_stations.size(); i++)
-        if (s_stations[i].favorite) out.push_back(int(i));
-    return out;
 }
 
 std::string export_m3u() { return to_m3u(stations()); }

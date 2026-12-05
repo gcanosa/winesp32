@@ -104,6 +104,9 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active);
 
 void nav(Page to);        // title bar buttons, encoder long press
 void apply_language();    // after settings.language changed: redraws the cards and the open menu
+// settings::get(), copied again only when the settings changed. LVGL task only: for timers that run every second or
+// faster (a full copy is a few dozen allocations: alarms, cities, feeds).
+const settings::Settings &conf();
 void back();              // close the current submenu (or keyboard) and return to the player
 Page page();
 void set_page(Page p);    // for screens that manage themselves (Wi-Fi setup)

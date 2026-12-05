@@ -101,6 +101,7 @@ Settings from_json(const char *json);
 
 void init();     // load SD file, else the NVS copy, else defaults. Call after bsp::init() (SD mount).
 Settings get();  // thread-safe copy
+uint32_t revision();  // changes whenever the settings do: cache a copy of get() until it moves
 void update(const std::function<void(Settings &)> &change);  // apply under lock, save SETTINGS_SAVE_DELAY_MS later
 void flush();    // save now (before reboot / OTA)
 

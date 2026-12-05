@@ -256,6 +256,9 @@ void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total)
     s_feeding = true;
 }
 
+// Stream task only: the HTTP read buffer of run_session() and feed_segment() (never both at once).
+uint8_t s_net_buf[4096];
+
 // Streams one HLS segment into the ring buffer. False (with *error) if it could not be fetched completely.
 bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string *error)
 {
@@ -271,9 +274,10 @@ bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string 
         // Packed audio segments (.aac/.mp3) decode as they are; anything else is taken as MPEG-TS.
         begin_feeding(f == Format::AAC || f == Format::MP3 ? f : Format::TS, h, bitrate_kbps, 0);
     }
-    static uint8_t buf[4096];
+    uint8_t *const buf = s_net_buf;
+    constexpr size_t BUF = sizeof s_net_buf;
     int n = 0;
-    for (bool first = true; !s_has_request && (n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof buf)) > 0; first = false) {
+    for (bool first = true; !s_has_request && (n = esp_http_client_read(c, reinterpret_cast<char *>(buf), BUF)) > 0; first = false) {
         // Packed audio segments start with an ID3 timestamp tag; keep it out of the AAC/MP3 decoder.
         int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_size(buf, size_t(n)), size_t(n))) : 0;
         while (sent < n && !s_has_request) sent += int(xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100)));
@@ -378,7 +382,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         return;
     }
 
-    static uint8_t buf[4096];
+    uint8_t *const buf = s_net_buf;
     int backoff = app::STREAM_RECONNECT_MIN_MS;
     bool started = false;
     for (;;) {
@@ -414,7 +418,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             }
             IcyDemux demux(h.metaint);
             for (;;) {
-                const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof buf);
+                const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof s_net_buf);
                 if (n <= 0 || s_has_request) break;
                 // Connected but too slow: a server that dribbles below the bitrate never errors out, and only a
                 // new connection (Stop/Play by hand, before) got the stream back.

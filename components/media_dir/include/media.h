@@ -47,7 +47,6 @@ uint32_t revision();  // changes whenever a list or "now playing" changes (cheap
 std::vector<Station> stations();
 void set_stations(std::vector<Station> list);  // add / edit / delete / reorder (web console)
 void set_favorite(const std::string &url, bool on);
-std::vector<int> favorite_indexes();
 std::string export_m3u();
 int import_m3u(const std::string &text);      // appends stations not already present; returns how many
 int import_json(const std::string &text);     // same, from a stations.json export

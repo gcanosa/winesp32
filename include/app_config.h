@@ -8,7 +8,7 @@
 namespace app {
 
 // ---------------------------------------------------------------- identity
-inline constexpr char DEVICE_NAME[] = "winesp";            // mDNS: http://winesp.local
+inline constexpr char DEVICE_NAME[] = "winesp";            // DHCP hostname (no mDNS)
 inline constexpr char FALLBACK_AP_SSID[] = "WINESP-SETUP";  // open AP when no Wi-Fi is configured
 inline constexpr int WIFI_RECONNECT_MIN_MS = 1000;     // backoff doubles up to the max
 inline constexpr int WIFI_RECONNECT_MAX_MS = 30000;

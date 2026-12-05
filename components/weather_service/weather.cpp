@@ -1,5 +1,6 @@
 // Weather runtime: a 1-minute esp_timer decides when a refresh is due and posts it as a net job; reports live in
 // memory (PSRAM via malloc) under a mutex, rebuilt from settings.cities whenever the list changes.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <ctime>
@@ -24,6 +25,7 @@ std::vector<Report> s_reports;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_queued, s_located;
 int64_t s_last_fetch_us = -1;  // -1: never
+constexpr int64_t WEATHER_RETRY_US = 60 * 1000000LL;
 esp_timer_handle_t s_timer;
 
 bool located(const settings::City &c) { return c.lat != 0 || c.lon != 0; }
@@ -75,6 +77,7 @@ void fetch_all()
     if (settings::get().home_auto_ip && !s_located) s_located = locate();  // once per boot, or on demand
     const settings::Settings conf = settings::get();
     sync_reports(conf);
+    bool any = false;
     for (size_t i = 0; i < conf.cities.size(); i++) {
         const settings::City c = conf.cities[i];
         if (!located(c)) continue;
@@ -84,6 +87,7 @@ void fetch_all()
             ESP_LOGW(TAG, "%s: %s", c.name.c_str(), resp.ok() ? "bad forecast" : resp.error.c_str());
             continue;
         }
+        any = true;
         if (i == 0) timekeep::set_home_offset(r.utc_offset_s);  // automatic time zone
         std::lock_guard lock(s_mutex);
         if (i < s_reports.size() && s_reports[i].name == c.name) {  // the list may have changed meanwhile
@@ -94,7 +98,9 @@ void fetch_all()
             s_revision++;
         }
     }
-    s_last_fetch_us = esp_timer_get_time();
+    // Nothing fetched (network not ready at boot, a hiccup): try again in a minute, not a whole refresh period later.
+    const int64_t period_us = int64_t(conf.weather_refresh_min) * 60 * 1000000;
+    s_last_fetch_us = esp_timer_get_time() - (any ? 0 : std::max<int64_t>(0, period_us - WEATHER_RETRY_US));
 }
 
 void queue_fetch()

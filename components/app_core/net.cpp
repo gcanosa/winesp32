@@ -1,7 +1,6 @@
 #include "net.h"
 
 #include <algorithm>
-#include <cctype>
 #include <deque>
 #include <mutex>
 
@@ -93,17 +92,6 @@ Response get(const std::string &url, size_t max_bytes, const Headers &headers)
     else if (!r.ok()) r.error = "HTTP " + std::to_string(r.status);
     if (!r.ok()) ESP_LOGW(TAG, "GET %s: %s", url.c_str(), r.error.c_str());
     return r;
-}
-
-std::string url_encode(std::string_view s)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char ch : s) {
-        if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') out += char(ch);
-        else out += '%', out += hex[ch >> 4], out += hex[ch & 15];
-    }
-    return out;
 }
 
 }  // namespace net

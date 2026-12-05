@@ -23,6 +23,4 @@ using Headers = std::vector<std::pair<std::string, std::string>>;
 // Blocking GET with redirects and the certificate bundle. Needs ~8 KB of stack (TLS): call it from net jobs.
 Response get(const std::string &url, size_t max_bytes, const Headers &headers = {});
 
-std::string url_encode(std::string_view s);
-
 }  // namespace net

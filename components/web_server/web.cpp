@@ -522,9 +522,11 @@ esp_err_t put_stations(httpd_req_t *req)
 {
     const Json j = json_body(req);
     if (!j) return ESP_OK;
+    const cJSON *stations = cJSON_GetObjectItemCaseSensitive(j.get(), "stations");
+    if (!cJSON_IsArray(stations)) return fail(req, "400 Bad Request", "missing stations array");  // never wipe the list
     std::vector<media::Station> list;
     const cJSON *o;
-    cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(j.get(), "stations"))
+    cJSON_ArrayForEach(o, stations)
     {
         media::Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
                          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
@@ -856,6 +858,7 @@ esp_err_t post_settings(httpd_req_t *req)
 {
     const Json patch = json_body(req);
     if (!patch) return ESP_OK;
+    if (!cJSON_IsObject(patch.get())) return fail(req, "400 Bad Request", "expected a JSON object");  // [..] has unnamed items
     if (!is_admin(req))
         for (const cJSON *item = patch->child; item; item = item->next)
             if (std::none_of(std::begin(app::WEB_USER_SETTINGS), std::end(app::WEB_USER_SETTINGS),
@@ -914,7 +917,8 @@ esp_err_t post_wifi(httpd_req_t *req)
 void restart_soon()
 {
     xTaskCreate([](void *) {
-        vTaskDelay(pdMS_TO_TICKS(1000));  // let the response reach the browser
+        vTaskDelay(pdMS_TO_TICKS(1000));  // let the response reach the browser (and playback stop)
+        storage::flush();
         esp_restart();
     }, "restart", 2048, nullptr, 1, nullptr);
 }

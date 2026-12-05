@@ -319,7 +319,9 @@ void Equalizer::process(int16_t *stereo, size_t frames)
             f.z2[ch] = f.b2 * x - f.a2 * y;
             x = y;
         }
-        stereo[i] = int16_t(std::clamp(std::lround(x), -32768L, 32767L));
+        // Clamp, then round half away from zero by hand: std::lround is a libm call, 88k times a second here.
+        x = std::clamp(x, -32768.f, 32767.f);
+        stereo[i] = int16_t(x + (x < 0 ? -0.5f : 0.5f));
     }
 }
 

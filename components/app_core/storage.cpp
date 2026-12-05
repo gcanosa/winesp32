@@ -28,7 +28,7 @@ constexpr char INTERNAL[] = "internal";
 std::recursive_mutex s_mutex;  // every file operation and the card state
 bool s_lfs, s_on_sd;
 std::string s_home;
-std::map<std::string, std::string> s_pending;  // written to the card, not copied to internal flash yet
+std::map<std::string, std::string> s_pending;  // not in internal flash yet: written to the card, or held while audio plays
 std::atomic<Question> s_question{Question::None};
 bool (*s_quiet)();
 esp_timer_handle_t s_poll;
@@ -129,7 +129,8 @@ bool move_to_sd()
     for (const char *name : app::DATA_FILES) {
         const std::string to = sd_path(name), old = to + ".old";
         if (exists(to)) unlink(old.c_str()), rename(to.c_str(), old.c_str());
-        const std::string text = read_file(lfs_path(name));
+        const auto held = s_pending.find(name);  // newer than internal flash, if audio held it back
+        const std::string text = held != s_pending.end() ? held->second : read_file(lfs_path(name));
         if (!text.empty() && !write_file(to, text)) return false;
     }
     s_on_sd = true;
@@ -166,7 +167,7 @@ void poll()
     std::lock_guard lock(s_mutex);
     if (bsp::sd_mounted()) {
         if (bsp::sd_present()) {
-            if (s_on_sd && !s_pending.empty() && s_quiet && s_quiet()) mirror();
+            if (!s_pending.empty() && s_quiet && s_quiet()) mirror();
         } else if (s_on_sd) {
             fail_over();
         } else {
@@ -178,6 +179,7 @@ void poll()
         }
         return;
     }
+    if (!s_pending.empty() && s_quiet && s_quiet()) mirror();  // writes held back while audio played
     if (bsp::sd_mount()) card_found(false);
 }
 
@@ -209,13 +211,14 @@ void start(bool (*quiet)())
     esp_timer_start_periodic(s_poll, uint64_t(app::STORAGE_POLL_S) * 1000000);
 }
 
-bool lfs_mounted() { return s_lfs; }
 bool on_sd() { return s_on_sd; }
 bool card_unused() { return bsp::sd_mounted() && !s_on_sd; }
 
 std::string read(const char *name)
 {
     std::lock_guard lock(s_mutex);
+    if (!s_on_sd)
+        if (const auto it = s_pending.find(name); it != s_pending.end()) return it->second;  // newer than the file
     return read_file(s_on_sd ? sd_path(name) : lfs_path(name));
 }
 
@@ -230,6 +233,12 @@ bool write(const char *name, const std::string &text)
         return true;
     }
     set_home(INTERNAL);  // internal flash holds the newest data now (one NVS write, the first time)
+    // A flash write pauses both cores: an audible gap. While audio plays, the poll writes it once things are quiet.
+    if (s_quiet && !s_quiet()) {
+        s_pending[name] = text;
+        return true;
+    }
+    s_pending.erase(name);
     return write_file(lfs_path(name), text);
 }
 
@@ -240,6 +249,12 @@ bool write_sd_only(const char *name, const std::string &text)
     if (sd_dir() && write_file(sd_path(name), text)) return true;
     if (!bsp::sd_present()) fail_over();
     return false;
+}
+
+void flush()
+{
+    std::lock_guard lock(s_mutex);
+    mirror();
 }
 
 Question take_question() { return s_question.exchange(Question::None); }

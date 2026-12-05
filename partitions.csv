@@ -1,4 +1,4 @@
-# 16 MB flash. Two 4.5 MB OTA slots, 4 MB LittleFS (web assets + fallback DB), 64 KB core dump.
+# 16 MB flash. Two 4.5 MB OTA slots, 4 MB LittleFS (data files without an SD card), 64 KB core dump.
 # ~2.8 MB at the end (0xD30000..0x1000000) is left unallocated for later growth.
 # Name,   Type, SubType,  Offset,   Size
 nvs,      data, nvs,      0x9000,   0x10000

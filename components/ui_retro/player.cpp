@@ -125,7 +125,7 @@ void refresh(lv_timer_t *)
         lv_obj_set_style_text_color(s_state, rgb(st.state == S::Playing ? GREEN : st.state == S::Error ? RED
                                                  : (st.state == S::Stopped || st.state == S::Paused) ? LABEL : AMBER), 0);
     }
-    const settings::Settings conf = settings::get();
+    const settings::Settings &conf = ui::conf();
     set_text(s_output, tr(conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S").c_str());
 
     const media::Now n = media::now();

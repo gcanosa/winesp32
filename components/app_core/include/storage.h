@@ -17,7 +17,7 @@ namespace storage {
 
 void init();          // after bsp::init() (the boot mount) and before settings::init(): LittleFS, and where data lives
 void start(bool (*quiet)());  // after net::init(): the card poll; quiet() says nothing plays (internal writes allowed)
-bool lfs_mounted();
+void flush();         // writes held back from internal flash while audio played, now (before a reboot)
 bool on_sd();         // data (and settings.json) on the card; false: internal flash
 bool card_unused();   // a card is in, not used for data (declined, or waiting for an answer)
 std::string read(const char *name);                       // "" if missing

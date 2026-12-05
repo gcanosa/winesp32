@@ -121,9 +121,20 @@ void start()
     splash_progress(100);
 }
 
+const settings::Settings &conf()
+{
+    static settings::Settings cached;
+    static uint32_t rev = settings::revision() - 1;
+    if (const uint32_t now = settings::revision(); now != rev) {
+        rev = now;
+        cached = settings::get();
+    }
+    return cached;
+}
+
 void apply_language()
 {
-    const std::string code = settings::get().language;
+    const std::string code = conf().language;
     if (code == app::LANGUAGES[language()].code) return;
     set_language(code);
     weather_rebuild();

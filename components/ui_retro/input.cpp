@@ -171,6 +171,7 @@ void storage_question()
     case Q::Restart:
         ask("SD card found", tr("It holds newer stations and podcasts. Restart to use them?"), "Restart", "Not now", [] {
             settings::flush();
+            storage::flush();
             esp_restart();
         });
         break;
@@ -186,7 +187,7 @@ void idle_tick(lv_timer_t *)
     const uint32_t now = lv_tick_get();
     const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     // Nobody around for display_off_min: backlight off, over a screensaver or the playing player alike.
-    if (const int off = settings::get().display_off_min;
+    if (const int off = conf().display_off_min;
         off > 0 && !s_blank && idle >= uint32_t(off) * 60000 && !busy_with_setup() && !clock_ringing()) {
         const uint32_t last = s_last_input;
         wake();  // closes a screensaver first (a PC saver's screen and timers go too)
@@ -194,7 +195,7 @@ void idle_tick(lv_timer_t *)
         return start_saver(true);
     }
     // Nobody around for dim_min: backlight down first; the screensaver (if any) still comes at its own time.
-    if (const int dim = settings::get().dim_min;
+    if (const int dim = conf().dim_min;
         dim > 0 && !s_dim && !s_blank && idle >= uint32_t(dim) * 60000 && !busy_with_setup() && !clock_ringing()) {
         s_dim = true;
         bsp::set_brightness(app::DIM_BRIGHTNESS);  // not saved, like the blank saver
@@ -202,7 +203,7 @@ void idle_tick(lv_timer_t *)
     }
     if (s_saver) {
         if (s_blank) return;
-        const settings::Settings conf = settings::get();
+        const settings::Settings &conf = ui::conf();
         if (now - s_saver_cycled_at < uint32_t(conf.screensaver_cycle_s) * 1000) return;
         s_saver_cycled_at = now;
         if (conf.screensaver_mode == settings::SaverMode::Tour) tour_next();
@@ -210,7 +211,7 @@ void idle_tick(lv_timer_t *)
             weather_show_city((weather_city() + 1) % weather_city_count(), true);
         return;
     }
-    const settings::Settings conf = settings::get();
+    const settings::Settings &conf = ui::conf();
     if (conf.screensaver_min <= 0 || busy_with_setup()) return;
     const audio::State st = audio::status().state;
     const bool playing = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
