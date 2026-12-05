@@ -13,7 +13,7 @@ The mockup is the visual reference for the LVGL port. Its JS holds logic meant t
 ## Hardware: LCDwiki ES3C40P (ESP32-S3-N16R8)
 
 Pinout source: https://www.lcdwiki.com/4.0inch_ESP32-S3_Display. Things that aren't obvious from the spec:
-- Onboard audio is an **ES8311 codec** (I2S with MCLK, set up over I2C) plus an FM8002E amp whose enable pin (IO1) is **active low**. Use `espressif/esp_codec_dev` for the codec; the standalone `espressif/es8311` component doesn't build on IDF 6.
+- Onboard audio is an **ES8311 codec** (I2S with MCLK, set up over I2C) plus an SC8002B amp (the wiki says FM8002E) whose enable pin (IO1) is **active low**. The wiki pin table names the I2S data lines from the codec side: audio to the codec goes out on **IO8**, IO6 is the mic. Use `espressif/esp_codec_dev` for the codec; the standalone `espressif/es8311` component doesn't build on IDF 6.
 - One I2C bus (IO15/16) is shared by touch (0x38), the codec and the expansion header. IO15/16 are **not** free GPIOs.
 - LCD reset is tied to EN (no GPIO). SD is SDMMC 4-bit, not SPI. Battery ADC is IO9.
 - Free GPIOs: IO2/IO3/IO14 (encoder), IO21. External stereo I2S takes IO21 + UART0 header pins IO43/IO44 (console runs on USB Serial/JTAG).
