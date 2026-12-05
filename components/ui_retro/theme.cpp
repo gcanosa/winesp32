@@ -183,7 +183,7 @@ bool settle(float target, float &lvl, float &peak, float &pv)
 
 void spectrum_tick(lv_timer_t *)
 {
-    if (!s_spectrum) return;
+    if (!s_spectrum || screen_blank()) return;
     const audio::Status st = audio::status();
     if (st.state == audio::State::Paused) return;  // freeze, like the classic players
     const audio::Levels lv = audio::levels();
@@ -662,10 +662,35 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)
         fill(L, a.x1, a.y1, 6, 1, 0x000000);
         fill(L, a.x1, a.y1, 1, 6, 0x000000);
     }, LV_EVENT_DRAW_MAIN, nullptr);
+    if (!text) return b;
     lv_obj_t *l = lv_label_create(b);  // inherits the button's color: green while checked
     lv_label_set_text(l, tr(text).c_str());
     lv_obj_set_style_text_font(l, FONT_SMALL, 0);
     return b;
+}
+
+lv_obj_t *glyph(lv_obj_t *parent, const Glyph &g, int scale)
+{
+    lv_obj_t *o = canvas_obj(parent, g.w * scale, g.h * scale);
+    lv_obj_set_user_data(o, const_cast<Glyph *>(&g));
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
+        lv_obj_t *o = lv_event_get_current_target_obj(e);
+        const Glyph &g = *static_cast<const Glyph *>(lv_obj_get_user_data(o));
+        const lv_area_t a = coords(e);
+        const int s = lv_area_get_height(&a) / g.h;
+        lv_layer_t *L = lv_event_get_layer(e);
+        const lv_color_t c = lv_obj_get_style_text_color(lv_obj_get_parent(o), LV_PART_MAIN);
+        const uint32_t color = uint32_t(c.red) << 16 | uint32_t(c.green) << 8 | c.blue;
+        for (int y = 0; y < g.h; y++)
+            for (int x = 0; x < g.w;) {  // runs of lit pixels as one rect
+                if (!(g.rows[y] >> (g.w - 1 - x) & 1)) { x++; continue; }
+                int n = 1;
+                while (x + n < g.w && (g.rows[y] >> (g.w - 1 - x - n) & 1)) n++;
+                fill(L, a.x1 + x * s, a.y1 + y * s, n * s, s, color);
+                x += n;
+            }
+    }, LV_EVENT_DRAW_MAIN, nullptr);
+    return o;
 }
 
 // ------------------------------------------------------------------------------------------ form rows

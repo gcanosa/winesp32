@@ -315,7 +315,7 @@ void tab_setup()
     segmented(form_row(s_body, "FORMAT"), {"24H", "12H"}, !s.clock_24h, [](int i) {
         settings::update([i](settings::Settings &s) { s.clock_24h = i == 0; });
     });
-    segmented(form_row(s_body, "SCREENSAVER"), {"WEATHER", "CLOCK", "TOUR"}, int(s.screensaver_mode), [](int i) {
+    segmented(form_row(s_body, "SCREENSAVER"), {"WEATHER", "CLOCK", "TOUR", "BLANK"}, int(s.screensaver_mode), [](int i) {
         settings::update([i](settings::Settings &s) { s.screensaver_mode = settings::SaverMode(i); });
     });
 

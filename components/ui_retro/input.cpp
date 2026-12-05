@@ -21,6 +21,7 @@ uint32_t s_down_at, s_last_input;
 int s_steps;
 bool s_click, s_long, s_action_pending;
 bool s_saver;
+bool s_blank;  // the saver is the backlight switched off (the Player's LCD button or the Blank screensaver)
 uint32_t s_saver_cycled_at;
 int s_tour_step;
 lv_obj_t *s_saver_catcher;
@@ -32,7 +33,25 @@ void wake()
     s_last_input = lv_tick_get();
     if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
     s_saver_catcher = nullptr;
+    if (s_blank) {  // back where it was, at the brightness it had
+        s_blank = false;
+        bsp::set_brightness(settings::get().brightness);
+        return;
+    }
     show_tile(0);
+}
+
+// A transparent layer over everything: the tap that wakes the device must not also press a button.
+void start_saver(bool blank)
+{
+    s_saver = true;
+    s_blank = blank;
+    s_saver_cycled_at = lv_tick_get();
+    if (blank) bsp::set_brightness(0);  // not saved: settings keep the brightness to come back to
+    s_saver_catcher = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_saver_catcher);
+    lv_obj_set_size(s_saver_catcher, 480, 320);
+    lv_obj_add_event_cb(s_saver_catcher, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
 }
 
 void run_actions(void *)
@@ -110,6 +129,7 @@ void idle_tick(lv_timer_t *)
 {
     const uint32_t now = lv_tick_get();
     if (s_saver) {
+        if (s_blank) return;
         const settings::Settings conf = settings::get();
         if (now - s_saver_cycled_at < uint32_t(conf.screensaver_cycle_s) * 1000) return;
         s_saver_cycled_at = now;
@@ -127,24 +147,25 @@ void idle_tick(lv_timer_t *)
     if (idle < uint32_t(conf.screensaver_min) * 60000) return;
 
     if (clock_ringing()) return;
+    if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
     nav(conf.screensaver_mode == settings::SaverMode::Clock ? Page::Clock : Page::Weather);  // closes any open submenu
-    s_saver = true;
-    s_saver_cycled_at = now;
+    start_saver(false);
     if (conf.screensaver_mode == settings::SaverMode::Tour) {
         s_tour_step = -1;
         tour_next();
     }
-    // A transparent layer over everything: the tap that wakes the device must not also press a button.
-    s_saver_catcher = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(s_saver_catcher);
-    lv_obj_set_size(s_saver_catcher, 480, 320);
-    lv_obj_add_event_cb(s_saver_catcher, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
 }
 
 }  // namespace
 
 void wake_screensaver() { wake(); }
 bool screensaver_on() { return s_saver; }
+bool screen_blank() { return s_blank; }
+
+void screen_off()
+{
+    if (!s_saver && !clock_ringing()) start_saver(true);
+}
 
 void input_init()
 {

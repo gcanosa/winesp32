@@ -253,6 +253,7 @@ constexpr Pair ES[] = {
     {"Reminder text...", "Texto del recordatorio..."},
     {"Reminder text, shown when it rings", "Texto del recordatorio, se muestra al sonar"},
     {"REMINDER", "RECORDATORIO"},
+    {"BLANK", "NEGRO"},
     {"No alarms yet.", "No hay alarmas."},
     {"New alarm", "Nueva alarma"},
     {"REPEAT", "REPETIR"},

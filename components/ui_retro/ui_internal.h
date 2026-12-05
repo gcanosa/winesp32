@@ -57,7 +57,16 @@ enum class Track : uint8_t { Fill, Level, Green, Seek };
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track::Fill);
 inline constexpr int VSLIDER_KNOB_H = 16;
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot filled from the bottom, steel knob
-lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED
+lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED; text may be null
+// 1-bit pixel-art glyph (rows of bits, MSB = leftmost pixel) drawn at `scale` in its parent's text color, so it follows
+// the button's states like a label would.
+struct Glyph {
+    uint8_t w, h;
+    uint16_t rows[12];
+};
+inline constexpr Glyph GLYPH_HEART = {9, 8, {0xC6, 0x1EF, 0x1FF, 0x1FF, 0xFE, 0x7C, 0x38, 0x10}};
+inline constexpr Glyph GLYPH_MOON = {10, 10, {0x70, 0xC0, 0x1C0, 0x3C0, 0x3C0, 0x3C0, 0x3E0, 0x1FE, 0xFC, 0x78}};
+lv_obj_t *glyph(lv_obj_t *parent, const Glyph &g, int scale);
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);
@@ -119,6 +128,8 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, liv
 lv_obj_t *clock_menu_open();
 void wake_screensaver();
 bool screensaver_on();
+void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)
+bool screen_blank();   // the backlight is off: skip redraws nobody sees
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();

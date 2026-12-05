@@ -14,7 +14,7 @@ namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
-enum class SaverMode : uint8_t { Weather, Clock, Tour };  // Tour: cities, News (with feeds), Clock in turn
+enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off
 
 struct Alarm {
     int hour = 7, minute = 0;
