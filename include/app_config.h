@@ -226,9 +226,10 @@ inline constexpr size_t UPDATE_NOTES_MAX = 1500;            // release notes sho
 
 // ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
 struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // plain ints: header stays host-compilable
-// I2S DMA in internal RAM: 8 x 600 frames x 4 B = 19 KB, 109 ms at 44.1 kHz. It bridges the decoder stalls while
-// internal flash is written (both cores pause; LittleFS data files when there is no SD card). 6 x 480 wasn't enough.
-inline constexpr int I2S_DMA_DESC = 8, I2S_DMA_FRAMES = 600;
+// I2S DMA in internal RAM: 6 x 480 frames x 4 B = 11.5 KB, 65 ms at 44.1 kHz. It was 8 x 600 (19 KB) to bridge flash
+// writes, which paused both cores; with code running from PSRAM (SPIRAM_XIP_FROM_PSRAM) they don't any more. Holds
+// decoded PCM: its time depends on the sample rate, not the stream's bitrate. Raise it again if underruns appear.
+inline constexpr int I2S_DMA_DESC = 6, I2S_DMA_FRAMES = 480;
 inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
 // LVGL on core 0, not with the audio task: drawing on core 1 starved the I2S DMA and cut the sound on every screen
 // switch (underruns ~300 ms after each nav, gone with LVGL on core 0). 8 KB of stack overflowed drawing the Weather card.
