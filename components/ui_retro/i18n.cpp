@@ -121,6 +121,7 @@ constexpr Pair ES[] = {
     {"OFF", "NO"},
     {"DURING PLAYBACK", "AL REPRODUCIR"},
     {"SCREEN OFF", "APAGAR LCD"},
+    {"DIM", "ATENUAR"},
     {"NEVER", "NUNCA"},
     {"CYCLE CITIES", "ROTAR CIUDADES"},
     {"EVERY", "CADA"},

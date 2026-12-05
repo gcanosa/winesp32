@@ -103,6 +103,11 @@ void screensaver_rows(const settings::Settings &s)
     seg(ss, {"OFF", "1", "5", "10", "30"}, index_of({0, 1, 5, 10, 30}, s.screensaver_min, 2),
         [](int i) { set([i](settings::Settings &s) { s.screensaver_min = minutes[i]; }); });
     label(ss, "MIN", LABEL, FONT_SMALL);
+    static const int dim_min[] = {0, 1, 2, 5, 10};
+    lv_obj_t *dim = row("DIM");  // backlight down to app::DIM_BRIGHTNESS first, with or without a screensaver
+    seg(dim, {"OFF", "1", "2", "5", "10"}, index_of({0, 1, 2, 5, 10}, s.dim_min, 0),
+        [](int i) { set([i](settings::Settings &s) { s.dim_min = dim_min[i]; }); });
+    label(dim, "MIN", LABEL, FONT_SMALL);
     static const int off_min[] = {0, 15, 30, 60, 120};
     lv_obj_t *off = row("SCREEN OFF");  // backlight off after this long idle, over any screensaver or playback
     seg(off, {"NEVER", "15", "30", "60", "120"}, index_of({0, 15, 30, 60, 120}, s.display_off_min, 0),

@@ -29,9 +29,34 @@ uint32_t s_saver_cycled_at;
 int s_tour_step;
 lv_obj_t *s_saver_catcher;
 lv_obj_t *s_pc_screen;  // a PC screensaver's screen, shown instead of the cards
+bool s_dim;              // backlight at DIM_BRIGHTNESS after dim_min idle, over whatever is shown (a saver too)
+lv_obj_t *s_dim_catcher;
+
+void wake();
+
+// A transparent layer over everything: the tap that wakes the device must not also press a button.
+lv_obj_t *catcher()
+{
+    lv_obj_t *c = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, 480, 320);
+    lv_obj_add_event_cb(c, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
+    return c;
+}
+
+void undim()
+{
+    if (!s_dim) return;
+    s_dim = false;
+    s_last_input = lv_tick_get();
+    if (s_dim_catcher) lv_obj_delete_async(s_dim_catcher);
+    s_dim_catcher = nullptr;
+    if (!s_blank) bsp::set_brightness(settings::get().brightness);
+}
 
 void wake()
 {
+    undim();
     if (!s_saver) return;
     s_saver = false;
     s_last_input = lv_tick_get();
@@ -52,17 +77,13 @@ void wake()
     show_tile(0);
 }
 
-// A transparent layer over everything: the tap that wakes the device must not also press a button.
 void start_saver(bool blank)
 {
     s_saver = true;
     s_blank = blank;
     s_saver_cycled_at = lv_tick_get();
     if (blank) bsp::set_brightness(0);  // not saved: settings keep the brightness to come back to
-    s_saver_catcher = lv_obj_create(lv_layer_top());
-    lv_obj_remove_style_all(s_saver_catcher);
-    lv_obj_set_size(s_saver_catcher, 480, 320);
-    lv_obj_add_event_cb(s_saver_catcher, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
+    s_saver_catcher = catcher();
 }
 
 void run_actions(void *)
@@ -72,7 +93,7 @@ void run_actions(void *)
     const bool click = s_click, long_press = s_long;
     s_steps = 0;
     s_click = s_long = false;
-    if (s_saver) return wake();
+    if (s_saver || s_dim) return wake();
     if (clock_ringing()) return clock_ring_encoder(steps, click, long_press);
     switch (page()) {
     case Page::Player: player_encoder(steps, click, long_press); break;
@@ -109,7 +130,7 @@ void filter(int &steps, bool &pressed)
         s_steps += menu ? 0 : steps;
         s_click |= click && !lvgl_click;
         s_long |= long_press;
-        if ((s_steps || s_click || s_long || (s_saver && (steps || click))) && !s_action_pending) {
+        if ((s_steps || s_click || s_long || ((s_saver || s_dim) && (steps || click))) && !s_action_pending) {
             s_action_pending = true;
             lv_async_call(run_actions, nullptr);
         }
@@ -171,6 +192,13 @@ void idle_tick(lv_timer_t *)
         wake();  // closes a screensaver first (a PC saver's screen and timers go too)
         s_last_input = last;
         return start_saver(true);
+    }
+    // Nobody around for dim_min: backlight down first; the screensaver (if any) still comes at its own time.
+    if (const int dim = settings::get().dim_min;
+        dim > 0 && !s_dim && !s_blank && idle >= uint32_t(dim) * 60000 && !busy_with_setup() && !clock_ringing()) {
+        s_dim = true;
+        bsp::set_brightness(app::DIM_BRIGHTNESS);  // not saved, like the blank saver
+        s_dim_catcher = catcher();
     }
     if (s_saver) {
         if (s_blank) return;

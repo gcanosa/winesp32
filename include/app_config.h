@@ -81,6 +81,7 @@ inline constexpr int DEFAULT_BRIGHTNESS = 80;          // 0..100
 inline constexpr int LVGL_DRAW_BUF_LINES = 20;         // 2 buffers x 480 x 20 x 2 B, internal DMA RAM (40 left too little internal RAM)
 inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
+inline constexpr int DIM_BRIGHTNESS = 3;               // % after settings.dim_min idle; VERIFY on the panel (too low = black)
 inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
 inline constexpr int DEFAULT_SCREENSAVER_CYCLE_S = 20;  // screensaver step: next city, next card in Tour mode, next NASA photo
 // NASA screensaver: Image of the Day photos, resized by NASA's image server to the screen (~40 KB each), kept only

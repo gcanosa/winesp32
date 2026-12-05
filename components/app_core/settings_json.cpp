@@ -105,6 +105,7 @@ std::string to_json(const Settings &s)
         cJSON_AddItemToArray(cities, o);
     }
     cJSON_AddNumberToObject(r, "screensaver_min", s.screensaver_min);
+    cJSON_AddNumberToObject(r, "dim_min", s.dim_min);
     cJSON_AddNumberToObject(r, "display_off_min", s.display_off_min);
     cJSON_AddBoolToObject(r, "screensaver_during_playback", s.screensaver_during_playback);
     cJSON_AddBoolToObject(r, "screensaver_cycle", s.screensaver_cycle);
@@ -189,6 +190,7 @@ Settings from_json(const char *json)
         if (!city.name.empty()) s.cities.push_back(std::move(city));
     }
     s.screensaver_min = get_int(r, "screensaver_min", d.screensaver_min, 0, 240);
+    s.dim_min = get_int(r, "dim_min", d.dim_min, 0, 240);
     s.display_off_min = get_int(r, "display_off_min", d.display_off_min, 0, 1440);
     s.screensaver_during_playback = get_bool(r, "screensaver_during_playback", d.screensaver_during_playback);
     s.screensaver_cycle = get_bool(r, "screensaver_cycle", d.screensaver_cycle);

@@ -29,6 +29,7 @@ int main()
     s.screensaver_computer = ComputerSaver::Pipes;
     s.screensaver_cycle_s = 60;
     s.display_off_min = 60;
+    s.dim_min = 2;
     s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", "", app::AlarmTone::Buzzer}};
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
