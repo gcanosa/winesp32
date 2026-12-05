@@ -102,6 +102,11 @@ void screensaver_rows(const settings::Settings &s)
     seg(ss, {"OFF", "1", "5", "10", "30"}, index_of({0, 1, 5, 10, 30}, s.screensaver_min, 2),
         [](int i) { set([i](settings::Settings &s) { s.screensaver_min = minutes[i]; }); });
     label(ss, "MIN", LABEL, FONT_SMALL);
+    static const int off_min[] = {0, 15, 30, 60, 120};
+    lv_obj_t *off = row("SCREEN OFF");  // backlight off after this long idle, over any screensaver or playback
+    seg(off, {"NEVER", "15", "30", "60", "120"}, index_of({0, 15, 30, 60, 120}, s.display_off_min, 0),
+        [](int i) { set([i](settings::Settings &s) { s.display_off_min = off_min[i]; }); });
+    label(off, "MIN", LABEL, FONT_SMALL);
     seg(row("SHOW"), {"WEATHER", "CLOCK", "TOUR", "BLANK", "PC"}, int(s.screensaver_mode),
         [](int i) { set([i](settings::Settings &s) { s.screensaver_mode = settings::SaverMode(i); }); });
     seg(row("PC SAVER"), {"MAZE", "PIPES", "STARS", "MATRIX", "RANDOM"}, int(s.screensaver_computer), [](int i) {

@@ -74,6 +74,7 @@ struct Settings {
     bool home_auto_ip = true;
     std::vector<City> cities;  // [0] is home; at most app::MAX_CITIES
     int screensaver_min = app::DEFAULT_SCREENSAVER_MIN;  // 0 = off
+    int display_off_min = 0;  // backlight off after this long idle, whatever is shown (saver or not); 0 = never
     bool screensaver_during_playback = app::DEFAULT_SCREENSAVER_DURING_PLAYBACK;
     bool screensaver_cycle = true;  // Weather mode: rotate through the cities
     int screensaver_cycle_s = app::DEFAULT_SCREENSAVER_CYCLE_S;

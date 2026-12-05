@@ -64,7 +64,7 @@ const LANG = {
     'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO',
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
     'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
-    'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SHOW': 'MOSTRAR', 'Off': 'No',
+    'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SCREEN OFF': 'APAGAR LCD', 'Never': 'Nunca', 'SHOW': 'MOSTRAR', 'Off': 'No',
     'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC',
     '3D maze': 'Laberinto 3D', 'Pipes': 'Tubos', 'Starfield': 'Estrellas', 'Matrix rain': 'Lluvia Matrix', 'Random': 'Al azar', 'API key': 'Clave API', 'API secret': 'Secreto API',
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',

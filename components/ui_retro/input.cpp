@@ -137,6 +137,15 @@ bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag; }
 void idle_tick(lv_timer_t *)
 {
     const uint32_t now = lv_tick_get();
+    const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
+    // Nobody around for display_off_min: backlight off, over a screensaver or the playing player alike.
+    if (const int off = settings::get().display_off_min;
+        off > 0 && !s_blank && idle >= uint32_t(off) * 60000 && !busy_with_setup() && !clock_ringing()) {
+        const uint32_t last = s_last_input;
+        wake();  // closes a screensaver first (a PC saver's screen and timers go too)
+        s_last_input = last;
+        return start_saver(true);
+    }
     if (s_saver) {
         if (s_blank) return;
         const settings::Settings conf = settings::get();
@@ -152,7 +161,6 @@ void idle_tick(lv_timer_t *)
     const audio::State st = audio::status().state;
     const bool playing = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
     if (playing && !conf.screensaver_during_playback) return;
-    const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     if (idle < uint32_t(conf.screensaver_min) * 60000) return;
     screensaver_now();
 }
