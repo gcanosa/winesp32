@@ -267,6 +267,20 @@ void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, u
     }
 }
 
+void waveform(const int16_t *stereo, size_t frames, int8_t *out, size_t points)
+{
+    if (points < 2 || frames < 2 * points) return;
+    const auto mono = [stereo](size_t i) { return (int32_t(stereo[2 * i]) + stereo[2 * i + 1]) / 2; };
+    const size_t span = std::min(frames / 2, SPECTRUM_WINDOW);  // frames shown; the first half is room to trigger
+    size_t start = frames - span;
+    for (size_t i = 1; i + span <= frames; i++)
+        if (mono(i - 1) < 0 && mono(i) >= 0) {
+            start = i;
+            break;
+        }
+    for (size_t k = 0; k < points; k++) out[k] = int8_t(std::clamp<int32_t>(mono(start + k * span / points) >> 8, -128, 127));
+}
+
 // ------------------------------------------------------------------------------------------------ equalizer
 
 void Equalizer::configure(int sample_rate, int preamp_db, const int *bands_db)

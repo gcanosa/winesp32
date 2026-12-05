@@ -24,7 +24,7 @@ int main()
     s.language = "es";
     s.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
     s.clock_skin = ClockSkin::Ticker;
-    s.ticker_palette = 3;
+    s.clock_palette = {1, 0, 2, 3, 0, 1, 7};
     s.screensaver_mode = SaverMode::Tour;
     s.screensaver_cycle_s = 60;
     s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", ""}};
@@ -33,6 +33,7 @@ int main()
     s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
     s.news_refresh_min = 60;
     s.news_mark_new = false;
+    s.news_slides = true;
     s.eq = {true, -3, {5, 3, -2, -4, -1, 2, 5, 6, 6, -12}};
     assert(from_json(to_json(s).c_str()) == s);
 
@@ -53,6 +54,10 @@ int main()
     const Settings e = from_json(R"({"eq_on": true, "eq_preamp": 40, "eq_bands": [20, -20, "x", 4]})");
     assert(e.eq.on && e.eq.preamp == 12 && e.eq.bands[0] == 12 && e.eq.bands[1] == -12 && e.eq.bands[2] == 0);
     assert(e.eq.bands[3] == 4 && e.eq.bands[9] == 0);
+
+    assert(from_json(R"({"ticker_palette": 5})").clock_palette[int(ClockSkin::Ticker)] == 5);  // older settings file
+    const Settings pal = from_json(R"({"clock_palettes": [2, 99, -1, "x"]})");
+    assert(pal.clock_palette[0] == 2 && pal.clock_palette[1] == 15 && pal.clock_palette[2] == 0 && pal.clock_palette[3] == 0);
 
     std::puts("settings_json: OK");
 }

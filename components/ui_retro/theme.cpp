@@ -6,6 +6,7 @@
 
 #include "audio.h"
 #include "bsp.h"
+#include "settings.h"
 #include "ui_internal.h"
 #include "wifi.h"
 
@@ -153,9 +154,29 @@ lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
     return box;
 }
 
-// -------------------------------------------------------------------------------------------- spectrum
+// ------------------------------------------------------------------------------------------ visualizer
+// Spectrum bars, oscilloscope, VU meters or nothing; tapping cycles them (settings.visualizer).
+enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_COUNT };
 float s_lvl[16], s_peak[16], s_pv[16];
+float s_vu[2], s_vu_peak[2], s_vu_pv[2];
+int8_t s_wave[app::SCOPE_POINTS];
+int s_vis;
 lv_obj_t *s_spectrum;
+
+// Fast rise, slow fall, and a peak marker that hangs and then drops: the same for bars and VU meters.
+bool settle(float target, float &lvl, float &peak, float &pv)
+{
+    lvl = std::max(target, lvl * 0.86f);
+    if (lvl < 0.01f) lvl = 0;
+    if (lvl >= peak) {
+        peak = lvl;
+        pv = 0;
+    } else {
+        pv += 0.0025f;
+        peak = std::max(0.0f, peak - pv);
+    }
+    return lvl > 0 || peak > 0;
+}
 
 void spectrum_tick(lv_timer_t *)
 {
@@ -164,20 +185,14 @@ void spectrum_tick(lv_timer_t *)
     if (st.state == audio::State::Paused) return;  // freeze, like the classic players
     const audio::Levels lv = audio::levels();
     const bool live = st.state == audio::State::Playing;
-    bool moving = false;
-    for (int i = 0; i < 16; i++) {
-        const float tgt = live ? lv.bands[i] / 255.0f : 0;
-        s_lvl[i] = std::max(tgt, s_lvl[i] * 0.86f);
-        if (s_lvl[i] < 0.01f) s_lvl[i] = 0;
-        if (s_lvl[i] >= s_peak[i]) {
-            s_peak[i] = s_lvl[i];
-            s_pv[i] = 0;
-        } else {
-            s_pv[i] += 0.0025f;
-            s_peak[i] = std::max(0.0f, s_peak[i] - s_pv[i]);
-        }
-        moving |= s_lvl[i] > 0 || s_peak[i] > 0;
-    }
+    bool moving = false, wave = false;
+    for (int i = 0; i < 16; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
+    bool vu = settle(live ? lv.vu_left / 255.0f : 0, s_vu[0], s_vu_peak[0], s_vu_pv[0]);
+    vu |= settle(live ? lv.vu_right / 255.0f : 0, s_vu[1], s_vu_peak[1], s_vu_pv[1]);
+    for (int i = 0; i < app::SCOPE_POINTS; i++) wave |= (s_wave[i] = live ? lv.wave[i] : 0) != 0;
+    if (s_vis == VIS_SCOPE) moving = wave;
+    if (s_vis == VIS_VU) moving = vu;
+    if (s_vis == VIS_OFF) moving = false;
     static bool was_moving = true;
     if (moving || was_moving) lv_obj_invalidate(s_spectrum);
     was_moving = moving;
@@ -212,18 +227,63 @@ void meter_bar(lv_layer_t *L, int x, int bottom, int w, int h, int H)
     if (h > mid_h) grad_rect(L, x, bottom - h, w, h - mid_h, spectrum_color(float(h) / H), SPEC_MID);
 }
 
-void draw_spectrum(lv_event_t *e)
+void draw_bars(lv_layer_t *L, const lv_area_t &a, int W, int H)
 {
-    lv_layer_t *L = lv_event_get_layer(e);
-    const lv_area_t a = coords(e);
-    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
     const int bar = (W + 2) / 16;  // 12 px pitch at 190 px: 10 px bar + 2 px gap
     for (int i = 0; i < 16; i++) {
         const int x = a.x1 + i * bar, h = int(s_lvl[i] * (H - 2));
         meter_bar(L, x, a.y1 + H, bar - 2, h, H);
         if (s_peak[i] > 0) fill(L, x, a.y1 + H - 2 - int(s_peak[i] * (H - 2)), bar - 2, 2, LABEL);
     }
+}
+
+// Phosphor trace, sample-and-hold style: a 2 px step per point with vertical joins.
+void draw_scope(lv_layer_t *L, const lv_area_t &a, int W, int H)
+{
+    const int mid = a.y1 + H / 2, amp = H / 2 - 2;
+    fill(L, a.x1, mid, W, 1, 0x143A1E);
+    int prev = mid;
+    for (int k = 0; k < app::SCOPE_POINTS; k++) {
+        const int x0 = a.x1 + k * W / app::SCOPE_POINTS, x1 = a.x1 + (k + 1) * W / app::SCOPE_POINTS;
+        const int y = mid - s_wave[k] * amp / 128;
+        if (k) fill(L, x0, std::min(prev, y), 2, std::abs(prev - y) + 2, GREEN);
+        fill(L, x0, y, x1 - x0, 2, GREEN);
+        prev = y;
+    }
+}
+
+// Two LED meters, L over R: 24 segments from green to red, unlit ones faint, the peak segment held.
+void draw_vu(lv_layer_t *L, const lv_area_t &a, int W, int H)
+{
+    constexpr int SEGS = 24, LABEL_W = 12;
+    const int pitch = (W - LABEL_W) / SEGS, bar_h = H / 4;
+    for (int ch = 0; ch < 2; ch++) {
+        const int y = a.y1 + H / 8 + ch * H / 2;
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.color = rgb(LABEL);
+        d.font = FONT_SMALL;
+        d.text = ch ? "R" : "L";
+        const lv_area_t t = {a.x1, y + (bar_h - 10) / 2, a.x1 + LABEL_W - 1, y + bar_h};
+        lv_draw_label(L, &d, &t);
+        const int lit = int(s_vu[ch] * SEGS + 0.5f), peak = int(s_vu_peak[ch] * SEGS + 0.5f) - 1;
+        for (int i = 0; i < SEGS; i++) {
+            const uint32_t c = spectrum_color(float(i) / (SEGS - 1));
+            fill(L, a.x1 + LABEL_W + i * pitch, y, pitch - 2, bar_h, i < lit || i == peak ? c : lerp(LCD, c, 0.12f));
+        }
+    }
+}
+
+void draw_spectrum(lv_event_t *e)
+{
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    if (s_vis != VIS_VU)
+        for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
+    if (s_vis == VIS_SPECTRUM) draw_bars(L, a, W, H);
+    else if (s_vis == VIS_SCOPE) draw_scope(L, a, W, H);
+    else if (s_vis == VIS_VU) draw_vu(L, a, W, H);
 }
 
 // ------------------------------------------------------------------------------------------ sliders
@@ -661,6 +721,13 @@ lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h)
     lv_obj_set_style_bg_opa(s_spectrum, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_spectrum, rgb(LCD), 0);
     lv_obj_add_event_cb(s_spectrum, draw_spectrum, LV_EVENT_DRAW_MAIN, nullptr);
+    s_vis = settings::get().visualizer % VIS_COUNT;
+    lv_obj_set_clickable(s_spectrum, true);
+    lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) {
+        s_vis = (s_vis + 1) % VIS_COUNT;
+        settings::update([](settings::Settings &st) { st.visualizer = s_vis; });
+        lv_obj_invalidate(s_spectrum);
+    }, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) { s_spectrum = nullptr; }, LV_EVENT_DELETE, nullptr);
     static lv_timer_t *timer = lv_timer_create(spectrum_tick, 33, nullptr);
     (void)timer;

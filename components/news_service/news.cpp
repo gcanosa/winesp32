@@ -9,6 +9,8 @@
 
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "net.h"
 #include "news.h"
 #include "news_logic.h"
@@ -42,12 +44,22 @@ void save()
         std::lock_guard lock(s_mutex);
         text = to_json(s_items, s_known);
     }
-    storage::write(CACHE, text);
+    // Writing internal flash pauses both cores for the whole write (0.3-0.8 s, an audible gap), and the cache only
+    // saves a few seconds of fetching after a reboot: on the SD card only, and only when something changed.
+    if (!storage::on_sd()) return;
+    static size_t saved_hash;
+    const size_t h = std::hash<std::string>{}(text);
+    if (h == saved_hash) return;
+    if (storage::write(CACHE, text)) saved_hash = h;
 }
 
 bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &error)
 {
-    const net::Response r = net::get(url, app::NEWS_FEED_MAX_BYTES, HEADERS);
+    net::Response r = net::get(url, app::NEWS_FEED_MAX_BYTES, HEADERS);
+    if (r.status == 0) {  // no connection (busy TLS at boot, a Wi-Fi hiccup): one more try before reporting it
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        r = net::get(url, app::NEWS_FEED_MAX_BYTES, HEADERS);
+    }
     if (!r.ok()) {
         error = r.error.empty() ? "HTTP " + std::to_string(r.status) : r.error;
         return false;
@@ -64,9 +76,8 @@ bool configured(const settings::Settings &conf, const std::string &url)
     return std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [&](const settings::NewsFeed &f) { return f.url == url; });
 }
 
-void fetch_all()
+void fetch_feeds()
 {
-    s_queued = false;
     if (wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
     const settings::Settings conf = settings::get();
     const time_t now = time(nullptr);
@@ -109,6 +120,13 @@ void fetch_all()
     }
     save();
     s_last_fetch_us = esp_timer_get_time();
+}
+
+// Cleared when done, not when started: the minute tick would queue a second fetch while the first one runs.
+void fetch_all()
+{
+    fetch_feeds();
+    s_queued = false;
 }
 
 void queue_fetch()
@@ -227,7 +245,7 @@ void mark_viewed()
         for (Item &it : s_items) changed |= std::exchange(it.fresh, false);
         if (changed) s_revision++;
     }
-    if (changed) net::post(save);
+    // ponytail: not saved here (a flash write is an audible gap); the next fetch saves the cleared marks
 }
 
 std::string age(int64_t t)

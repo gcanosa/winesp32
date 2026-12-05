@@ -63,7 +63,8 @@ struct Settings {
     std::string timezone;      // POSIX TZ string; "" = automatic (home city's UTC offset)
     ClockSkin clock_skin = ClockSkin::Nixie;
     bool clock_24h = true;
-    int ticker_palette = 0;  // Ticker face colors, cycled by tapping its time (index into the face's palette list)
+    std::array<int, 7> clock_palette{};  // per ClockSkin: color scheme, cycled by tapping the face
+    int visualizer = 0;      // Player visualizer, cycled by tapping it: 0 spectrum, 1 oscilloscope, 2 VU meters, 3 off
     std::vector<Alarm> alarms;  // at most app::MAX_ALARMS
     // weather + screensaver
     bool fahrenheit = false;
@@ -80,6 +81,7 @@ struct Settings {
     int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;
     int news_max_items = app::DEFAULT_NEWS_MAX_ITEMS;
     bool news_mark_new = app::DEFAULT_NEWS_MARK_NEW;
+    bool news_slides = false;  // News card: one headline at a time, rotating, instead of the list
     // podcasts (Podcast Index API is free but needs a key pair)
     std::string podcast_index_key;
     std::string podcast_index_secret;

@@ -34,6 +34,7 @@ struct Status {
 struct Levels {
     uint8_t bands[app::SPECTRUM_BANDS];  // 0..255, log-spaced 50 Hz..16 kHz
     uint8_t vu_left, vu_right;           // 0..255 (-60..0 dBFS)
+    int8_t wave[app::SCOPE_POINTS];      // mono waveform for the oscilloscope, -128..127
 };
 
 esp_err_t init();  // after bsp::init() (I2C bus) and settings::init() (output, volume, ring size)

@@ -636,6 +636,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
             to_stereo(samples, frames, info.channel, downmix, stereo);
             eq.process(stereo.data(), frames);
             analyze(stereo.data(), frames, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
+            waveform(stereo.data(), frames, lv.wave, app::SCOPE_POINTS);
             apply_volume(stereo);
             output::write(stereo.data(), frames);
             frames_played += frames;

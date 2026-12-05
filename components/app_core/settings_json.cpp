@@ -67,7 +67,9 @@ std::string to_json(const Settings &s)
     cJSON_AddStringToObject(r, "timezone", s.timezone.c_str());
     cJSON_AddStringToObject(r, "clock_skin", SKIN_NAMES[int(s.clock_skin)]);
     cJSON_AddBoolToObject(r, "clock_24h", s.clock_24h);
-    cJSON_AddNumberToObject(r, "ticker_palette", s.ticker_palette);
+    cJSON *pal = cJSON_AddArrayToObject(r, "clock_palettes");
+    for (int p : s.clock_palette) cJSON_AddItemToArray(pal, cJSON_CreateNumber(p));
+    cJSON_AddNumberToObject(r, "visualizer", s.visualizer);
     cJSON *alarms = cJSON_AddArrayToObject(r, "alarms");
     for (const Alarm &a : s.alarms) {
         cJSON *o = cJSON_CreateObject();
@@ -107,6 +109,7 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "news_refresh_min", s.news_refresh_min);
     cJSON_AddNumberToObject(r, "news_max_items", s.news_max_items);
     cJSON_AddBoolToObject(r, "news_mark_new", s.news_mark_new);
+    cJSON_AddBoolToObject(r, "news_slides", s.news_slides);
     cJSON_AddStringToObject(r, "podcast_index_key", s.podcast_index_key.c_str());
     cJSON_AddStringToObject(r, "podcast_index_secret", s.podcast_index_secret.c_str());
 
@@ -146,7 +149,15 @@ Settings from_json(const char *json)
     if (s.timezone.size() > 63) s.timezone = d.timezone;
     s.clock_skin = get_enum(r, "clock_skin", d.clock_skin, SKIN_NAMES);
     s.clock_24h = get_bool(r, "clock_24h", d.clock_24h);
-    s.ticker_palette = get_int(r, "ticker_palette", 0, 0, 15);
+    s.clock_palette[int(ClockSkin::Ticker)] = get_int(r, "ticker_palette", 0, 0, 15);  // before clock_palettes existed
+    size_t pi = 0;
+    const cJSON *pal;
+    cJSON_ArrayForEach(pal, cJSON_GetObjectItemCaseSensitive(r, "clock_palettes"))
+    {
+        if (pi == s.clock_palette.size()) break;
+        s.clock_palette[pi++] = cJSON_IsNumber(pal) ? std::clamp(pal->valueint, 0, 15) : 0;
+    }
+    s.visualizer = get_int(r, "visualizer", 0, 0, 3);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
     {
@@ -178,6 +189,7 @@ Settings from_json(const char *json)
     s.news_refresh_min = get_int(r, "news_refresh_min", d.news_refresh_min, 15, 120);
     s.news_max_items = get_int(r, "news_max_items", d.news_max_items, 10, 50);
     s.news_mark_new = get_bool(r, "news_mark_new", d.news_mark_new);
+    s.news_slides = get_bool(r, "news_slides", d.news_slides);
     s.podcast_index_key = get_str(r, "podcast_index_key", d.podcast_index_key);
     s.podcast_index_secret = get_str(r, "podcast_index_secret", d.podcast_index_secret);
     return s;

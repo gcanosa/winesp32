@@ -1,3 +1,4 @@
+#include <atomic>
 // I2S output. One driver for both pin sets in board_config.h; the onboard set adds MCLK and the ES8311 codec.
 // The channel is (re)configured when a track starts with a different output or sample rate.
 #include "output.h"
@@ -14,6 +15,7 @@
 
 namespace audio::output {
 namespace {
+std::atomic<uint32_t> s_underruns;  // DMA ran dry: logged on the next write
 
 const char *TAG = "audio_out";
 i2s_chan_handle_t s_tx;
@@ -78,10 +80,13 @@ esp_err_t open_channel(app::AudioOutput output, uint32_t rate)
     }
 
     i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    chan.dma_desc_num = 6;
-    chan.dma_frame_num = 480;      // 6 x 480 frames = 65 ms at 44.1 kHz
+    chan.dma_desc_num = app::I2S_DMA_DESC;
+    chan.dma_frame_num = app::I2S_DMA_FRAMES;
     chan.auto_clear_after_cb = true;  // play silence on underrun / pause instead of repeating the last buffer
     ESP_RETURN_ON_ERROR(i2s_new_channel(&chan, &s_tx, nullptr), TAG, "new channel");
+    i2s_event_callbacks_t cbs = {};
+    cbs.on_send_q_ovf = [](i2s_chan_handle_t, i2s_event_data_t *, void *) -> bool { s_underruns++; return false; };
+    i2s_channel_register_event_callback(s_tx, &cbs, nullptr);
 
     i2s_std_config_t std = {};
     std.clk_cfg.sample_rate_hz = rate;
@@ -153,6 +158,8 @@ void write(const int16_t *stereo, size_t frames)
     if (!s_tx) return;
     if (!s_amp_on) set_amp(true);  // after the first real samples, so the amp doesn't pop on noise
     size_t written;
+    static uint32_t seen;
+    if (s_underruns != seen) { ESP_LOGW(TAG, "I2S underrun x%lu", (unsigned long)(s_underruns - seen)); seen = s_underruns; }
     i2s_channel_write(s_tx, stereo, frames * 4, &written, portMAX_DELAY);
 }
 

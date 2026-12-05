@@ -46,6 +46,7 @@ inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chain
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
+inline constexpr int SCOPE_POINTS = 64;  // oscilloscope trace: waveform samples per refresh
 // Graphic equalizer: ten classic bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
 inline constexpr int EQ_BANDS = 10;
 inline constexpr int EQ_FREQS[EQ_BANDS] = {60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000};
@@ -155,6 +156,7 @@ inline constexpr bool DEFAULT_NEWS_MARK_NEW = true;    // NEW badge on headlines
 inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download; a cut-off feed still yields its first items
 inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
+inline constexpr uint32_t NEWS_SLIDE_MS = 9000;          // News card slides: time on each headline
 
 // ---------------------------------------------------------------- storage
 inline constexpr char SD_MOUNT[] = "/sdcard";
@@ -172,6 +174,9 @@ inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services a
 
 // ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
 struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // plain ints: header stays host-compilable
+// I2S DMA in internal RAM: 8 x 600 frames x 4 B = 19 KB, 109 ms at 44.1 kHz. It bridges the decoder stalls while
+// internal flash is written (both cores pause; LittleFS data files when there is no SD card). 6 x 480 wasn't enough.
+inline constexpr int I2S_DMA_DESC = 8, I2S_DMA_FRAMES = 600;
 inline constexpr TaskCfg TASK_AUDIO  {"audio",  8192, 10, 1};  // decode + I2S write
 inline constexpr TaskCfg TASK_LVGL   {"lvgl",  16384,  4, 1};  // 8 KB overflowed drawing the Weather card
 inline constexpr TaskCfg TASK_STREAM {"stream", 8192,  8, 0};  // HTTP(S) reader -> ring buffer

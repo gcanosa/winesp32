@@ -121,6 +121,19 @@ static void test_spectrum()
     analyze(silence.data(), 1024, 2, rate, quiet);
     for (uint8_t b : quiet.bands) assert(b == 0);
 
+    // Scope: a 1 kHz tone in both channels, triggered on a rising zero crossing.
+    std::vector<int16_t> tone(1152 * 2);
+    for (size_t i = 0; i < 1152; i++) tone[2 * i] = tone[2 * i + 1] = int16_t(-30000 * std::sin(2 * M_PI * 1000.0 * i / rate));
+    int8_t wave[64] = {};
+    waveform(tone.data(), 1152, wave, 64);
+    assert(wave[0] >= 0 && wave[0] < 20 && wave[1] > wave[0]);  // starts at the crossing, going up
+    int top = 0;
+    for (int8_t w : wave) top = std::max<int>(top, w);
+    assert(top > 100);                                          // full amplitude reaches the edge
+    int8_t untouched[64] = {7};
+    waveform(tone.data(), 100, untouched, 64);                  // too short: left alone
+    assert(untouched[0] == 7);
+
     assert(volume_gain_q15(0) == 0 && volume_gain_q15(100) == 32768 && volume_gain_q15(50) == 8192);
     assert(volume_gain_q15(150) == 32768);
 }

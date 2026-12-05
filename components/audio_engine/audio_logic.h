@@ -71,6 +71,11 @@ inline constexpr size_t SPECTRUM_WINDOW = 512;  // frames analyzed per call
 void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, uint8_t *bands, uint8_t &vu_left,
              uint8_t &vu_right);
 
+// Oscilloscope trace: `points` samples of the mono mix of interleaved stereo, spread over up to SPECTRUM_WINDOW
+// frames and starting at a rising zero crossing when there is one, so a steady tone stands still. Leaves `out`
+// alone when the block is too short.
+void waveform(const int16_t *stereo, size_t frames, int8_t *out, size_t points);
+
 // Graphic equalizer (app::EQ_FREQS, peaking biquads, RBJ cookbook) on interleaved stereo, in place. Bands at 0 dB
 // and bands too close to Nyquist are skipped; with everything flat the samples pass through untouched.
 class Equalizer {

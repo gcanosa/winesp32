@@ -1,5 +1,7 @@
 // News card (third tileview column): the newest headlines from every feed, by publication date, styled like the
 // classic playlist. Knob: move the selection; press: open the story; long press: back to the player.
+// Slides (settings.news_slides, the footer button switches): one headline at a time with its summary, moving on every
+// NEWS_SLIDE_MS with a slide-and-fade; the knob steps through them, a tap or a press opens the story.
 // The story is a submenu screen: title, source, age and summary on the left, a QR code of the link on the right (scan
 // it to read the article on a phone), Prev / Next to page through without going back.
 #include <algorithm>
@@ -17,6 +19,12 @@ uint32_t s_shown_rev = ~0u;
 lv_obj_t *s_tile, *s_title, *s_list, *s_footer;
 int s_sel;
 bool s_viewing;  // the card (or a story) is on screen; leaving it clears the NEW marks
+
+lv_obj_t *s_slides, *s_slide_body, *s_slide_bar, *s_slide_pos;
+int s_slide;
+uint32_t s_slide_at;
+lv_anim_t *s_slide_anim;
+bool s_slides_on;
 
 int s_story;
 lv_obj_t *s_text, *s_side, *s_pos;
@@ -88,6 +96,114 @@ void empty_state(const char *big, const char *small)
     lv_label_set_long_mode(s, LV_LABEL_LONG_MODE_WRAP);
 }
 
+// ----------------------------------------------------------------------------------------------- slides
+constexpr int SLIDE_W = 470, SLIDE_BAR_W = 380, SLIDE_SHIFT = 60;
+
+void fill_slide()
+{
+    lv_obj_clean(s_slide_body);
+    lv_obj_set_width(s_slide_bar, 0);
+    lv_label_set_text(s_slide_pos, "");
+    if (s_items.empty()) {
+        lv_obj_t *t = label(s_slide_body, "NO HEADLINES", AMBER, FONT_BIG);
+        lv_obj_set_style_pad_top(t, 80, 0);
+        return;
+    }
+    s_slide = std::clamp(s_slide, 0, int(s_items.size()) - 1);
+    const news::Item &it = s_items[s_slide];
+    lv_obj_t *head = hbox(s_slide_body, 6);
+    lv_obj_t *meta = label(head, meta_line(it).c_str(), LABEL, FONT_SMALL);
+    lv_label_set_recolor(meta, true);
+    if (settings::get().news_mark_new && it.fresh) new_badge(head);
+    lv_obj_t *title = lv_label_create(s_slide_body);
+    lv_label_set_text(title, it.title.c_str());
+    lv_obj_set_style_text_font(title, FONT_BIG, 0);
+    lv_obj_set_style_text_color(title, rgb(GREEN), 0);
+    lv_obj_set_style_text_line_space(title, 4, 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_size(title, SLIDE_W - 24, 4 * (lv_font_get_line_height(FONT_BIG) + 4));  // up to four lines
+    if (!it.summary.empty()) {
+        lv_obj_t *sum = lv_label_create(s_slide_body);
+        lv_label_set_text(sum, it.summary.c_str());
+        lv_obj_set_style_text_font(sum, FONT_UI, 0);
+        lv_obj_set_style_text_color(sum, rgb(LABEL), 0);
+        lv_obj_set_style_text_line_space(sum, 2, 0);
+        lv_label_set_long_mode(sum, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_width(sum, SLIDE_W - 24);
+        lv_obj_set_flex_grow(sum, 1);
+    }
+    lv_label_set_text_fmt(s_slide_pos, "%d / %d", s_slide + 1, int(s_items.size()));
+    s_slide_at = lv_tick_get();
+}
+
+// Out to the left and fading (first half), the next headline in from the right (second half).
+void slide_to(int index)
+{
+    if (s_items.empty() || s_slide_anim) return;
+    const int n = int(s_items.size());
+    index = (index % n + n) % n;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_slide_body);
+    lv_anim_set_values(&a, 0, 512);
+    lv_anim_set_duration(&a, 520);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_set_user_data(&a, reinterpret_cast<void *>(uintptr_t(index)));
+    lv_anim_set_custom_exec_cb(&a, [](lv_anim_t *a, int32_t v) {
+        auto *o = static_cast<lv_obj_t *>(a->var);
+        if (v >= 256 && s_slide != int(uintptr_t(lv_anim_get_user_data(a)))) {
+            s_slide = int(uintptr_t(lv_anim_get_user_data(a)));
+            fill_slide();
+        }
+        const int t = v < 256 ? v : 512 - v;  // 0 = in place, 256 = gone
+        lv_obj_set_style_translate_x(o, (v < 256 ? -1 : 1) * t * SLIDE_SHIFT / 256, 0);
+        lv_obj_set_style_opa(o, lv_opa_t(255 - std::min(t, 255)), 0);
+    });
+    lv_anim_set_completed_cb(&a, [](lv_anim_t *) { s_slide_anim = nullptr; });
+    s_slide_anim = lv_anim_start(&a);
+}
+
+void slides_build(lv_obj_t *tile)
+{
+    s_slides = panel(tile, 5, 29, SLIDE_W, 260, Bevel::Sunken, 2);
+    lv_obj_add_flag(s_slides, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_slides, [](lv_event_t *) {
+        if (s_items.empty()) return;
+        select(s_slide, false);
+        story_open(s_slide);
+    }, LV_EVENT_CLICKED, nullptr);
+    s_slide_body = box(s_slides, 10, 8, SLIDE_W - 20, 222);
+    lv_obj_set_flex_flow(s_slide_body, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_slide_body, 8, 0);
+    lv_obj_remove_flag(s_slide_body, LV_OBJ_FLAG_CLICKABLE);  // taps go to the panel
+    lv_obj_t *track = box(s_slides, 10, 240, SLIDE_BAR_W, 4);  // time left on this headline
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(track, rgb(0x14141F), 0);
+    s_slide_bar = box(track, 0, 0, 0, 4);
+    lv_obj_set_style_bg_opa(s_slide_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_slide_bar, rgb(GREEN), 0);
+    s_slide_pos = label(s_slides, "", AMBER, FONT_SMALL);
+    lv_obj_align(s_slide_pos, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
+    lv_timer_create([](lv_timer_t *) {  // the progress bar, and the next slide when it's full
+        if (s_slide_anim) return;
+        if (!s_slides_on || page() != Page::News || s_items.empty()) {
+            s_slide_at = lv_tick_get();  // coming back to the card: a full turn on the headline shown
+            return;
+        }
+        const uint32_t el = lv_tick_elaps(s_slide_at);
+        const int w = int(std::min<uint32_t>(el, app::NEWS_SLIDE_MS) * SLIDE_BAR_W / app::NEWS_SLIDE_MS);
+        if (lv_obj_get_width(s_slide_bar) != w) lv_obj_set_width(s_slide_bar, w);
+        if (el >= app::NEWS_SLIDE_MS) slide_to(s_slide + 1);
+    }, 100, nullptr);
+}
+
+void show_mode()
+{
+    const bool slides = s_slides_on;
+    lv_obj_set_flag(s_list, LV_OBJ_FLAG_HIDDEN, slides);
+    lv_obj_set_flag(s_slides, LV_OBJ_FLAG_HIDDEN, !slides);
+}
+
 void rebuild()
 {
     s_shown_rev = news::revision();
@@ -114,8 +230,17 @@ void rebuild()
     if (marks) lv_label_set_text_fmt(pill(s_footer, "NEW"), "%d", fresh);
     lv_obj_t *spacer = box(s_footer, 0, 0, 1, 1);
     lv_obj_set_flex_grow(spacer, 1);
+    lv_obj_t *mode = button(s_footer, s_slides_on ? LV_SYMBOL_LIST " List" : LV_SYMBOL_PLAY " Slides", 76, 20, FONT_SMALL);
+    lv_obj_add_event_cb(mode, [](lv_event_t *) {
+        s_slides_on = !s_slides_on;
+        settings::update([on = s_slides_on](settings::Settings &s) { s.news_slides = on; });
+        s_slide_at = lv_tick_get();
+        rebuild();
+    }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *refresh = button(s_footer, LV_SYMBOL_REFRESH " Refresh", 76, 20, FONT_SMALL);
     lv_obj_add_event_cb(refresh, [](lv_event_t *) { news::refresh(); }, LV_EVENT_CLICKED, nullptr);
+    if (!s_slide_anim) fill_slide();
+    show_mode();
 }
 
 // ------------------------------------------------------------------------------------------------ story
@@ -218,6 +343,8 @@ void news_build(lv_obj_t *tile)
     s_title = titlebar(tile, "WINESP NEWS", Page::News);
     s_list = list(tile, 5, 29, 470, 260);
     lv_obj_set_style_pad_all(s_list, 2, 0);
+    s_slides_on = settings::get().news_slides;
+    slides_build(tile);
     s_footer = hbox(tile, 4);
     lv_obj_set_pos(s_footer, 5, 294);
     lv_obj_set_width(s_footer, 470);
@@ -244,8 +371,13 @@ void news_rebuild()
 
 void news_encoder(int steps, bool click, bool long_press)
 {
-    if (steps) select(s_sel + steps, true);
-    if (click) story_open(s_sel);
+    if (s_slides_on) {
+        if (steps) slide_to(s_slide + steps);
+        if (click && !s_items.empty()) select(s_slide, false), story_open(s_slide);
+    } else {
+        if (steps) select(s_sel + steps, true);
+        if (click) story_open(s_sel);
+    }
     if (long_press) show_tile(0);
 }
 

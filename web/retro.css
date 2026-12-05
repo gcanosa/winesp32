@@ -41,6 +41,7 @@
   -webkit-user-select: none;
 }
 .wa button { font: inherit; color: inherit; margin: 0; }
+.wa input, .wa textarea { user-select: text; -webkit-user-select: text; }  /* Safari won't type into user-select: none */
 
 /* ---- 3D bevels ---- */
 .raised { background: var(--chassis); border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi); }

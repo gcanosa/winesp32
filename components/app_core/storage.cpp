@@ -34,6 +34,7 @@ void init()
 }
 
 bool lfs_mounted() { return s_lfs; }
+bool on_sd() { return bsp::sd_mounted(); }
 
 std::string read(const char *name)
 {

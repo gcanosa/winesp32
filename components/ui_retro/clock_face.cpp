@@ -7,7 +7,8 @@
 //   Analog:  railway-style dial with a sweeping red second hand, next to a tear-off calendar page
 //   Ticker:  red LED sign: time, date and weather, exchange rates with their daily change, and the newest
 //            headlines scrolling below (needs news feeds)
-// A face redraws only when what it shows changes: the flip animation, the second hand's dial and the ticker strip
+// Tapping a face cycles its color schemes (settings.clock_palette, one index per skin; the Ticker only takes taps
+// on its time and date). A face redraws only when what it shows changes: the flip animation, the second hand's dial and the ticker strip
 // are the only parts that redraw more often than once a minute.
 #include <cstring>
 #include <ctime>
@@ -108,12 +109,20 @@ template <typename Color> int seg(lv_layer_t *L, int x, int y, int h, const char
 }
 int seg_width(const char *s, int h) { return art::seg7(s, h, [](int, int, int, int, bool) {}); }
 
-uint32_t rainbow(float t)  // magenta -> red -> orange -> yellow -> mint, like an RGB wall clock
+// LED skin: the digits and backlight run through five color stops, left to right.
+constexpr uint32_t LED_STOPS[][5] = {
+    {0xD030FF, 0xFF2A6A, 0xFF7A2A, 0xF4E86A, 0x5AF0B4},  // rainbow, like an RGB wall clock
+    {0xFF1A1A, 0xFF4A10, 0xFF8A10, 0xFFC020, 0xFFF080},  // fire
+    {0x7A5CFF, 0x3C8CFF, 0x2CC8FF, 0x5AF0F0, 0xD8FFFF},  // ice
+    {0x2CFF7A, 0x2CF0C0, 0x2CC8F0, 0x3C8CFF, 0x8A6CFF},  // aurora
+    {0xFF2AD0, 0xD030FF, 0x9A4AFF, 0x5A6AFF, 0x2CC8FF},  // synthwave
+};
+uint32_t rainbow(int palette, float t)
 {
-    static constexpr uint32_t STOPS[] = {0xD030FF, 0xFF2A6A, 0xFF7A2A, 0xF4E86A, 0x5AF0B4};
+    const uint32_t *stops = LED_STOPS[palette % std::size(LED_STOPS)];
     t = std::clamp(t, 0.0f, 1.0f) * 4;
     const int i = std::min(3, int(t));
-    return lerp(STOPS[i], STOPS[i + 1], t - i);
+    return lerp(stops[i], stops[i + 1], t - i);
 }
 
 std::string date_text(const Face &f)  // "THU 4 DEC"
@@ -129,6 +138,7 @@ std::string hhmm(const Face &f) { return std::string(f.digits, 2) + ":" + std::s
 // --------------------------------------------------------------------------------------------- skins
 void draw_led(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
+    const auto rainbow = [&f](float t) { return ui::rainbow(f.palette, t); };
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
     rect(L, a.x1, a.y1, W, H, 0x121214);
     const int px = a.x1 + 10, py = a.y1 + 12, pw = W - 20, ph = H - 24;
@@ -146,16 +156,16 @@ void draw_led(lv_layer_t *L, const lv_area_t &a, const Face &f)
     static const char *const DAYS[] = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
     for (int i = 0; i < 7; i++) {
         const bool today = f.valid && (f.now.tm_wday + 6) % 7 == i;
-        text(L, px + 8, py + 8 + i * 25, 44, tr(DAYS[i]).c_str(), FONT_UI, today ? 0xE040FF : 0x3A1F44);
+        text(L, px + 8, py + 8 + i * 25, 44, tr(DAYS[i]).c_str(), FONT_UI, today ? rainbow(0) : lerp(0x050506, rainbow(0), 0.22f));
     }
     const int th = 84, tx = px + 58, ty = py + (ph - th) / 2, tw = seg_width("88:88", th);
-    seg(L, tx, ty, th, hhmm(f).c_str(), 0x1A0E14, [&](int sx) { return rainbow(0.02f + 0.62f * sx / tw); });
+    seg(L, tx, ty, th, hhmm(f).c_str(), lerp(0x050506, rainbow(0.3f), 0.08f), [&](int sx) { return rainbow(0.02f + 0.62f * sx / tw); });
     if (!f.h24 && f.valid) text(L, tx, ty - 18, 40, f.pm ? "PM" : "AM", FONT_SMALL, rainbow(0.1f));
 
     const int rx = tx + tw + 18, rw = px + pw - rx - 6;
-    const uint32_t mint = rainbow(1);
+    const uint32_t mint = rainbow(1), mint_ghost = lerp(0x050506, mint, 0.08f);
     if (!f.temp.empty()) {
-        const int w = seg(L, rx, py + 14, 34, f.temp.c_str(), 0x0C1A14, [&](int) { return mint; });
+        const int w = seg(L, rx, py + 14, 34, f.temp.c_str(), mint_ghost, [&](int) { return mint; });
         text(L, rx + w + 4, py + 12, 30, f.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C", FONT_UI, mint);
     }
     if (!f.next_alarm.empty()) text(L, rx, py + 66, rw, (LV_SYMBOL_BELL " " + f.next_alarm).c_str(), FONT_UI, mint);
@@ -164,17 +174,28 @@ void draw_led(lv_layer_t *L, const lv_area_t &a, const Face &f)
         const bool dm = language() != 0;  // day first everywhere but English
         snprintf(date, sizeof date, "%d.%02d", dm ? f.now.tm_mday : f.now.tm_mon + 1, dm ? f.now.tm_mon + 1 : f.now.tm_mday);
     }
-    seg(L, rx, py + 96, 34, date, 0x0C1A14, [&](int) { return mint; });
+    seg(L, rx, py + 96, 34, date, mint_ghost, [&](int) { return mint; });
 }
+
+struct LcdColors {
+    uint32_t top, bottom, ink, ghost, rule;
+};
+constexpr LcdColors LCD_PALETTES[] = {
+    {0xD0D5CA, 0xB9BFB3, 0x1C1F1C, 0xB0B6AA, 0x9AA095},  // grey reflective
+    {0xC4DC7A, 0xA8C25C, 0x1A2A0C, 0xAAC26C, 0x90A852},  // green backlight
+    {0xF4CA6C, 0xDCAC46, 0x2E1E06, 0xD8B05A, 0xC49A40},  // amber backlight
+    {0x2E62D4, 0x1C3C9A, 0xEAF2FF, 0x3C6CD6, 0x6A90E8},  // blue negative: light digits
+};
 
 void draw_lcd(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    constexpr uint32_t INK = 0x1C1F1C, GHOST = 0xB0B6AA;
+    const LcdColors &c = LCD_PALETTES[f.palette % std::size(LCD_PALETTES)];
+    const uint32_t INK = c.ink, GHOST = c.ghost;
     grad(L, a.x1, a.y1, W, H, 0x1A1A1C, 0x0C0C0E, 12);                     // bezel
     const int x = a.x1 + 10, y = a.y1 + 10, w = W - 20, h = H - 20;
-    grad(L, x, y, w, h, 0xD0D5CA, 0xB9BFB3, 4);                            // reflective LCD
-    const auto ink = [](int) { return INK; };
+    grad(L, x, y, w, h, c.top, c.bottom, 4);                               // reflective LCD
+    const auto ink = [INK](int) { return INK; };
     if (!f.h24 && f.valid) text(L, x + 10, y + 14, 30, f.pm ? "PM" : "AM", FONT_UI, INK);
     seg(L, x + 36, y + 18, 88, hhmm(f).c_str(), GHOST, ink);  // 250 px wide: ends 30 px before the readouts
     const int rx = x + w - 130;
@@ -182,7 +203,7 @@ void draw_lcd(lv_layer_t *L, const lv_area_t &a, const Face &f)
     text(L, rx + tw + 3, y + 14, 24, f.fahrenheit ? "\xC2\xB0" "F" : "\xC2\xB0" "C", FONT_UI, INK);
     const int hw = seg(L, rx, y + 70, 36, f.humidity.empty() ? "--" : f.humidity.c_str(), GHOST, ink);
     text(L, rx + hw + 3, y + 90, 24, "%", FONT_UI, INK);
-    rect(L, x + 8, y + 136, w - 16, 1, 0x9AA095);                          // printed divider
+    rect(L, x + 8, y + 136, w - 16, 1, c.rule);                            // printed divider
     char date[40] = "----------";
     if (f.valid) snprintf(date, sizeof date, "%04d-%02d-%02d", f.now.tm_year + 1900, f.now.tm_mon + 1, f.now.tm_mday);
     seg(L, x + 14, y + 150, 28, date, GHOST, ink);
@@ -202,13 +223,24 @@ int digit_x(const lv_area_t &a, int i, int cw, int pair_gap, int mid)
     return a.x1 + (lv_area_get_width(&a) - total) / 2 + i * cw + GAPS[i] * pair_gap + (i >= 2 ? mid : 0);
 }
 
+struct FlipColors {
+    uint32_t card_top, card_bottom, flap_top, flap_bottom, digit, frame_top, frame_bottom, frame_edge, hinge, text, back;
+};
+constexpr FlipColors FLIP_PALETTES[] = {
+    {0x3C3C3E, 0x222224, 0x48484A, 0x2A2A2C, 0xEDEDED, 0x242426, 0x141416, 0x34343A, 0x5A5A5E, 0x8A8A8E, 0x050505},  // charcoal
+    {0xF4F4F0, 0xD6D6D0, 0xFFFFFC, 0xE4E4DE, 0x1A1A1C, 0x2A2A2E, 0x18181A, 0x3A3A40, 0x8A8A90, 0x9A9AA0, 0x050505},  // white
+    {0xC8342C, 0x8E1E18, 0xD84038, 0xA02620, 0xFFF4E8, 0x2A1A1A, 0x140C0C, 0x402828, 0x6A4A4A, 0xB07A70, 0x080404},  // red
+    {0x2C3858, 0x161E34, 0x384668, 0x1E2842, 0xFFB000, 0x1C2234, 0x0E1220, 0x2E3650, 0x5A6480, 0xB08A40, 0x04050A},  // navy, amber
+};
+
 void draw_flip(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    rect(L, a.x1, a.y1, W, H, 0x050505);
+    const FlipColors &c = FLIP_PALETTES[f.palette % std::size(FLIP_PALETTES)];
+    rect(L, a.x1, a.y1, W, H, c.back);
     constexpr int CW = 96, CH = 150, GAP = 8, MID = 36;
     const int cy = a.y1 + 22, half = CH / 2, split = cy + half;
-    grad(L, digit_x(a, 0, CW, GAP, MID) - 12, cy - 12, 4 * CW + 2 * GAP + MID + 24, CH + 24, 0x242426, 0x141416, 14, 0x34343A, 1);
+    grad(L, digit_x(a, 0, CW, GAP, MID) - 12, cy - 12, 4 * CW + 2 * GAP + MID + 24, CH + 24, c.frame_top, c.frame_bottom, 14, c.frame_edge, 1);
     const int fh = lv_font_get_line_height(&font_clock_120), fy = cy + (CH - fh) / 2 - 4;
     for (int i = 0; i < 4; i++) {
         const int x = digit_x(a, i, CW, GAP, MID);
@@ -218,32 +250,43 @@ void draw_flip(lv_layer_t *L, const lv_area_t &a, const Face &f)
         const auto card = [&](int y0, int y1, const char *d, uint32_t top, uint32_t bottom) {
             clipped(L, {x, y0, x + CW - 1, y1 - 1}, [&] {
                 grad(L, x, cy, CW, CH, top, bottom, 8);
-                text(L, x, fy, CW, d, &font_clock_120, 0xEDEDED, LV_TEXT_ALIGN_CENTER);
+                text(L, x, fy, CW, d, &font_clock_120, c.digit, LV_TEXT_ALIGN_CENTER);
             });
         };
-        card(cy, split, now, 0x3C3C3E, 0x222224);                            // top half: already the new digit
-        card(split, cy + CH, moving && p < 1.0f ? old : now, 0x3C3C3E, 0x222224);
+        card(cy, split, now, c.card_top, c.card_bottom);                      // top half: already the new digit
+        card(split, cy + CH, moving && p < 1.0f ? old : now, c.card_top, c.card_bottom);
         if (moving && p < 0.5f) {                                             // old top flap folding down
             const int fh2 = int(half * (1 - 2 * p));
-            card(split - fh2, split, old, 0x48484A, 0x2A2A2C);
+            card(split - fh2, split, old, c.flap_top, c.flap_bottom);
         } else if (moving) {                                                  // new bottom flap landing
             const int fh2 = int(half * (2 * p - 1));
-            card(split, split + fh2, now, 0x3C3C3E, 0x222224);
+            card(split, split + fh2, now, c.card_top, c.card_bottom);
         }
         rect(L, x, split - 1, CW, 3, 0x000000);                               // the split
-        rect(L, x - 3, split - 6, 4, 12, 0x5A5A5E, LV_OPA_COVER, 1);           // hinges
-        rect(L, x + CW - 1, split - 6, 4, 12, 0x5A5A5E, LV_OPA_COVER, 1);
+        rect(L, x - 3, split - 6, 4, 12, c.hinge, LV_OPA_COVER, 1);            // hinges
+        rect(L, x + CW - 1, split - 6, 4, 12, c.hinge, LV_OPA_COVER, 1);
     }
     const int colon_x = digit_x(a, 1, CW, GAP, MID) + CW + (MID - 10) / 2;
-    rect(L, colon_x, split - 30, 10, 10, 0xEDEDED, LV_OPA_COVER, 2);
-    rect(L, colon_x, split + 20, 10, 10, 0xEDEDED, LV_OPA_COVER, 2);
-    if (!f.h24 && f.valid) text(L, a.x1 + W - 46, cy + CH + 18, 40, f.pm ? "PM" : "AM", FONT_UI, 0x8A8A8E);
-    text(L, a.x1, cy + CH + 18, W, date_text(f).c_str(), FONT_UI, 0x8A8A8E, LV_TEXT_ALIGN_CENTER);
+    rect(L, colon_x, split - 30, 10, 10, c.digit == 0x1A1A1C ? 0xEDEDED : c.digit, LV_OPA_COVER, 2);  // dark digits: light colon
+    rect(L, colon_x, split + 20, 10, 10, c.digit == 0x1A1A1C ? 0xEDEDED : c.digit, LV_OPA_COVER, 2);
+    if (!f.h24 && f.valid) text(L, a.x1 + W - 46, cy + CH + 18, 40, f.pm ? "PM" : "AM", FONT_UI, c.text);
+    text(L, a.x1, cy + CH + 18, W, date_text(f).c_str(), FONT_UI, c.text, LV_TEXT_ALIGN_CENTER);
 }
+
+struct NixieColors {
+    uint32_t halo, mid, core, cathode, mesh, dot_glow, dot, text;
+};
+constexpr NixieColors NIXIE_PALETTES[] = {
+    {0xFF3C00, 0xFF7418, 0xFFC888, 0x3A2212, 0x3C2816, 0xFF4A10, 0xFF8A30, 0xB05A20},  // orange neon
+    {0x1E78FF, 0x4AA8FF, 0xD8F0FF, 0x12223A, 0x16283C, 0x2A7AFF, 0x6AB8FF, 0x3A7AC0},  // ice blue
+    {0x10E040, 0x40FF70, 0xC8FFD8, 0x123A1E, 0x163C22, 0x20E050, 0x60FF90, 0x30A050},  // green
+    {0xA030FF, 0xC060FF, 0xF0D8FF, 0x2A1A3A, 0x2C1C3C, 0xB040FF, 0xD080FF, 0x8A50C0},  // violet
+};
 
 void draw_nixie(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    const NixieColors &c = NIXIE_PALETTES[f.palette % std::size(NIXIE_PALETTES)];
     grad(L, a.x1, a.y1, W, H, 0x030303, 0x0B0705);
     constexpr int TW = 92, TH = 186, GAP = 10, MID = 40;
     const int ty = a.y1 + 8, fh = lv_font_get_line_height(&font_clock_120), fy = ty + 34 + (TH - 74 - fh) / 2;
@@ -252,30 +295,30 @@ void draw_nixie(lv_layer_t *L, const lv_area_t &a, const Face &f)
         grad(L, x, ty, TW, TH, 0x16120F, 0x0A0806, 34, 0x3E3730, 2);      // glass envelope
         rect(L, x + 10, ty + 24, 3, TH - 60, 0x8A8078, LV_OPA_20, 1);         // reflection
         rect(L, x + TW / 2 - 1, ty - 6, 3, 8, 0x5A5046);                       // tip
-        for (int gx = x + 16; gx < x + TW - 14; gx += 7) rect(L, gx, ty + 30, 1, TH - 76, 0x3C2816, LV_OPA_60);  // mesh
-        for (int gy = ty + 30; gy < ty + TH - 46; gy += 7) rect(L, x + 16, gy, TW - 30, 1, 0x3C2816, LV_OPA_60);
+        for (int gx = x + 16; gx < x + TW - 14; gx += 7) rect(L, gx, ty + 30, 1, TH - 76, c.mesh, LV_OPA_60);  // mesh
+        for (int gy = ty + 30; gy < ty + TH - 46; gy += 7) rect(L, x + 16, gy, TW - 30, 1, c.mesh, LV_OPA_60);
         for (char d = '0'; d <= '9'; d++) {                                   // the cold cathodes behind
             const char g[2] = {d, 0};
-            text(L, x, fy, TW, g, &font_clock_120, 0x3A2212, LV_TEXT_ALIGN_CENTER, LV_OPA_40);
+            text(L, x, fy, TW, g, &font_clock_120, c.cathode, LV_TEXT_ALIGN_CENTER, LV_OPA_40);
         }
         const char lit[2] = {f.digits[i], 0};
         static constexpr int8_t HALO[][2] = {{-3, 0}, {3, 0}, {0, -3}, {0, 3}, {-2, -2}, {2, 2}, {-2, 2}, {2, -2}};
-        for (const auto &o : HALO) text(L, x + o[0], fy + o[1], TW, lit, &font_clock_120, 0xFF3C00, LV_TEXT_ALIGN_CENTER, LV_OPA_30);
+        for (const auto &o : HALO) text(L, x + o[0], fy + o[1], TW, lit, &font_clock_120, c.halo, LV_TEXT_ALIGN_CENTER, LV_OPA_30);
         for (int o = -1; o <= 1; o += 2) {
-            text(L, x + o, fy, TW, lit, &font_clock_120, 0xFF7418, LV_TEXT_ALIGN_CENTER, LV_OPA_70);
-            text(L, x, fy + o, TW, lit, &font_clock_120, 0xFF7418, LV_TEXT_ALIGN_CENTER, LV_OPA_70);
+            text(L, x + o, fy, TW, lit, &font_clock_120, c.mid, LV_TEXT_ALIGN_CENTER, LV_OPA_70);
+            text(L, x, fy + o, TW, lit, &font_clock_120, c.mid, LV_TEXT_ALIGN_CENTER, LV_OPA_70);
         }
-        text(L, x, fy, TW, lit, &font_clock_120, 0xFFC888, LV_TEXT_ALIGN_CENTER);
+        text(L, x, fy, TW, lit, &font_clock_120, c.core, LV_TEXT_ALIGN_CENTER);
         grad(L, x - 4, ty + TH - 22, TW + 8, 26, 0x1E1E20, 0x0A0A0B, 4, 0x2E2E32, 1);  // socket
     }
     const int cx = digit_x(a, 1, TW, GAP, MID) + TW + (MID - 10) / 2, cy = ty + TH / 2;
     for (int y : {cy - 26, cy + 14}) {  // neon dots
-        rect(L, cx - 4, y - 4, 18, 18, 0xFF4A10, LV_OPA_30, 9);
-        rect(L, cx, y, 10, 10, 0xFF8A30, LV_OPA_COVER, 5);
+        rect(L, cx - 4, y - 4, 18, 18, c.dot_glow, LV_OPA_30, 9);
+        rect(L, cx, y, 10, 10, c.dot, LV_OPA_COVER, 5);
     }
     rect(L, a.x1 + 8, ty + TH + 6, W - 16, 3, 0x2C2620);                       // base rail
-    if (!f.h24 && f.valid) text(L, a.x1 + W - 46, ty + TH + 14, 40, f.pm ? "PM" : "AM", FONT_SMALL, 0xB05A20);
-    text(L, a.x1, ty + TH + 14, W, date_text(f).c_str(), FONT_SMALL, 0xB05A20, LV_TEXT_ALIGN_CENTER);
+    if (!f.h24 && f.valid) text(L, a.x1 + W - 46, ty + TH + 14, 40, f.pm ? "PM" : "AM", FONT_SMALL, c.text);
+    text(L, a.x1, ty + TH + 14, W, date_text(f).c_str(), FONT_SMALL, c.text, LV_TEXT_ALIGN_CENTER);
 }
 
 // ------------------------------------------------------------------------------------- shared by the new skins
@@ -330,13 +373,24 @@ constexpr const char *LONG_DAYS[] = {"Sunday", "Monday", "Tuesday", "Wednesday",
 constexpr const char *MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
 // -------------------------------------------------------------------------------------------- weather VFD
+struct VfdColors {
+    uint32_t lit, dim, ghost, glass_top, glass_bottom;
+};
+constexpr VfdColors VFD_PALETTES[] = {
+    {0x6CF8E6, 0x38A497, 0x0E2926, 0x08191B, 0x020807},  // cyan
+    {0x6CFF8A, 0x3AA858, 0x0E2A16, 0x08190C, 0x020804},  // green
+    {0xFFC048, 0xB08030, 0x2E200A, 0x1B1408, 0x080502},  // amber
+    {0x7AB8FF, 0x4070B0, 0x0E1A2E, 0x080F1C, 0x020408},  // blue
+};
+
 void draw_weather(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
-    constexpr uint32_t LIT = 0x6CF8E6, DIM = 0x38A497, GHOST = 0x0E2926;
+    const VfdColors &c = VFD_PALETTES[f.palette % std::size(VFD_PALETTES)];
+    const uint32_t LIT = c.lit, DIM = c.dim, GHOST = c.ghost;
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
     grad(L, a.x1, a.y1, W, H, 0x22222A, 0x0C0C10, 10, 0x34343E, 1);  // bezel
     const int x = a.x1 + 8, y = a.y1 + 8, w = W - 16, h = H - 16;
-    grad(L, x, y, w, h, 0x08191B, 0x020807, 6);                       // glass
+    grad(L, x, y, w, h, c.glass_top, c.glass_bottom, 6);              // glass
 
     const int tw = glow_seg(L, x + 14, y + 12, 70, hhmm(f).c_str(), LIT, GHOST);
     if (!f.h24 && f.valid) glow_text(L, x + 20 + tw, y + 12, 30, f.pm ? "PM" : "AM", FONT_UI, LIT);
@@ -347,12 +401,12 @@ void draw_weather(lv_layer_t *L, const lv_area_t &a, const Face &f)
     const int rx = x + 254, rw = x + w - rx - 8;
     char b[64];
     if (f.wx.valid) {
-        const art::Wmo c = art::wmo(f.wx.code, f.wx.day);
-        icon(L, rx, y + 10, 3, c.icon, GHOST, LIT);
+        const art::Wmo cond = art::wmo(f.wx.code, f.wx.day);
+        icon(L, rx, y + 10, 3, cond.icon, GHOST, LIT);
         snprintf(b, sizeof b, "%.1f", double(temp_unit(f, f.wx.temp_c)));
         const int sw = glow_seg(L, rx + 58, y + 16, 38, b, LIT, GHOST);
         glow_text(L, rx + 62 + sw, y + 14, 30, deg(f), FONT_UI, LIT);
-        text(L, rx, y + 66, rw, tr(c.label).c_str(), FONT_UI, LIT);
+        text(L, rx, y + 66, rw, tr(cond.label).c_str(), FONT_UI, LIT);
         snprintf(b, sizeof b, "%s %.0f%s   %s %d%%", tr("FEELS").c_str(), double(temp_unit(f, f.wx.feels_c)), deg(f),
                  tr("HUM").c_str(), f.wx.humidity);
         text(L, rx, y + 84, rw, b, FONT_UI, DIM);
@@ -415,23 +469,34 @@ void circle(lv_layer_t *L, int cx, int cy, int r, uint32_t top, uint32_t bottom,
     grad(L, cx - r, cy - r, 2 * r + 1, 2 * r + 1, top, bottom, LV_RADIUS_CIRCLE, border, bw);
 }
 
+struct AnalogColors {
+    uint32_t dial_top, dial_bottom, ink, logo, second, second_dark, page_top, page_bottom;
+};
+constexpr AnalogColors ANALOG_PALETTES[] = {
+    {0xFBF8EE, 0xE2DAC4, 0x1C1C20, 0x8A8478, 0xE0303A, 0xB01820, 0xE0443A, 0xA8201A},  // cream, red calendar
+    {0x2A2A30, 0x101014, 0xF0F0EC, 0x8A8A90, 0xFFB000, 0xC08000, 0x3A3A44, 0x1E1E26},  // black, amber hand
+    {0x1E2C4C, 0x0E1630, 0xE8ECF4, 0x8A9AC0, 0xFF5040, 0xC02818, 0x2A5CC8, 0x1C3C90},  // navy
+    {0xFBF8EE, 0xE2DAC4, 0x1C1C20, 0x8A8478, 0x2A9A4A, 0x1A6A30, 0x3AAA5A, 0x1E7A3A},  // cream, green calendar
+};
+
 void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
 {
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    const AnalogColors &c = ANALOG_PALETTES[f.palette % std::size(ANALOG_PALETTES)];
     grad(L, a.x1, a.y1, W, H, 0x1C1C28, 0x0A0A10);
     const Dial d = dial(a);
     circle(L, d.cx + 3, d.cy + 5, d.r + 7, 0x000000, 0x000000);       // drop shadow
     circle(L, d.cx, d.cy, d.r + 7, 0x6A6A84, 0x16161E, 0x06060A, 1);  // steel bezel
     circle(L, d.cx, d.cy, d.r + 1, 0x0C0C10, 0x24242E);
-    circle(L, d.cx, d.cy, d.r, 0xFBF8EE, 0xE2DAC4);                   // dial
+    circle(L, d.cx, d.cy, d.r, c.dial_top, c.dial_bottom);           // dial
     for (int i = 0; i < 60; i++) {
         const float t = i * 3.14159265f / 30, sx = std::sin(t), cy = -std::cos(t);
         const bool hour = i % 5 == 0;
         const float r1 = d.r - 6, r0 = r1 - (hour ? 20 : 6);
-        line(L, d.cx + sx * r0, d.cy + cy * r0, d.cx + sx * r1, d.cy + cy * r1, hour ? 6 : 2, 0x1C1C20);
+        line(L, d.cx + sx * r0, d.cy + cy * r0, d.cx + sx * r1, d.cy + cy * r1, hour ? 6 : 2, c.ink);
     }
-    text(L, d.cx - 60, d.cy - d.r / 2 - 4, 120, "WINESP", FONT_SMALL, 0x8A8478, LV_TEXT_ALIGN_CENTER);
-    text(L, d.cx - 60, d.cy + d.r / 3, 120, "ESP32-S3", FONT_SMALL, 0xA8A090, LV_TEXT_ALIGN_CENTER);
+    text(L, d.cx - 60, d.cy - d.r / 2 - 4, 120, "WINESP", FONT_SMALL, c.logo, LV_TEXT_ALIGN_CENTER);
+    text(L, d.cx - 60, d.cy + d.r / 3, 120, "ESP32-S3", FONT_SMALL, c.logo, LV_TEXT_ALIGN_CENTER);
     if (f.valid) {
         const float hr = (f.now.tm_hour % 12 + f.now.tm_min / 60.0f) * 30, mn = (f.now.tm_min + f.now.tm_sec / 60.0f) * 6,
                     sc = f.now.tm_sec * 6.0f;
@@ -441,24 +506,24 @@ void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
                 line(L, d.cx - sx * back + s, d.cy - cy * back + s + s / 2, d.cx + sx * len + s, d.cy + cy * len + s + s / 2, width,
                      s ? 0x000000 : color, s ? LV_OPA_30 : LV_OPA_COVER);
         };
-        hand(hr, d.r * 0.55f, d.r * 0.14f, 10, 0x1A1A1E, 3);
-        hand(mn, d.r * 0.86f, d.r * 0.16f, 7, 0x1A1A1E, 4);
-        hand(sc, d.r * 0.70f, d.r * 0.24f, 2, 0xD4202A, 5);
+        hand(hr, d.r * 0.55f, d.r * 0.14f, 10, c.ink, 3);
+        hand(mn, d.r * 0.86f, d.r * 0.16f, 7, c.ink, 4);
+        hand(sc, d.r * 0.70f, d.r * 0.24f, 2, c.second, 5);
         const float t = sc * 3.14159265f / 180;
         const int bx = d.cx + int(std::sin(t) * d.r * 0.62f), by = d.cy - int(std::cos(t) * d.r * 0.62f);
-        circle(L, bx, by, 8, 0xE0303A, 0xB01820);  // railway-clock lollipop
-        circle(L, d.cx, d.cy, 6, 0xE0303A, 0xB01820);
-        circle(L, d.cx, d.cy, 2, 0x1A1A1E, 0x1A1A1E);
+        circle(L, bx, by, 8, c.second, c.second_dark);  // railway-clock lollipop
+        circle(L, d.cx, d.cy, 6, c.second, c.second_dark);
+        circle(L, d.cx, d.cy, 2, c.ink, c.ink);
     } else {
-        text(L, d.cx - 50, d.cy + 14, 100, "--:--", FONT_BIG, 0x6A6458, LV_TEXT_ALIGN_CENTER);
+        text(L, d.cx - 50, d.cy + 14, 100, "--:--", FONT_BIG, c.logo, LV_TEXT_ALIGN_CENTER);
     }
 
     // Tear-off calendar page.
     const int px = d.cx + d.r + 30, pw = a.x2 - 12 - px, py = a.y1 + 16, ph = H - 30;
     rect(L, px + 4, py + 6, pw, ph, 0x000000, LV_OPA_40, 8);
     grad(L, px, py, pw, ph, 0xFFFFFF, 0xE9E5DA, 8);
-    grad(L, px, py, pw, 50, 0xE0443A, 0xA8201A, 8);
-    rect(L, px, py + 30, pw, 20, 0xA8201A);
+    grad(L, px, py, pw, 50, c.page_top, c.page_bottom, 8);
+    rect(L, px, py + 30, pw, 20, c.page_bottom);
     for (int s = 0; s < 3; s++) rect(L, px, py + ph - 3 - 3 * s, pw, 1, 0xC8C2B4);  // the pages below
     for (int k : {1, 3}) rect(L, px + pw * k / 4 - 4, py - 8, 8, 20, 0x2C2C34, LV_OPA_COVER, 4);  // binder rings
     const std::string month = f.valid ? upper(tr(MONTHS[f.now.tm_mon])) + " " + std::to_string(f.now.tm_year + 1900) : "---";
@@ -466,11 +531,11 @@ void draw_analog(lv_layer_t *L, const lv_area_t &a, const Face &f)
     const int fh = lv_font_get_line_height(&font_clock_120);
     text(L, px, py + 50 + (ph - 50 - 34 - fh) / 2, pw, f.valid ? std::to_string(f.now.tm_mday).c_str() : "--", &font_clock_120,
          0x1C1C22, LV_TEXT_ALIGN_CENTER);
-    if (f.valid) text(L, px, py + ph - 32, pw, upper(tr(LONG_DAYS[f.now.tm_wday])).c_str(), FONT_BIG, 0xB8241C, LV_TEXT_ALIGN_CENTER);
+    if (f.valid) text(L, px, py + ph - 32, pw, upper(tr(LONG_DAYS[f.now.tm_wday])).c_str(), FONT_BIG, c.page_bottom, LV_TEXT_ALIGN_CENTER);
 }
 
 // ---------------------------------------------------------------------------------------------- LED ticker
-// Color sets, cycled by tapping the time (settings.ticker_palette): `lit` for the LEDs, `accent` for the text.
+// Color sets, cycled by tapping the time: `lit` for the LEDs, `accent` for the text.
 // Bright on black, and the accent always contrasts with the LEDs.
 struct Palette {
     uint32_t lit, accent;
@@ -561,6 +626,20 @@ std::string ticker_text()
     return art::led_text(out);
 }
 
+int palette_count(settings::ClockSkin skin)
+{
+    switch (skin) {
+    case settings::ClockSkin::Led: return int(std::size(LED_STOPS));
+    case settings::ClockSkin::Lcd: return int(std::size(LCD_PALETTES));
+    case settings::ClockSkin::Flip: return int(std::size(FLIP_PALETTES));
+    case settings::ClockSkin::Nixie: return int(std::size(NIXIE_PALETTES));
+    case settings::ClockSkin::Weather: return int(std::size(VFD_PALETTES));
+    case settings::ClockSkin::Analog: return int(std::size(ANALOG_PALETTES));
+    case settings::ClockSkin::Ticker: return int(std::size(TICKER_PALETTES));
+    }
+    return 1;
+}
+
 // ----------------------------------------------------------------------------------------------- state
 // Reads the clock and the readouts; true if anything shown changed.
 bool update(Face &f)
@@ -610,7 +689,7 @@ bool update(Face &f)
         f.news_rev = news::revision();
         f.ticker = ticker_text();
     }
-    const bool changed = skin != f.skin || wx_changed || fx_changed || conf.ticker_palette != f.palette || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
+    const bool changed = skin != f.skin || wx_changed || fx_changed || conf.clock_palette[int(skin)] != f.palette || conf.fahrenheit != f.fahrenheit || conf.clock_24h != f.h24 || valid != f.valid || strcmp(digits, f.digits) ||
                          temp != f.temp || hum != f.humidity || next != f.next_alarm || now.tm_mday != f.now.tm_mday;
     if (strcmp(digits, f.digits)) {
         memcpy(f.from, f.digits, sizeof f.from);
@@ -621,7 +700,7 @@ bool update(Face &f)
     }
     f.skin = skin;
     f.h24 = conf.clock_24h;
-    f.palette = conf.ticker_palette;
+    f.palette = conf.clock_palette[int(skin)];
     f.fahrenheit = conf.fahrenheit;
     f.valid = valid;
     f.pm = now.tm_hour >= 12;
@@ -684,7 +763,7 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
             if (!f.flipping) memcpy(f.from, f.digits, sizeof f.from), lv_obj_invalidate(o);
         }
     }, 40, o);
-    lv_obj_set_clickable(o, true);  // Ticker: a tap on the time or date moves to the next color palette
+    lv_obj_set_clickable(o, true);  // a tap moves to the next color scheme (the Ticker: on its time or date only)
     lv_obj_add_event_cb(o, [](lv_event_t *e) {
         lv_obj_t *o = lv_event_get_current_target_obj(e);
         Face &f = *static_cast<Face *>(lv_obj_get_user_data(o));
@@ -694,9 +773,9 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
         lv_obj_get_coords(o, &a);
         const lv_area_t zone = ticker_tap_zone(a);
         const bool inside = p.x >= zone.x1 && p.x <= zone.x2 && p.y >= zone.y1 && p.y <= zone.y2;
-        if (f.skin != settings::ClockSkin::Ticker || !inside) return;
-        f.palette = (f.palette + 1) % int(std::size(TICKER_PALETTES));
-        settings::update([n = f.palette](settings::Settings &s) { s.ticker_palette = n; });
+        if (f.skin == settings::ClockSkin::Ticker && !inside) return;
+        f.palette = (f.palette + 1) % palette_count(f.skin);
+        settings::update([skin = int(f.skin), n = f.palette](settings::Settings &s) { s.clock_palette[skin] = n; });
         lv_obj_invalidate(o);
     }, LV_EVENT_CLICKED, nullptr);
     lv_obj_add_event_cb(o, [](lv_event_t *e) {
