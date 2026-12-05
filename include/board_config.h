@@ -65,8 +65,8 @@ inline constexpr int SD_BUS_WIDTH = 4;  // drop to 1 if the D1..D3 mapping is wr
 inline constexpr gpio_num_t I2S_MCLK_PIN = GPIO_NUM_4;   // ES8311 needs MCLK
 inline constexpr gpio_num_t I2S_BCLK_PIN = GPIO_NUM_5;
 inline constexpr gpio_num_t I2S_LRC_PIN  = GPIO_NUM_7;
-inline constexpr gpio_num_t I2S_DOUT_PIN = GPIO_NUM_6;   // ESP32 -> codec DSDIN
-inline constexpr gpio_num_t I2S_DIN_PIN  = GPIO_NUM_8;   // codec ASDOUT -> ESP32 (onboard mic; unused for now)
+inline constexpr gpio_num_t I2S_DOUT_PIN = GPIO_NUM_8;   // ESP32 -> codec DSDIN. The vendor table swaps IO6/IO8 (named from the codec side); IO8 checked by ear
+inline constexpr gpio_num_t I2S_DIN_PIN  = GPIO_NUM_6;   // codec ASDOUT -> ESP32 (onboard mic; unused for now)
 inline constexpr uint8_t ES8311_I2C_ADDR = 0x18;         // CE pin low; VERIFY (0x19 if CE is high)
 inline constexpr gpio_num_t AMP_ENABLE_PIN = GPIO_NUM_1; // FM8002E shutdown control
 inline constexpr bool AMP_ENABLE_ACTIVE_LOW = true;      // low = amp on, high = amp off

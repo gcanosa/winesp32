@@ -4,13 +4,14 @@ Tracks progress against `plan/IMPLEMENTATION.md`. Tick items as they land; add n
 
 ## Board facts (resolved)
 - Board is the LCDwiki **ES3C40P** (https://www.lcdwiki.com/4.0inch_ESP32-S3_Display). Pins are in `include/board_config.h`.
-- Audio: ES8311 codec on I2S (MCLK IO4) + FM8002E amp (enable IO1, active low). The codec is set up over I2C (IO15/16, shared with touch).
+- Audio: ES8311 codec on I2S (MCLK IO4, data to codec IO8, mic IO6) + SC8002B amp (schematic; wiki says FM8002E; enable IO1, active low). The codec is set up over I2C (IO15/16, shared with touch).
 - Encoder: CLK IO2, DT IO3, SW IO14. External stereo I2S option: IO21 + UART0 header pins IO43/IO44.
 - Decoder: `espressif/esp_audio_codec`. ES8311 driver: `espressif/esp_codec_dev` (the standalone `es8311` component doesn't build on IDF 6).
 
 ## Open questions / verify on hardware
 - [ ] SD data-line order D0..D3 (IO39/41/48/47 listed without mapping); fall back to 1-bit if 4-bit fails.
-- [ ] ES8311 I2C address (0x18 assumed) and battery divider ratio (2.0 assumed).
+- [x] ES8311 I2C address 0x18 (chip ID 0x8311 read back 2026-12-05).
+- [ ] Battery divider ratio (2.0 assumed).
 - [x] LCD orientation/mirror/inversion/BGR flags (MIRROR_Y flipped, checked 2026-12-04).
 - [x] Touch axis flags: swap_xy + mirror_y (corner test 2026-12-05).
 - [x] 7-segment and UI fonts for LVGL: segments drawn as rects (`ui::seg7`), Montserrat + Unscii built-in fonts.
