@@ -83,7 +83,7 @@ void tick(lv_timer_t *)
 
 // ------------------------------------------------------------------------------------------------ meters
 // A row of LED segments, green / amber / red like a VU meter; the percentage is the object's user data.
-constexpr int METER_W = 60, METER_H = 8, SEG = 3;
+constexpr int METER_W = 48, METER_H = 8, SEG = 3, NAME_W = 42, VALUE_W = 46;  // + 2 gaps of 3: 142 px
 enum Meter { CPU0, CPU1, RAM, PSRAM, SD, WIFI, METERS };
 lv_obj_t *s_meter[METERS], *s_value[METERS], *s_uptime;
 uint32_t s_idle[2], s_idle_at;  // idle-task run time per core (us) at s_idle_at (esp_timer, us)
@@ -108,13 +108,15 @@ void meter(lv_obj_t *row, Meter m, const char *name)
     lv_label_set_text(l, name);
     lv_obj_set_style_text_color(l, rgb(LABEL), 0);
     lv_obj_set_style_text_font(l, FONT_SMALL, 0);
-    lv_obj_set_width(l, 34);
+    lv_obj_set_width(l, NAME_W);  // "PSRAM" wrapped at 34
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_CLIP);
     s_meter[m] = canvas_obj(cell, METER_W, METER_H);
     lv_obj_add_event_cb(s_meter[m], draw_meter, LV_EVENT_DRAW_MAIN, nullptr);
     s_value[m] = lv_label_create(cell);
     lv_obj_set_style_text_color(s_value[m], rgb(GREEN), 0);
     lv_obj_set_style_text_font(s_value[m], FONT_SMALL, 0);
-    lv_obj_set_width(s_value[m], 42);
+    lv_obj_set_width(s_value[m], VALUE_W);  // "-67 dBm" wrapped at 42
+    lv_label_set_long_mode(s_value[m], LV_LABEL_LONG_MODE_CLIP);
 }
 
 void set_meter(Meter m, int pct, const char *text = nullptr)
