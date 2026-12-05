@@ -51,6 +51,7 @@ std::string clock(uint32_t ms)
 
 void fill_preview()
 {
+    const int32_t scroll = lv_obj_get_scroll_y(s_preview);  // rebuilt on every media change: stay where the list was
     lv_obj_clean(s_preview);
     const media::Now n = media::now();
     const int cur = current_index(), sel = s_selected < 0 ? cur : s_selected;
@@ -77,6 +78,9 @@ void fill_preview()
                                 LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
         }
     }
+    lv_obj_update_layout(s_preview);
+    lv_obj_scroll_to_y(s_preview, scroll, LV_ANIM_OFF);
+    // then only as far as needed to show the selected row (no move when it is already in view)
     if (sel >= 0 && sel < int(lv_obj_get_child_count(s_preview))) lv_obj_scroll_to_view(lv_obj_get_child(s_preview, sel), LV_ANIM_ON);
 }
 
