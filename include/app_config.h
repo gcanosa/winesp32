@@ -177,6 +177,7 @@ inline constexpr const char *ABOUT_REPO_URL = "https://github.com/gcanosa/winesp
 // About: tapping the logo plays this short jingle (fetched when About opens, kept in PSRAM), then the music returns.
 inline constexpr char ABOUT_JINGLE_URL[] = "https://www.myinstants.com/media/sounds/winamp-it-really-whips-the-llamas-ass.mp3";
 inline constexpr uint32_t ABOUT_JINGLE_MAX_MS = 15000;  // stop waiting for it to end
+inline constexpr uint32_t ABOUT_JINGLE_WAIT_MS = 5000;  // a tap before it arrived still plays it, if this recent
 inline constexpr size_t ABOUT_JINGLE_MAX_BYTES = 256 * 1024;  // fetched once a boot into PSRAM (the clip is ~43 KB)
 inline constexpr uint32_t NEWS_SLIDE_MS = 9000;          // News card slides: time on each headline
 

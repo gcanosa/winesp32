@@ -181,10 +181,17 @@ lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv
 namespace {
 std::string s_clip;               // the MP3, once fetched (net::get keeps large bodies in PSRAM)
 bool s_clip_ready, s_fetching, s_jingle;
+uint32_t s_tapped_at;             // a tap before the clip arrived: played if it lands within ABOUT_JINGLE_WAIT_MS
+bool s_tap_waiting;
 
 void start_jingle()
 {
-    if (s_jingle || !s_clip_ready) return;
+    if (!s_clip_ready) {
+        s_tap_waiting = true, s_tapped_at = lv_tick_get();
+        return;
+    }
+    s_tap_waiting = false;
+    if (s_jingle) return;
     s_jingle = true;
     static media::Now was;
     static bool resume;
@@ -228,6 +235,9 @@ void fetch_jingle()
         bsp::lock();
         if (mp3) s_clip = std::move(r.body), s_clip_ready = true;
         s_fetching = false;  // failed: tried again next time About opens
+        if (mp3 && s_tap_waiting && lv_tick_elaps(s_tapped_at) < app::ABOUT_JINGLE_WAIT_MS)
+            lv_async_call([](void *) { start_jingle(); }, nullptr);
+        s_tap_waiting = false;
         bsp::unlock();
     });
 }
