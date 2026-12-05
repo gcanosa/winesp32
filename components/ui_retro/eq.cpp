@@ -14,6 +14,11 @@ namespace {
 
 constexpr int PREAMP = app::EQ_BANDS;  // slider index of the preamp
 constexpr int SLIDER_H = 176;
+// Knob center for a dB value, from the top of a slider.
+constexpr int level_y(int db)
+{
+    return VSLIDER_KNOB_H / 2 + (app::EQ_MAX_DB - db) * (SLIDER_H - VSLIDER_KNOB_H) / (2 * app::EQ_MAX_DB);
+}
 const char *const FREQ_LABELS[app::EQ_BANDS] = {"60", "170", "310", "600", "1K", "3K", "6K", "12K", "14K", "16K"};
 
 lv_obj_t *s_scr, *s_on, *s_curve, *s_read_key, *s_read, *s_presets, *s_preset_btn;
@@ -59,6 +64,7 @@ void draw_curve(lv_event_t *e)
     const int x0 = a.x1 + 6, W = lv_area_get_width(&a) - 12, mid = (a.y1 + a.y2) / 2, half = lv_area_get_height(&a) / 2 - 3;
     const auto y_of = [&](int db) { return mid - db * half / app::EQ_MAX_DB; };
     fill(L, a.x1 + 2, mid, lv_area_get_width(&a) - 4, 1, UNLIT);
+    for (int i = 0; i < app::EQ_BANDS; i++) fill(L, x0 + i * W / (app::EQ_BANDS - 1), a.y1 + 2, 1, lv_area_get_height(&a) - 4, UNLIT);
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.width = 1;
@@ -151,8 +157,16 @@ lv_obj_t *eq_open()
     lv_obj_set_pos(s_preset_btn, 387, 30);
     lv_obj_add_event_cb(s_preset_btn, [](lv_event_t *) { defer(open_presets); }, LV_EVENT_CLICKED, nullptr);
 
-    // Slider panel: preamp, dB scale, ten bands. Columns 36 px apart.
+    // Slider panel: preamp, dB scale, ten bands. Columns 36 px apart, dashed guides at +12, 0 and -12 dB behind them.
     lv_obj_t *body = panel(scr, 5, 56, 470, 224, Bevel::Raised);
+    lv_obj_t *guides = canvas_obj(body, 466, SLIDER_H);
+    lv_obj_set_pos(guides, 0, 10);
+    lv_obj_add_event_cb(guides, [](lv_event_t *e) {
+        const lv_area_t a = coords(e);
+        for (const int y : {level_y(app::EQ_MAX_DB), level_y(0), level_y(-app::EQ_MAX_DB)})
+            for (int x = a.x1 + 6; x < a.x2 - 4; x += 6)
+                if (x < a.x1 + 44 || x > a.x1 + 96) fill(lv_event_get_layer(e), x, a.y1 + y, 3, 1, BEV_HI);  // not under the dB labels
+    }, LV_EVENT_DRAW_MAIN, nullptr);
     for (int i = 0; i <= PREAMP; i++) {
         const int center = i == PREAMP ? 28 : 118 + i * 36;
         lv_obj_t *s = s_sliders[i] = vslider(body, SLIDER_H, -app::EQ_MAX_DB, app::EQ_MAX_DB);
@@ -169,9 +183,9 @@ lv_obj_t *eq_open()
         small(body, i == PREAMP ? "PREAMP" : FREQ_LABELS[i], center - 22, 10 + SLIDER_H + 9, 44, LV_TEXT_ALIGN_CENTER);
     }
     lv_group_set_default(nullptr);
-    small(body, "+12 dB", 46, 8, 44, LV_TEXT_ALIGN_RIGHT);
-    small(body, "+0 dB", 46, 10 + SLIDER_H / 2 - 4, 44, LV_TEXT_ALIGN_RIGHT);
-    small(body, "-12 dB", 46, 10 + SLIDER_H - 8, 44, LV_TEXT_ALIGN_RIGHT);
+    small(body, "+12 dB", 46, 10 + level_y(app::EQ_MAX_DB) - 4, 44, LV_TEXT_ALIGN_RIGHT);
+    small(body, "+0 dB", 46, 10 + level_y(0) - 4, 44, LV_TEXT_ALIGN_RIGHT);
+    small(body, "-12 dB", 46, 10 + level_y(-app::EQ_MAX_DB) - 4, 44, LV_TEXT_ALIGN_RIGHT);
     lv_obj_t *sep = box(body, 94, 8, 2, SLIDER_H + 4);  // engraved divider: dark line, light line
     lv_obj_add_event_cb(sep, [](lv_event_t *e) {
         lv_area_t a;

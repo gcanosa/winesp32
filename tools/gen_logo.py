@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Converts assets/logo.png (the app emblem on black) into LVGL RGB565A8 images for the splash and About screens.
+"""Converts assets/logo.png (the app emblem on black) into LVGL RGB565A8 images for the splash, About and
+Player screens.
 
 The black margin is cropped, the image is box-filtered down to each width, and the black background reachable from the
 border becomes transparent, so the emblem sits on the chassis. No Python imaging library is needed: macOS `sips` turns
@@ -15,7 +16,7 @@ import tempfile
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'assets', 'logo.png')
 OUT = os.path.join(ROOT, 'components', 'ui_retro', 'images')
-WIDTHS = {'logo_splash': 230, 'logo_about': 140}
+WIDTHS = {'logo_splash': 230, 'logo_about': 110, 'logo_small': 46}
 DARK = 28  # a pixel whose brightest channel is below this counts as background
 
 

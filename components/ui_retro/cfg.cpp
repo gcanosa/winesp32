@@ -47,13 +47,11 @@ void range(lv_obj_t *parent, int min, int max, int value, void (*changed)(int))
 {
     lv_obj_t *s = slider(parent, 200, min, max);
     lv_slider_set_value(s, value, LV_ANIM_OFF);
-    lv_obj_t *v = pill(parent, nullptr);
-    lv_label_set_text_fmt(v, "%d", value);
-    lv_obj_set_user_data(s, v);
+    lv_label_set_text_fmt(pill(parent, nullptr), "%d", value);  // the pill is the slider's next sibling
     lv_obj_add_event_cb(s, [](lv_event_t *e) {
         lv_obj_t *s = lv_event_get_target_obj(e);
         const int value = lv_slider_get_value(s);
-        lv_label_set_text_fmt(static_cast<lv_obj_t *>(lv_obj_get_user_data(s)), "%d", value);
+        lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_sibling(s, 1), 0), "%d", value);
         reinterpret_cast<void (*)(int)>(lv_event_get_user_data(e))(value);
     }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(changed));
 }

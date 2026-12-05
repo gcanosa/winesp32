@@ -68,7 +68,7 @@ void splash_show()
     s_splash = window(lv_layer_top());
     lv_obj_set_clickable(s_splash, true);  // swallows taps until the UI is ready
 
-    lv_obj_align(app_logo(s_splash, true), LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_align(app_logo(s_splash, Logo::Large), LV_ALIGN_TOP_MID, 0, 12);
     lv_obj_align(label(s_splash, "RADIO  //  PODCASTS  //  WEATHER  //  NEWS", LABEL, FONT_SMALL), LV_ALIGN_TOP_MID, 0, 218);
 
     lv_obj_t *groove = panel(s_splash, (480 - BAR_W - 8) / 2 - 18, 240, BAR_W + 8, BAR_H + 8, Bevel::Sunken);

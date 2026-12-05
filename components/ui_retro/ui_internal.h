@@ -51,7 +51,11 @@ lv_obj_t *hbox(lv_obj_t *parent, int gap);  // transparent flex row sized to its
 lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color = LABEL, const lv_font_t *font = FONT_UI);
 lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font_t *font = FONT_UI);
 lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns the (green) value label
-lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max);
+// Fill: green fill up to the knob. Level: the whole track lit, green -> red with the value (volume). Green: lit green.
+// Seek: empty groove, gold knob, hidden while disabled.
+enum class Track : uint8_t { Fill, Level, Green, Seek };
+lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track::Fill);
+inline constexpr int VSLIDER_KNOB_H = 16;
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot filled from the bottom, steel knob
 lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
@@ -122,7 +126,8 @@ lv_obj_t *pod_open();
 void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
 lv_obj_t *about_open();  // CFG > ABOUT
-lv_obj_t *app_logo(lv_obj_t *parent, bool big);  // the emblem with a lightning flicker: 230 px (splash) or 140 px (About)
+enum class Logo : uint8_t { Small, Medium, Large };  // 46 px (Player), 110 px (About), 230 px (splash)
+lv_obj_t *app_logo(lv_obj_t *parent, Logo size);    // the emblem; Medium and Large flicker now and then like lightning
 void wifi_back();          // encoder long press inside the Wi-Fi setup
 void input_init();           // encoder filter + idle screensaver
 

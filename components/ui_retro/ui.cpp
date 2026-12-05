@@ -54,10 +54,13 @@ void submenu_opened(lv_obj_t *scr, lv_group_t *group)
     lv_screen_load(scr);
 }
 
+Page s_about_from = Page::CFG;  // About opens from CFG or from the Player logo
+
 void nav(Page to)
 {
     if (s_page == Page::WiFi) return;  // the Wi-Fi setup has its own exits
     if (to == s_page && s_sub) return back();  // a lit title button closes its own menu
+    if (to == Page::About) s_about_from = s_page == Page::CFG ? Page::CFG : Page::Player;  // where Back returns
     close_sub();
     switch (to) {
     case Page::Player: show_tile(0); break;
@@ -79,7 +82,7 @@ void nav(Page to)
 void back()
 {
     if (s_page == Page::WiFi) return wifi_back();
-    if (s_page == Page::About) return nav(Page::CFG);
+    if (s_page == Page::About) return nav(s_about_from);
     if (s_sub) {
         const bool story = s_page == Page::Story;
         close_sub();

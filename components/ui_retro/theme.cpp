@@ -321,12 +321,57 @@ float slider_frac(lv_obj_t *o)
     return hi > lo ? float(lv_slider_get_value(o) - lo) / float(hi - lo) : 0;
 }
 
-constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 18, VKNOB_H = 10;
+constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 18, VKNOB_H = VSLIDER_KNOB_H;
+
+// Knob with three grip ridges (Track::Level / Green).
+void ridged_knob(lv_layer_t *L, int x, int y, int w, int h)
+{
+    knob(L, x, y, w, h, true);
+    for (const int dx : {-4, 4}) {
+        fill(L, x + w / 2 - 1 + dx, y + 3, 1, h - 6, EDGE);
+        fill(L, x + w / 2 + dx, y + 3, 1, h - 6, BTN_HI);
+    }
+}
+
+// Gold seek knob: black edge, gold gradient, light top-left / dark bottom-right and an inner raised plate.
+void gold_knob(lv_layer_t *L, int x, int y, int w, int h)
+{
+    constexpr uint32_t LIGHT = 0xF8E8B0;
+    fill(L, x, y, w, h, EDGE);
+    grad_rect(L, x + 1, y + 1, w - 2, h - 2, 0xE8D080, 0x9A7A30);
+    fill(L, x + 1, y + 1, w - 2, 1, LIGHT);
+    fill(L, x + 1, y + 1, 1, h - 2, LIGHT);
+    fill(L, x + 1, y + h - 2, w - 2, 1, GRIP_LO);
+    fill(L, x + w - 2, y + 1, 1, h - 2, GRIP_LO);
+    fill(L, x + 4, y + 3, w - 8, 1, GRIP_LO);
+    fill(L, x + 4, y + h - 4, w - 8, 1, LIGHT);
+}
+
+// Lit tracks: the whole slot glows in one color (Level: green -> yellow -> red with the value), ridged knob. Seek:
+// an empty groove with a gold knob, no knob while disabled (nothing to seek).
+void draw_tinted(lv_event_t *e, lv_obj_t *o, Track t)
+{
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    sunken_slot(L, a);
+    if (t != Track::Seek) {
+        const uint32_t c = t == Track::Level ? spectrum_color(slider_frac(o)) : SPEC_LO;
+        grad_rect(L, a.x1 + 1, a.y1 + 1, W - 2, H - 2, lerp(c, WHITE, 0.3f), lerp(c, 0x000000, 0.4f));
+    } else if (lv_obj_has_state(o, LV_STATE_DISABLED)) {
+        return;
+    }
+    const int kw = t == Track::Seek ? 30 : 22, kh = H + 4;
+    const int kx = a.x1 + int(slider_frac(o) * (W - kw) + 0.5f);
+    if (t == Track::Seek) gold_knob(L, kx, a.y1 - 2, kw, kh);
+    else ridged_knob(L, kx, a.y1 - 2, kw, kh);
+}
 
 // Horizontal: sunken track, green -> yellow fill up to the knob (gradient fixed to the track length).
 void draw_hslider(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_current_target_obj(e);
+    if (const Track t = Track(uintptr_t(lv_obj_get_user_data(o))); t != Track::Fill) return draw_tinted(e, o, t);
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
@@ -347,18 +392,26 @@ void draw_hslider(lv_event_t *e)
     knob(L, kx, a.y1 + H / 2 - HKNOB_H / 2, HKNOB_W, HKNOB_H, true);
 }
 
-// Vertical (EQ band): narrow sunken slot filled from the bottom like a spectrum bar, a 0 dB tick, wide knob.
+// Vertical (EQ band): the whole slot glows in a color that follows the value as it moves (green at the bottom,
+// yellow at the middle, red at the top), lit from the left; a square steel knob with three grip lines.
 void draw_vslider(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_current_target_obj(e);
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+    const float frac = slider_frac(o);
+    const uint32_t c = spectrum_color(frac);
     sunken_slot(L, a);
-    const int ky = a.y2 + 1 - VKNOB_H - int(slider_frac(o) * (H - VKNOB_H) + 0.5f);
-    const int fill_h = a.y2 - (ky + VKNOB_H / 2);
-    if (fill_h > 0) meter_bar(L, a.x1 + 1, a.y2, W - 2, fill_h, H - 2);
-    knob(L, a.x1 + W / 2 - VKNOB_W / 2, ky, VKNOB_W, VKNOB_H, false);
+    fill(L, a.x1 + 1, a.y1 + 1, W - 2, H - 2, lerp(c, 0x000000, 0.35f));
+    fill(L, a.x1 + 2, a.y1 + 1, (W - 2) / 2, H - 2, c);
+    fill(L, a.x1 + 2, a.y1 + 1, 1, H - 2, lerp(c, WHITE, 0.45f));
+    const int ky = a.y2 + 1 - VKNOB_H - int(frac * (H - VKNOB_H) + 0.5f), kx = a.x1 + W / 2 - VKNOB_W / 2;
+    knob(L, kx, ky, VKNOB_W, VKNOB_H, false);
+    for (const int dy : {-4, 4}) {  // knob() drew the middle grip line
+        fill(L, kx + 5, ky + VKNOB_H / 2 - 1 + dy, VKNOB_W - 10, 1, EDGE);
+        fill(L, kx + 5, ky + VKNOB_H / 2 + dy, VKNOB_W - 10, 1, BTN_HI);
+    }
 }
 
 // Slider objects draw themselves; LVGL keeps the input handling (drag, encoder keys) and focus outlines.
@@ -551,10 +604,11 @@ lv_obj_t *pill(lv_obj_t *parent, const char *key)
     return label(p, "", GREEN, FONT_MONO);
 }
 
-lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max)
+lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track)
 {
     init_styles();
     lv_obj_t *s = slider_base(parent, w, 10, min, max, draw_hslider);
+    lv_obj_set_user_data(s, reinterpret_cast<void *>(uintptr_t(track)));
     lv_obj_set_ext_click_area(s, 8);
     return s;
 }

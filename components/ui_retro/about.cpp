@@ -10,6 +10,7 @@
 
 LV_IMAGE_DECLARE(logo_splash);
 LV_IMAGE_DECLARE(logo_about);
+LV_IMAGE_DECLARE(logo_small);
 
 namespace ui {
 namespace {
@@ -80,10 +81,11 @@ lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv
 
 }  // namespace
 
-lv_obj_t *app_logo(lv_obj_t *parent, bool big)
+lv_obj_t *app_logo(lv_obj_t *parent, Logo size)
 {
     lv_obj_t *logo = lv_image_create(parent);
-    lv_image_set_src(logo, big ? &logo_splash : &logo_about);
+    lv_image_set_src(logo, size == Logo::Large ? &logo_splash : size == Logo::Medium ? &logo_about : &logo_small);
+    if (size == Logo::Small) return logo;  // always on screen in the Player: static, no redraws
     lv_obj_set_style_image_recolor(logo, rgb(WHITE), 0);  // a lightning flash: the emblem flickers toward white
     lv_obj_set_style_image_recolor_opa(logo, LV_OPA_TRANSP, 0);
     s_t0 = lv_tick_get();
@@ -109,18 +111,15 @@ lv_obj_t *about_open()
     titlebar(scr, "ABOUT", Page::About);
 
     lv_obj_t *left = panel(scr, 5, 29, 150, 216, Bevel::Raised);
-    lv_obj_align(app_logo(left, false), LV_ALIGN_TOP_MID, 0, 8);
+    lv_obj_align(app_logo(left, Logo::Medium), LV_ALIGN_TOP_MID, 0, 6);
+    // The repository URL is a 29-module code: 99 px draws it at 3 px a module with a 2-module white edge (LVGL scales
+    // by whole pixels and centers the rest), big and sharp enough for phone cameras.
     lv_obj_t *qr = lv_qrcode_create(left);
-    lv_qrcode_set_size(qr, 64);
+    lv_qrcode_set_size(qr, 99);
     lv_qrcode_set_dark_color(qr, lv_color_black());
     lv_qrcode_set_light_color(qr, lv_color_white());
-    lv_qrcode_set_quiet_zone(qr, true);
     lv_qrcode_update(qr, app::ABOUT_REPO_URL, uint32_t(strlen(app::ABOUT_REPO_URL)));
-    lv_obj_align(qr, LV_ALIGN_BOTTOM_LEFT, 6, -6);
-    lv_obj_t *scan = label(left, "SCAN FOR THE CODE", AMBER, FONT_SMALL);
-    lv_obj_set_width(scan, 64);
-    lv_label_set_long_mode(scan, LV_LABEL_LONG_MODE_WRAP);
-    lv_obj_align(scan, LV_ALIGN_BOTTOM_RIGHT, -4, -12);
+    lv_obj_align(qr, LV_ALIGN_BOTTOM_MID, 0, -6);
 
     lv_obj_t *info = panel(scr, 160, 29, 315, 216, Bevel::Sunken, 2);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
