@@ -291,12 +291,12 @@ void player_build(lv_obj_t *tile)
         audio::seek(audio::status().position_ms + app::PODCAST_SEEK_LONG_S * 1000);
     });
     s_fav = led_button(bar, nullptr, 40, 24);  // LED on the left, a heart instead of the FAV label
-    glyph(s_fav, GLYPH_HEART, 2);
+    icon(s_fav, ICON_HEART);
     lv_obj_set_pos(s_fav, 340, 10);
     lv_obj_add_event_cb(s_fav, [](lv_event_t *) { media::toggle_favorite(); }, LV_EVENT_CLICKED, nullptr);
     // Sleep: backlight off to save power; a touch or the knob brings it back at the same brightness.
     lv_obj_t *sleep = button(bar, nullptr, 34, 24);
-    lv_obj_center(glyph(sleep, GLYPH_MOON, 2));
+    lv_obj_center(icon(sleep, ICON_MOON));
     lv_obj_set_pos(sleep, 384, 10);
     lv_obj_add_event_cb(sleep, [](lv_event_t *) { screen_off(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *logo = app_logo(bar, Logo::Small);

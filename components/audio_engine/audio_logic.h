@@ -102,11 +102,24 @@ inline int32_t volume_gain_q15(int percent)
     return int32_t(percent) * percent * 32768 / 10000;
 }
 
-// Alarm sounds, synthesized. One repeat of the pattern is alarm_period() frames long; alarm_sample() gives the
-// sample (-1..1) `frame` frames into it. Classic: four 2 kHz pips a second (the digital clock). Chime: a two-note
-// bell, every 2.5 s. Buzzer: a 440 Hz square wave, half a second on, half off.
-uint32_t alarm_period(app::AlarmTone tone, uint32_t rate);
-float alarm_sample(app::AlarmTone tone, uint32_t frame, uint32_t rate);
+// Alarm sounds, synthesized one sample at a time. Classic: four 2 kHz pips a second (the digital clock). Chime: a
+// two-note bell every 2.5 s. Buzzer: a 440 Hz square wave, half a second on, half off. None: silence.
+// Runs in the audio task next to the decoder, so next() is table lookups, integer phases and one multiply for the
+// bell's decay: no sinf/expf or 64-bit division per sample (those cost the S3 enough to starve I2S).
+class ToneGen {
+public:
+    void start(app::AlarmTone tone, uint32_t rate);  // from the top of the pattern
+    float next();                                    // -1..1
+    uint32_t rate() const { return rate_; }
+    app::AlarmTone tone() const { return tone_; }
+
+private:
+    app::AlarmTone tone_ = app::AlarmTone::None;
+    uint32_t rate_ = 0, frame_ = 0, period_ = 1;
+    uint32_t mark_[3] = {};               // pattern frame counts (pip / pause / end, dong start, ...)
+    uint32_t phase_ = 0, step_ = 0, step2_ = 0, phase2_ = 0;
+    float env_ = 0, decay_ = 1;
+};
 // Loudness of an alarm `ms` after it started ringing: app::ALARM_RAMP_START_PERCENT rising to 1 over ALARM_RAMP_S.
 float alarm_ramp(uint32_t ms);
 

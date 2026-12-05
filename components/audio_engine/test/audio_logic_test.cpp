@@ -212,22 +212,37 @@ static void test_alarm()
     using app::AlarmTone;
     for (AlarmTone tone : {AlarmTone::Classic, AlarmTone::Chime, AlarmTone::Buzzer})
         for (uint32_t rate : {16000u, 44100u, 48000u}) {
-            const uint32_t n = alarm_period(tone, rate);
+            ToneGen g;
+            g.start(tone, rate);
+            const uint32_t n = tone == AlarmTone::Chime ? rate * 5 / 2 : rate;
             float peak = 0;
             uint32_t loud = 0;
             for (uint32_t f = 0; f < n; f++) {
-                const float v = alarm_sample(tone, f, rate);
+                const float v = g.next();
                 peak = std::max(peak, std::fabs(v));
                 loud += std::fabs(v) > 0.01f;
             }
-            assert(peak > 0.2f && peak <= 0.5f);    // audible, with headroom for the music under it
+            assert(peak > 0.2f && peak <= 0.5f);         // audible, with headroom for the music under it
             assert(loud > n / 10 && loud < n * 9 / 10);  // a pattern: sound and pauses
         }
-    // Classic: pip at 50 ms, gap at 150 ms, quiet after 700 ms.
-    assert(alarm_sample(AlarmTone::Classic, 16000 * 150 / 1000, 16000) == 0);
-    assert(alarm_sample(AlarmTone::Classic, 16000 * 800 / 1000, 16000) == 0);
-    assert(alarm_sample(AlarmTone::Buzzer, 44100 * 3 / 4, 44100) == 0);
-    for (uint32_t f = 0; f < 16000; f += 7) assert(alarm_sample(AlarmTone::None, f, 16000) == 0);
+    // Against the reference formulas: Classic is a 2 kHz sine during the pips; Chime's ding decays as exp(-3 t).
+    ToneGen c;
+    c.start(AlarmTone::Classic, 16000);
+    for (uint32_t f = 0; f < 32000; f++) {
+        const float v = c.next(), t = float(f % 16000) / 16000;
+        const uint32_t ms = f % 16000 * 1000 / 16000;
+        const float want = ms < 700 && ms % 200 < 100 ? 0.37f * std::sin(2 * float(M_PI) * 2000 * t) : 0;
+        assert(std::fabs(v - want) < 0.02f);
+    }
+    ToneGen ch;
+    ch.start(AlarmTone::Chime, 44100);
+    float peak = 0;
+    for (uint32_t f = 0; f < 44100 * 3 / 10; f++) peak = f >= 44100 / 5 ? std::max(peak, std::fabs(ch.next())) : (ch.next(), 0.f);
+    // 0.2-0.3 s in: exp(-0.6) of the strike, times the waveform's own peak (0.8 sin x + 0.2 sin 2x tops at 0.881)
+    assert(std::fabs(peak / (0.5f * 0.881f) - std::exp(-3 * 0.2f)) < 0.03f);
+    ToneGen none;
+    none.start(AlarmTone::None, 16000);
+    for (int f = 0; f < 16000; f++) assert(none.next() == 0);
     assert(std::fabs(alarm_ramp(0) - app::ALARM_RAMP_START_PERCENT / 100.f) < 1e-6f);
     assert(alarm_ramp(app::ALARM_RAMP_S * 500) > alarm_ramp(0) && alarm_ramp(app::ALARM_RAMP_S * 500) < 1);
     assert(alarm_ramp(app::ALARM_RAMP_S * 1000) == 1 && alarm_ramp(3600000) == 1);

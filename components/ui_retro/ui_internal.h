@@ -58,15 +58,10 @@ lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track:
 inline constexpr int VSLIDER_KNOB_H = 16;
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot filled from the bottom, steel knob
 lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED; text may be null
-// 1-bit pixel-art glyph (rows of bits, MSB = leftmost pixel) drawn at `scale` in its parent's text color, so it follows
-// the button's states like a label would.
-struct Glyph {
-    uint8_t w, h;
-    uint16_t rows[12];
-};
-inline constexpr Glyph GLYPH_HEART = {9, 8, {0xC6, 0x1EF, 0x1FF, 0x1FF, 0xFE, 0x7C, 0x38, 0x10}};
-inline constexpr Glyph GLYPH_MOON = {7, 7, {0x10, 0x30, 0x60, 0x70, 0x70, 0x3E, 0x1C}};
-lv_obj_t *glyph(lv_obj_t *parent, const Glyph &g, int scale);
+// Icons LVGL's symbol set lacks, from the same FontAwesome 5 (fonts/font_icons_14.c, tools/gen_fonts.sh).
+inline constexpr char ICON_HEART[] = "\xEF\x80\x84";  // U+F004
+inline constexpr char ICON_MOON[] = "\xEF\x86\x86";   // U+F186
+lv_obj_t *icon(lv_obj_t *parent, const char *glyph);    // in the parent's text color, so it follows a button's states
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);

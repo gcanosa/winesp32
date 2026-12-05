@@ -23,4 +23,8 @@ for size in 8 16; do
 done
 # Clock skins (flip cards, nixie tubes): digits, colon and dash only, Montserrat-Medium.
 conv --font fonts/Montserrat-Medium.ttf -r 0x2D,0x30-0x3A --size 120 --bpp 4 --lv-font-name font_clock_120 -o "$OUT/font_clock_120.c"
+# Player icons LVGL's symbol set lacks: heart (favorite, U+F004) and moon (sleep, U+F186), from the same FontAwesome 5
+# Free file LVGL builds its LV_SYMBOL_* from (SIL OFL 1.1), so they look like the other transport symbols.
+conv --font managed_components/lvgl__lvgl/scripts/generators/built_in_font/FontAwesome5-Solid+Brands+Regular.woff \
+    -r 0xF004,0xF186 --size 14 --bpp 4 --lv-font-name font_icons_14 -o "$OUT/font_icons_14.c"
 ls -l "$OUT"

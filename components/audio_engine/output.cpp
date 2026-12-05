@@ -12,6 +12,7 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 namespace audio::output {
 namespace {
@@ -165,10 +166,13 @@ void write(const int16_t *stereo, size_t frames)
     if (!s_tx) return;
     if (!s_amp_on) set_amp(true);  // after the first real samples, so the amp doesn't pop on noise
     size_t written;
-    static uint32_t seen;
-    if (const uint32_t n = s_underruns; n != seen) {
+    // At most one line a second: the console is a 115200 baud UART, and printing every underrun from this task (the
+    // one that's late already) makes it later still.
+    static uint32_t seen, logged_at;
+    if (const uint32_t n = s_underruns, now = xTaskGetTickCount(); n != seen && now - logged_at >= pdMS_TO_TICKS(1000)) {
         ESP_LOGW(TAG, "I2S underrun x%lu", (unsigned long)(n - seen));
         seen = n;
+        logged_at = now;
     }
     i2s_channel_write(s_tx, stereo, frames * 4, &written, portMAX_DELAY);
 }

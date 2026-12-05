@@ -91,7 +91,7 @@ void ring(const settings::Alarm &alarm, bool timer)
             char hm[8];
             const int h = settings::get().clock_24h ? now.tm_hour : (now.tm_hour + 11) % 12 + 1;
             snprintf(hm, sizeof hm, "%02d:%02d", h, now.tm_min);
-            lv_obj_align(label(frame, hm, GREEN, FONT_MONO), LV_ALIGN_TOP_MID, 0, 10);
+            lv_obj_align(seg7(frame, 70, hm), LV_ALIGN_TOP_MID, 0, 12);
         }
         lv_obj_t *msg = lv_label_create(frame);  // the user's own words: never translated
         lv_label_set_text(msg, alarm.label.c_str());
@@ -101,13 +101,15 @@ void ring(const settings::Alarm &alarm, bool timer)
         lv_obj_set_style_text_line_space(msg, 6, 0);
         lv_label_set_long_mode(msg, LV_LABEL_LONG_MODE_WRAP);
         lv_obj_set_width(msg, 420);
-        lv_obj_align(msg, LV_ALIGN_CENTER, 0, 8);
+        lv_obj_align(msg, LV_ALIGN_CENTER, 0, timekeep::valid() ? 48 : 0);  // below the digits
     }
     const std::string what = tr(timer ? "TIME'S UP" : !s_ring.sounding ? "REMINDER" : "ALARM");
-    lv_obj_t *l = label(o, (LV_SYMBOL_BELL "  " + upper(what)).c_str(), AMBER, FONT_BIG);
+    lv_obj_t *head = hbox(o, 8);  // the bell from FONT_UI: FONT_BIG has no symbol glyphs (it drew a white box)
+    lv_obj_set_pos(head, 10, 244);
+    label(head, LV_SYMBOL_BELL, AMBER, FONT_UI);
+    lv_obj_t *l = label(head, upper(what).c_str(), AMBER, FONT_BIG);
     lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_width(l, 460);
-    lv_obj_set_pos(l, 10, 244);
+    lv_obj_set_style_max_width(l, 430, 0);
     lv_obj_t *snz = button(o, trf("SNOOZE %d MIN", app::ALARM_SNOOZE_MIN).c_str(), 225, 40);
     lv_obj_set_pos(snz, 8, 272);
     lv_obj_add_event_cb(snz, [](lv_event_t *) { defer(snooze); }, LV_EVENT_CLICKED, nullptr);

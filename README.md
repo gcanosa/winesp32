@@ -96,5 +96,6 @@ check that the stream reconnects. Core dumps are written to flash, and `idf.py c
 ## License
 
 MIT, see `LICENSE`. Bundled fonts keep their own terms: Montserrat under the SIL Open Font License (`fonts/OFL.txt`),
-Unscii in the public domain. Country flags (`components/ui_retro/countries.cpp`, generated from flagcdn.com)
+Unscii in the public domain, the heart and moon icons from Font Awesome 5 Free (SIL Open Font License, the same
+font LVGL's built-in symbols come from). Country flags (`components/ui_retro/countries.cpp`, generated from flagcdn.com)
 are public domain.

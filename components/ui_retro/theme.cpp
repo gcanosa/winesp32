@@ -17,6 +17,7 @@ LV_FONT_DECLARE(font_latin_12)
 LV_FONT_DECLARE(font_latin_16)
 LV_FONT_DECLARE(font_unscii_latin_8)
 LV_FONT_DECLARE(font_unscii_latin_16)
+LV_FONT_DECLARE(font_icons_14)
 }
 
 namespace ui {
@@ -669,28 +670,12 @@ lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)
     return b;
 }
 
-lv_obj_t *glyph(lv_obj_t *parent, const Glyph &g, int scale)
+lv_obj_t *icon(lv_obj_t *parent, const char *glyph)
 {
-    lv_obj_t *o = canvas_obj(parent, g.w * scale, g.h * scale);
-    lv_obj_set_user_data(o, const_cast<Glyph *>(&g));
-    lv_obj_add_event_cb(o, [](lv_event_t *e) {
-        lv_obj_t *o = lv_event_get_current_target_obj(e);
-        const Glyph &g = *static_cast<const Glyph *>(lv_obj_get_user_data(o));
-        const lv_area_t a = coords(e);
-        const int s = lv_area_get_height(&a) / g.h;
-        lv_layer_t *L = lv_event_get_layer(e);
-        const lv_color_t c = lv_obj_get_style_text_color(lv_obj_get_parent(o), LV_PART_MAIN);
-        const uint32_t color = uint32_t(c.red) << 16 | uint32_t(c.green) << 8 | c.blue;
-        for (int y = 0; y < g.h; y++)
-            for (int x = 0; x < g.w;) {  // runs of lit pixels as one rect
-                if (!(g.rows[y] >> (g.w - 1 - x) & 1)) { x++; continue; }
-                int n = 1;
-                while (x + n < g.w && (g.rows[y] >> (g.w - 1 - x - n) & 1)) n++;
-                fill(L, a.x1 + x * s, a.y1 + y * s, n * s, s, color);
-                x += n;
-            }
-    }, LV_EVENT_DRAW_MAIN, nullptr);
-    return o;
+    lv_obj_t *l = lv_label_create(parent);  // no color of its own: inherits the button's
+    lv_label_set_text(l, glyph);
+    lv_obj_set_style_text_font(l, &font_icons_14, 0);
+    return l;
 }
 
 // ------------------------------------------------------------------------------------------ form rows

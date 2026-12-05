@@ -65,8 +65,9 @@ std::atomic<uint32_t> s_alarm_at;     // tick count when it started
 // Audio task only.
 uint32_t s_out_rate;  // the output's sample rate, 0 = never started
 struct {
-    uint32_t frame = 0, rate = 0, started = 0;  // position in the tone's pattern, at `rate`, for the alarm `started`
-    float duck = 1;                             // music gain under the tone, gliding
+    ToneGen tone;          // the ringing alarm's sound
+    uint32_t started = 0;  // s_alarm_at it was started for
+    float duck = 1;        // music gain under the tone, gliding
 } s_mix;
 
 template <typename F> void edit_status(F f)
@@ -471,18 +472,15 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
     const float loud = volume_gain_q15(std::max(vol, app::ALARM_MIN_VOLUME)) / 32768.f * ramp;
     const float music = alarm == ALARM_STREAM ? loud : volume_gain_q15(vol) / 32768.f;
     const float duck_to = tone ? app::ALARM_DUCK_PERCENT / 100.f : 1, step = 1000.f / (rate * app::ALARM_DUCK_GLIDE_MS);
-    if (tone && at != s_mix.started) s_mix = {0, rate, at, s_mix.duck};  // a new alarm: its pattern from the top
-    if (tone && s_mix.rate && rate != s_mix.rate) s_mix.frame = uint32_t(uint64_t(s_mix.frame) * rate / s_mix.rate), s_mix.rate = rate;
-    const app::AlarmTone t = app::AlarmTone(tone ? alarm : 0);
-    const uint32_t period = alarm_period(t, rate);
-    if (s_mix.frame >= period) s_mix.frame = 0;
+    // A new alarm, or the output's rate changed under it (a stream started): its pattern from the top.
+    if (tone && (at != s_mix.started || rate != s_mix.tone.rate() || app::AlarmTone(alarm) != s_mix.tone.tone())) {
+        s_mix.tone.start(app::AlarmTone(alarm), rate);
+        s_mix.started = at;
+    }
+    const float tone_gain = loud * 32767;
     for (size_t i = 0; i < frames; i++) {
         s_mix.duck += std::clamp(duck_to - s_mix.duck, -step, step);
-        float add = 0;
-        if (tone) {
-            add = alarm_sample(t, s_mix.frame, rate) * loud * 32767;
-            if (++s_mix.frame == period) s_mix.frame = 0;
-        }
+        const float add = tone ? s_mix.tone.next() * tone_gain : 0;
         const float g = music * s_mix.duck;
         for (int c = 0; c < 2; c++) stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g + add, -32768.f, 32767.f));
     }

@@ -323,31 +323,71 @@ void Equalizer::process(int16_t *stereo, size_t frames)
     }
 }
 
-uint32_t alarm_period(app::AlarmTone tone, uint32_t rate)
-{
-    return tone == app::AlarmTone::Chime ? rate * 5 / 2 : rate;
-}
+namespace {
+float SINE[256];  // one cycle, filled on first use
+constexpr float CHIME_DING = 1318.5f, CHIME_DONG = 1046.5f;
+uint32_t phase_step(float hz, uint32_t rate) { return uint32_t(double(hz) * 4294967296.0 / rate); }
+float sine(uint32_t phase) { return SINE[phase >> 24]; }
+}  // namespace
 
-float alarm_sample(app::AlarmTone tone, uint32_t frame, uint32_t rate)
+void ToneGen::start(app::AlarmTone tone, uint32_t rate)
 {
-    constexpr float TAU = 6.2831853f;
-    const float t = float(frame) / float(rate);  // seconds into the pattern
+    if (SINE[64] == 0)
+        for (int i = 0; i < 256; i++) SINE[i] = float(std::sin(i * 2 * M_PI / 256));
+    tone_ = tone;
+    rate_ = rate;
+    frame_ = phase_ = phase2_ = 0;
+    env_ = 0;
     switch (tone) {
-    case app::AlarmTone::Chime: {  // ding (E6) - dong (C6), each struck and ringing out, an octave partial on top
-        const bool dong = t >= 0.6f;
-        const float f = dong ? 1046.5f : 1318.5f, s = dong ? t - 0.6f : t;
-        return 0.5f * std::exp(-3.f * s) * (0.8f * std::sin(TAU * f * s) + 0.2f * std::sin(2 * TAU * f * s));
-    }
+    case app::AlarmTone::Classic:  // a pip every 200 ms (100 on), four of them, then quiet to the second
+        period_ = rate;
+        mark_[0] = rate / 5, mark_[1] = rate / 10, mark_[2] = rate * 7 / 10;
+        step_ = phase_step(2000, rate);
+        break;
+    case app::AlarmTone::Chime:  // ding at 0, dong at 0.6 s, each struck and ringing out; again every 2.5 s
+        period_ = rate * 5 / 2;
+        mark_[0] = rate * 3 / 5;
+        decay_ = float(std::exp(-3.0 / rate));
+        break;
     case app::AlarmTone::Buzzer:
-        if (t >= 0.5f) return 0;
-        return std::fmod(t * 440.f, 1.f) < 0.5f ? 0.25f : -0.25f;  // a square is loud for its level: kept lower
+        period_ = rate;
+        mark_[0] = rate / 2;
+        step_ = phase_step(440, rate);
+        break;
     case app::AlarmTone::None:
-        return 0;
-    case app::AlarmTone::Classic:
+        period_ = rate;
         break;
     }
-    const uint32_t ms = frame * 1000ull / rate;
-    return ms < 700 && ms % 200 < 100 ? 0.37f * std::sin(TAU * 2000.f * t) : 0;
+}
+
+float ToneGen::next()
+{
+    float v = 0;
+    switch (tone_) {
+    case app::AlarmTone::Classic:
+        if (frame_ < mark_[2] && frame_ % mark_[0] < mark_[1]) v = 0.37f * sine(phase_);
+        phase_ += step_;
+        break;
+    case app::AlarmTone::Chime:
+        if (frame_ == 0 || frame_ == mark_[0]) {  // strike: the note, its octave partial, full loudness
+            const float hz = frame_ == 0 ? CHIME_DING : CHIME_DONG;
+            step_ = phase_step(hz, rate_), step2_ = phase_step(2 * hz, rate_);
+            phase_ = phase2_ = 0;
+            env_ = 0.5f;
+        }
+        v = env_ * (0.8f * sine(phase_) + 0.2f * sine(phase2_));
+        env_ *= decay_;
+        phase_ += step_, phase2_ += step2_;
+        break;
+    case app::AlarmTone::Buzzer:  // a square is loud for its level: kept lower
+        if (frame_ < mark_[0]) v = phase_ < 0x80000000u ? 0.25f : -0.25f;
+        phase_ += step_;
+        break;
+    case app::AlarmTone::None:
+        break;
+    }
+    if (++frame_ == period_) frame_ = 0;
+    return v;
 }
 
 float alarm_ramp(uint32_t ms)
