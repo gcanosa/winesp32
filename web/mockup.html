@@ -29,21 +29,31 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 .lcd-top { display: flex; align-items: center; gap: 8px; padding: 6px 7px 0; height: 40px; }
 #stglyph svg { fill: var(--green); }
 #ststate { margin-left: auto; font: bold 9px var(--mono); text-align: right; line-height: 12px; }
-#spec { position: absolute; left: 8px; bottom: 6px; }
+#spec { position: absolute; left: 18px; bottom: 6px; }
+#clutter { position: absolute; left: 6px; top: 45px; display: flex; flex-direction: column; gap: 6px; font: bold 9px/10px var(--mono); color: #2A2A40; }
+#clutter .on { color: var(--green); }
 #info { position: absolute; left: 221px; top: 29px; width: 254px; height: 135px; padding: 5px; display: flex; flex-direction: column; gap: 5px; }
 #stname { height: 14px; line-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pills { display: flex; gap: 4px; }
+.pills { display: flex; gap: 4px; align-items: center; font-size: 10px; }
+.pills .pill { padding: 0 4px; }
+.pills .gap { margin-left: 6px; }
+.pills .ch { color: var(--bev-hi); font-weight: bold; }
+.pills .ch.on { color: var(--green); }
 .srow { display: flex; align-items: center; gap: 6px; height: 18px; margin-top: 2px; }
 .srow .slab { width: 22px; font-weight: bold; }
 .srow input { flex: 1; }
 .srow .pill { width: 32px; justify-content: flex-end; }
-#transport { position: absolute; left: 0; top: 169px; width: 480px; height: 56px; display: flex; align-items: center; gap: 6px; padding: 0 7px; }
-.tgroup { display: flex; }
-.tgroup .btn + .btn { margin-left: -1px; }
-.tbtn { height: 40px; min-width: 42px; }
-#b-fav { width: 54px; }
-#b-mode { margin-left: auto; width: 92px; color: var(--amber); }
-#plprev { position: absolute; left: 5px; top: 230px; width: 470px; height: 85px; }
+.srow.short { gap: 4px; }
+.srow.short input { flex: none; width: 80px; min-width: 0; }
+.srow .lbtn { width: 38px; height: 18px; font-size: 9px; gap: 4px; }
+#seekbar { position: absolute; left: 5px; top: 171px; width: 470px; }
+#transport { position: absolute; left: 0; top: 187px; width: 480px; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+.tgroup { display: flex; gap: 2px; }
+.tbtn { height: 32px; min-width: 36px; }
+#b-fav { width: 62px; height: 24px; gap: 5px; }
+/* the logo is drawn on black: "lighten" lets the chassis show through instead */
+#t-logo { margin-left: auto; width: 46px; height: 46px; mix-blend-mode: lighten; }
+#plprev { position: absolute; left: 5px; top: 235px; width: 470px; height: 81px; }
 #plprev .row { height: 27px; }
 
 /* equalizer (ui_retro/eq.cpp) */
@@ -52,7 +62,11 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 #eq-pbtn { width: 84px; height: 20px; }
 #eq-curve { flex: 1; height: 22px; }
 #eq-curve svg { display: block; }
-#eq-body { position: absolute; left: 5px; top: 56px; width: 470px; height: 224px; display: flex; padding: 10px 6px 0; }
+#eq-body { position: absolute; left: 5px; top: 56px; width: 470px; height: 224px; display: flex; padding: 10px 6px 0;
+  /* dashed guides at +12, 0 and -12 dB, through the knob centers */
+  background-image: repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px), repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px),
+    repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px);
+  background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 18px, 0 98px, 0 178px; }
 .eqcol { width: 36px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .eqcol.pre { width: 44px; }
 .eqcol input { height: 176px; }
@@ -145,15 +159,18 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
     <header class="titlebar" data-title="WinESP32 // ESP32-S3"></header>
     <div id="lcd" class="sunken bev2">
      <div class="lcd-top"><span id="stglyph"></span><span id="timer"></span><span id="ststate"></span></div>
-     <canvas id="spec" width="190" height="84"></canvas>
+     <div id="clutter" title="Radio, Podcast, Favorite, EQ, eXternal output"></div>
+     <canvas id="spec" width="182" height="84"></canvas>
     </div>
     <div id="info" class="raised">
      <div class="marquee sunken" id="marq"><span></span></div>
      <div id="stname"></div>
      <div class="pills" id="pills"></div>
-     <div class="srow"><span class="slab">VOL</span><input type="range" class="wa-range" min="0" max="100" data-k="vol"><span class="pill" data-v="vol"></span></div>
-     <div class="srow"><span class="slab">BRI</span><input type="range" class="wa-range" min="5" max="100" data-k="bri"><span class="pill" data-v="bri"></span></div>
+     <div class="srow"><span class="slab">VOL</span><input type="range" class="wa-range lit" min="0" max="100" data-k="vol"><span class="pill" data-v="vol"></span></div>
+     <div class="srow short"><span class="slab">BRI</span><input type="range" class="wa-range lit green" min="5" max="100" data-k="bri"><span class="pill" data-v="bri"></span>
+      <button class="btn lbtn" id="b-eq" data-act="eqon"><span class="led"></span>EQ</button><button class="btn lbtn" data-act="nav" data-to="pl"><span class="led"></span>PL</button></div>
     </div>
+    <input type="range" class="wa-range seek" id="seekbar" min="0" max="1000">
     <div id="transport" class="raised">
      <div class="tgroup">
       <button class="btn tbtn" data-act="prev" title="Previous"></button>
@@ -162,12 +179,13 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
       <button class="btn tbtn" data-act="stop" title="Stop"></button>
       <button class="btn tbtn" data-act="next" title="Next"></button>
      </div>
+     <button class="btn tbtn" data-act="eject" title="Stations / podcasts"></button>
      <div class="tgroup">
       <button class="btn tbtn pod" data-act="seek" data-s="-15">«15</button>
       <button class="btn tbtn pod" data-act="seek" data-s="30">30»</button>
      </div>
-     <button class="btn tbtn" id="b-fav" data-act="fav">FAV ★</button>
-     <button class="btn tbtn" id="b-mode" data-act="mode"></button>
+     <button class="btn" id="b-fav" data-act="fav"><span class="led"></span>FAV</button>
+     <img id="t-logo" src="logo.png" alt="WINESP32">
     </div>
     <div id="plprev" class="list sunken"></div>
    </div>
@@ -440,6 +458,7 @@ const TI = { // transport icons, crisp geometry
   pause: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect x="1" width="4" height="12"/><rect x="7" width="4" height="12"/></svg>',
   stop: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect x="0" y="0" width="12" height="12"/></svg>',
   next: '<svg width="16" height="12" viewBox="0 0 16 12" shape-rendering="crispEdges"><path d="M1 0V12L12 6Z"/><rect x="13" y="0" width="2" height="12"/></svg>',
+  eject: '<svg width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges"><path d="M6 0L12 7H0Z"/><rect y="9" width="12" height="3"/></svg>',
 };
 
 function wifiIcon() {
@@ -490,14 +509,21 @@ function renderPlayer() {
   if (m.textContent !== text) { m.textContent = text; m.style.setProperty('--dur', `${4 + text.length * .18}s`); }
   $('#stname').innerHTML = pod ? `<span class="amber">POD</span> ${fmt(ep.pos)} / ${fmt(ep.dur)} · ${ep.date}` : `<span class="amber">${st.genre.toUpperCase()}</span> ${st.name}`;
   const [kbps, khz, codec, ch] = pod ? [128, 44, 'MP3', 'STEREO'] : [st.kbps, st.khz, st.codec, st.ch];
-  $('#pills').innerHTML = `<span class="pill">${kbps} kbps</span><span class="pill">${khz} kHz</span><span class="pill">${S.chan === 'MONO' ? 'MONO' : ch}</span><span class="pill amber">${codec}</span>`;
+  const mono = S.chan === 'MONO' || ch === 'MONO';
+  $('#pills').innerHTML = `<span class="pill">${kbps}</span>kbps<span class="pill gap">${khz}</span>kHz` +
+    `<span class="ch gap ${mono ? 'on' : ''}">MONO</span><span class="ch ${mono ? '' : 'on'}">STEREO</span><span class="amber gap">${codec}</span>`;
+  const lit = [!pod, pod, !pod && st.fav, S.eqOn, S.out !== 'ONBOARD'];
+  $('#clutter').innerHTML = [...'RPFEX'].map((c, i) => `<span class="${lit[i] ? 'on' : ''}">${c}</span>`).join('');
+  $('#b-eq').classList.toggle('on', S.eqOn);
+  const sb = $('#seekbar');
+  sb.disabled = !pod;
+  if (document.activeElement !== sb) sb.value = pod ? Math.round(ep.pos / ep.dur * 1000) : 0;
   $$('#transport [data-act]').forEach(b => { if (TI[b.dataset.act]) b.innerHTML = TI[b.dataset.act]; });
   $('[data-act=play]').classList.toggle('on', S.play === 'play');
   $('[data-act=pause]').classList.toggle('on', S.play === 'pause');
   $$('.tbtn.pod').forEach(b => b.classList.toggle('dis', !pod));
   $('#b-fav').classList.toggle('on', !pod && st.fav);
   $('#b-fav').classList.toggle('dis', pod);
-  $('#b-mode').textContent = S.mode;
   syncRanges();
   const items = pod ? PODS[S.ep[0]].eps.map((e, i) => [e.t, epMeta(e), i === S.ep[1]]) : ST.map((s, i) => [s.name, `${s.genre} · ${s.kbps}k`, i === S.cur]);
   $('#plprev').innerHTML = items.map(([n, meta, cur], i) => rowHTML('sel', i, n, meta, cur, 'prevgo')).join('');
@@ -670,7 +696,8 @@ const eqBands = () => EQF.map((_, i) => S['eq' + i]);
 function eqCurve() {
   const W = 300, H = 20, b = eqBands(), y = v => (H / 2 - v * (H / 2 - 2) / 12).toFixed(1);
   const pts = b.map((v, i) => `${(4 + i * (W - 8) / 9).toFixed(1)},${y(v)}`).join(' ');
-  return `<svg width="${W}" height="${H}" shape-rendering="crispEdges"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2A2A40"/>` +
+  const grid = b.map((_, i) => { const x = Math.round(4 + i * (W - 8) / 9) + .5; return `<line x1="${x}" x2="${x}" y1="2" y2="${H - 2}" stroke="#2A2A40"/>`; }).join('');
+  return `<svg width="${W}" height="${H}" shape-rendering="crispEdges"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2A2A40"/>${grid}` +
     `<line x1="0" x2="${W}" y1="${y(S.eqPre)}" y2="${y(S.eqPre)}" stroke="#FFB000" stroke-dasharray="2 2"/>` +
     `<polyline points="${pts}" fill="none" stroke="${S.eqOn ? '#00FF41' : '#3A6A48'}" shape-rendering="auto"/></svg>`;
 }
@@ -765,6 +792,7 @@ const ACT = {
   play, pause: () => { if (S.play !== 'stop') togglePlay(); }, stop, prev: () => step(-1), next: () => step(1),
   seek: d => { const e = curEp(); e.pos = Math.max(0, Math.min(e.dur, e.pos + +d.s)); render(); },
   fav: () => { ST[S.cur].fav = !ST[S.cur].fav; render(); },
+  eject: () => nav(S.mode === 'RADIO' ? 'pl' : 'pod'),
   mode: () => { stop(); S.mode = S.mode === 'RADIO' ? 'PODCAST' : 'RADIO'; S.sel = S.mode === 'RADIO' ? S.cur : S.ep[1]; render(); },
   prevgo: d => S.mode === 'RADIO' ? tune(+d.i) : playEp(S.ep[0], +d.i),
   pltab: d => { if (d.t === 'browse' && S.plTab === 'browse') S.bview = 'home'; S.plTab = d.t; S.plSel = 0; S.fi = -1; render(); },
@@ -928,10 +956,10 @@ let lastF = 0, beat = 0;
   cx.fillStyle = '#0A0A12'; cx.fillRect(0, 0, cv.width, H);
   cx.fillStyle = '#14141F'; for (let y = H - 3; y > 0; y -= 6) cx.fillRect(0, y, cv.width, 1);
   for (let i = 0; i < 16; i++) {
-    const x = i * 12, h = Math.round(lvl[i] * (H - 2));
-    cx.fillStyle = grad; cx.fillRect(x, H - h, 10, h);
+    const bw = Math.floor((cv.width + 2) / 16), x = i * bw, h = Math.round(lvl[i] * (H - 2));
+    cx.fillStyle = grad; cx.fillRect(x, H - h, bw - 2, h);
     const p = H - 2 - Math.round(peak[i] * (H - 2));
-    cx.fillStyle = '#B8C0D0'; if (peak[i] > 0) cx.fillRect(x, p, 10, 2);
+    cx.fillStyle = '#B8C0D0'; if (peak[i] > 0) cx.fillRect(x, p, bw - 2, 2);
   }
 })(0);
 
@@ -944,6 +972,7 @@ $('#sim-wifi').onchange = e => { S.wifi = e.target.value; titlebars(); render();
 $('#sim-pwr').onchange = e => { S.power = e.target.value; titlebars(); render(); };
 $('#sim-stream').onchange = e => { if (S.play === 'play') { S.stream = e.target.value; render(); } };
 $('#sim-ss').onclick = startSS;
+$('#seekbar').oninput = e => { const ep = curEp(); ep.pos = Math.round(+e.target.value / 1000 * ep.dur); renderPlayer(); };
 $('#sim-fast').onchange = e => { S.fast = e.target.checked; S.last = Date.now(); };
 
 renderWeather(); renderNews();

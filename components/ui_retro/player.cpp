@@ -90,9 +90,9 @@ void set_text(lv_obj_t *l, const char *text)
     if (strcmp(lv_label_get_text(l), text) != 0) lv_label_set_text(l, text);  // avoid restarting the marquee
 }
 
-void set_lit(lv_obj_t *l, bool on)  // setting a style invalidates even when unchanged: only on a change
+void set_lit(lv_obj_t *l, bool on, uint32_t off = UNLIT)  // a style set invalidates even when unchanged: only on a change
 {
-    const lv_color_t c = rgb(on ? GREEN : UNLIT);
+    const lv_color_t c = rgb(on ? GREEN : off);
     if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), c)) lv_obj_set_style_text_color(l, c, 0);
 }
 
@@ -143,8 +143,8 @@ void refresh(lv_timer_t *)
     snprintf(buf, sizeof buf, "%2d", (st.sample_rate + 500) / 1000);
     set_text(s_khz, st.sample_rate ? buf : "--");
     const bool mono = st.channels == 1 || (st.channels && conf.channel_mode == app::ChannelMode::MonoDownmix);
-    set_lit(s_mono, mono);
-    set_lit(s_stereo, st.channels > 1 && !mono);
+    set_lit(s_mono, mono, BEV_HI);  // on the chassis, where UNLIT would vanish
+    set_lit(s_stereo, st.channels > 1 && !mono, BEV_HI);
     set_text(s_codec, *st.codec ? st.codec : "---");
 
     set_slider_row(s_vol, s_vol_val, audio::volume());
@@ -233,9 +233,9 @@ void player_build(lv_obj_t *tile)
     s_khz = pill(row, nullptr);
     lv_obj_set_style_margin_left(lv_obj_get_parent(s_khz), 6, 0);
     label(row, "kHz", LABEL, FONT_SMALL);
-    s_mono = label(row, "MONO", UNLIT, FONT_SMALL);
+    s_mono = label(row, "MONO", BEV_HI, FONT_SMALL);
     lv_obj_set_style_margin_left(s_mono, 8, 0);
-    s_stereo = label(row, "STEREO", UNLIT, FONT_SMALL);
+    s_stereo = label(row, "STEREO", BEV_HI, FONT_SMALL);
     s_codec = label(row, "---", AMBER, FONT_MONO);
     lv_obj_set_style_margin_left(s_codec, 8, 0);
     s_vol = slider_row(info, 78, "VOL", 0, app::MAX_VOLUME, &s_vol_val, [](lv_event_t *e) {
