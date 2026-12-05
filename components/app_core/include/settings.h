@@ -66,7 +66,7 @@ struct Settings {
     ClockSkin clock_skin = ClockSkin::Nixie;
     bool clock_24h = true;
     std::array<int, 7> clock_palette{};  // per ClockSkin: color scheme, cycled by tapping the face
-    int visualizer = 0;      // Player visualizer, cycled by tapping it: 0 spectrum, 1 oscilloscope, 2 VU meters, 3 off, 4 continuous spectrum
+    int visualizer = 0;      // Player visualizer, cycled by tapping it: 0 spectrum, 1 oscilloscope, 2 LED VU meters, 3 off, 4 continuous spectrum, 5 needle VU meters
     std::vector<Alarm> alarms;  // at most app::MAX_ALARMS
     // weather + screensaver
     bool fahrenheit = false;

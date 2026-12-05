@@ -170,7 +170,7 @@ Settings from_json(const char *json)
         if (pi == s.clock_palette.size()) break;
         s.clock_palette[pi++] = cJSON_IsNumber(pal) ? std::clamp(pal->valueint, 0, 15) : 0;
     }
-    s.visualizer = get_int(r, "visualizer", 0, 0, 4);
+    s.visualizer = get_int(r, "visualizer", 0, 0, 5);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
     {

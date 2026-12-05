@@ -54,6 +54,9 @@ inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of lon
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
 inline constexpr int SPECTRUM_BANDS = 16;
 inline constexpr int SCOPE_POINTS = 64;
+// Needle VU meters: the level (dBFS of RMS x sqrt 2, a sine peak) that reads 0 VU. Raise it if loud stations pin the
+// needles in the red, lower it if quiet ones barely move them.
+inline constexpr float NEEDLE_VU_ZERO_DB = -9.0f;
 inline constexpr size_t AUDIO_SLICE_FRAMES = 1152;  // decoded audio goes out (and is metered) this much at a time: one MP3 frame  // oscilloscope trace: waveform samples per refresh
 // Graphic equalizer: ten classic bands, +/-12 dB each, plus a preamp. Peaking biquads in the audio task.
 inline constexpr int EQ_BANDS = 10;

@@ -184,12 +184,13 @@ lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
 }
 
 // ------------------------------------------------------------------------------------------ visualizer
-// Spectrum bars, continuous spectrum, oscilloscope, VU meters or nothing; tapping cycles them in that order
-// (settings.visualizer keeps the enum value, so modes saved before VIS_SOLID was added stay the same).
-enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_SOLID, VIS_COUNT };
-constexpr Vis VIS_ORDER[] = {VIS_SPECTRUM, VIS_SOLID, VIS_SCOPE, VIS_VU, VIS_OFF};
+// Spectrum bars, continuous spectrum, oscilloscope, LED VU meters, needle VU meters or nothing; tapping cycles them in
+// that order (settings.visualizer keeps the enum value, so modes saved before a newer one was added stay the same).
+enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_SOLID, VIS_NEEDLE, VIS_COUNT };
+constexpr Vis VIS_ORDER[] = {VIS_SPECTRUM, VIS_SOLID, VIS_SCOPE, VIS_VU, VIS_NEEDLE, VIS_OFF};
 float s_lvl[16], s_peak[16], s_pv[16];
 float s_vu[2], s_vu_peak[2], s_vu_pv[2];
+float s_needle[2], s_needle_v[2];  // needle position on the scale (0..1) and its speed
 int8_t s_wave[app::SCOPE_POINTS];
 int s_vis;
 lv_obj_t *s_spectrum;
@@ -209,6 +210,24 @@ bool settle(float target, float &lvl, float &peak, float &pv)
     return lvl > 0 || peak > 0;
 }
 
+// A real VU face is linear in voltage: +3 VU at full scale, so -20 sits crowded at the left end.
+float needle_pos(float vu_db) { return std::pow(10.f, (vu_db - 3) / 20); }
+
+float needle_target(uint8_t level)  // analyze()'s 0..255 over -60..0 dBFS
+{
+    return level ? std::min(1.1f, needle_pos(level * 60.f / 255 - 60 - app::NEEDLE_VU_ZERO_DB)) : 0;
+}
+
+// VU ballistics: a damped spring, ~300 ms to the reading with a few % overshoot; the pins stop it dead.
+bool swing(float target, float &x, float &v)
+{
+    v += 0.15f * (target - x) - 0.5f * v;
+    x += v;
+    if (x < 0 || x > 1.06f) x = std::clamp(x, 0.f, 1.06f), v = 0;
+    if (x < 0.002f && std::abs(v) < 0.0005f) x = v = 0;
+    return x > 0 || v != 0;
+}
+
 void spectrum_tick(lv_timer_t *)
 {
     if (!s_spectrum || screen_blank()) return;
@@ -220,9 +239,12 @@ void spectrum_tick(lv_timer_t *)
     for (int i = 0; i < 16; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
     bool vu = settle(live ? lv.vu_left / 255.0f : 0, s_vu[0], s_vu_peak[0], s_vu_pv[0]);
     vu |= settle(live ? lv.vu_right / 255.0f : 0, s_vu[1], s_vu_peak[1], s_vu_pv[1]);
+    bool needle = false;
+    for (int ch = 0; ch < 2; ch++) needle |= swing(live ? needle_target(ch ? lv.vu_right : lv.vu_left) : 0, s_needle[ch], s_needle_v[ch]);
     for (int i = 0; i < app::SCOPE_POINTS; i++) wave |= (s_wave[i] = live ? lv.wave[i] : 0) != 0;
     if (s_vis == VIS_SCOPE) moving = wave;
     if (s_vis == VIS_VU) moving = vu;
+    if (s_vis == VIS_NEEDLE) moving = needle;
     if (s_vis == VIS_OFF) moving = false;
     static bool was_moving = true;
     if (moving || was_moving) lv_obj_invalidate(s_spectrum);
@@ -325,17 +347,85 @@ void draw_vu(lv_layer_t *L, const lv_area_t &a, int W, int H)
     }
 }
 
+// Two analog VU meters side by side, L and R (a mono stream reads the same on both): backlit cream faces in a black
+// bezel, the scale linear in voltage like the real ones, a red zone above 0 VU and the needle on a pivot housing.
+void draw_needles(lv_layer_t *L, const lv_area_t &a, int W, int H)
+{
+    constexpr uint32_t FACE_TOP = 0xEADFB8, FACE_BOT = 0xC6B27C, INK = 0x1C1A16, RED = 0xC0281C;
+    constexpr int GAP = 4, R = 42;    // R: scale radius around the pivot
+    constexpr float SWEEP = 0.8f;     // radians either side of straight up
+    constexpr struct { int db; const char *text; } MARKS[] = {{-20, "20"}, {-10, nullptr}, {-7, "7"}, {-5, nullptr},
+        {-3, "3"}, {-2, nullptr}, {-1, nullptr}, {0, "0"}, {1, nullptr}, {2, nullptr}, {3, "3"}};
+    const int mw = (W - GAP) / 2;
+    const auto text = [L](int x1, int y1, int x2, int y2, const char *t, uint32_t c, lv_text_align_t align) {
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.color = rgb(c);
+        d.font = FONT_SMALL;
+        d.text = t;
+        d.align = align;
+        const lv_area_t r = {x1, y1, x2, y2};
+        lv_draw_label(L, &d, &r);
+    };
+    for (int ch = 0; ch < 2; ch++) {
+        const int x = a.x1 + ch * (mw + GAP), cx = x + mw / 2, cy = a.y1 + H - 6;
+        fill(L, x, a.y1, mw, H, EDGE);
+        grad_rect(L, x + 1, a.y1 + 1, mw - 2, H - 2, FACE_TOP, FACE_BOT);
+        fill(L, x + 1, a.y1 + 1, mw - 2, 1, lerp(FACE_TOP, EDGE, 0.5f));  // the face sits recessed under the bezel
+        const auto at = [&](float pos, float r) {  // scale position -> point at radius r
+            const float t = (pos * 2 - 1) * SWEEP;
+            return lv_point_t{int32_t(std::lround(cx + r * std::sin(t))), int32_t(std::lround(cy - r * std::cos(t)))};
+        };
+        const auto arc = [&](float from, float to, int r, int w, uint32_t c) {
+            lv_draw_arc_dsc_t d;
+            lv_draw_arc_dsc_init(&d);
+            d.color = rgb(c);
+            d.width = w;
+            d.center = {cx, cy};
+            d.radius = uint16_t(r);
+            d.start_angle = lv_value_precise_t(std::lround(270 + (from * 2 - 1) * SWEEP * 57.2958f));  // 0 deg = right
+            d.end_angle = lv_value_precise_t(std::lround(270 + (to * 2 - 1) * SWEEP * 57.2958f));
+            lv_draw_arc(L, &d);
+        };
+        const auto line = [L](lv_point_t p1, lv_point_t p2, int w, uint32_t c) {
+            lv_draw_line_dsc_t d;
+            lv_draw_line_dsc_init(&d);
+            d.p1 = {lv_value_precise_t(p1.x), lv_value_precise_t(p1.y)};
+            d.p2 = {lv_value_precise_t(p2.x), lv_value_precise_t(p2.y)};
+            d.width = w;
+            d.color = rgb(c);
+            lv_draw_line(L, &d);
+        };
+        arc(needle_pos(-20), needle_pos(0), R, 1, INK);
+        arc(needle_pos(0), 1, R + 3, 3, RED);
+        for (const auto &m : MARKS) {
+            const float p = needle_pos(float(m.db));
+            const uint32_t c = m.db > 0 ? RED : INK;
+            line(at(p, R), at(p, R + (m.text ? 6 : 4)), 1, c);
+            if (!m.text) continue;
+            const lv_point_t t = at(p, R + 12);
+            text(t.x - 8, t.y - 6, t.x + 8, t.y + 6, m.text, c, LV_TEXT_ALIGN_CENTER);
+        }
+        text(x + 4, a.y1 + 3, x + 30, a.y1 + 15, "VU", INK, LV_TEXT_ALIGN_LEFT);
+        text(x + mw - 20, a.y1 + 3, x + mw - 5, a.y1 + 15, ch ? "R" : "L", INK, LV_TEXT_ALIGN_RIGHT);
+        line(at(s_needle[ch], 4), at(s_needle[ch], R + 7), 1, INK);
+        fill(L, cx - 9, cy - 1, 18, a.y1 + H - cy, EDGE);  // pivot housing, a steel lip on top
+        fill(L, cx - 8, cy - 1, 16, 1, BTN_HI);
+    }
+}
+
 void draw_spectrum(lv_event_t *e)
 {
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    if (s_vis != VIS_VU && s_vis != VIS_SOLID)
+    if (s_vis != VIS_VU && s_vis != VIS_SOLID && s_vis != VIS_NEEDLE)
         for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
     if (s_vis == VIS_SPECTRUM) draw_bars(L, a, W, H);
     else if (s_vis == VIS_SOLID) draw_solid(L, a, W, H);
     else if (s_vis == VIS_SCOPE) draw_scope(L, a, W, H);
     else if (s_vis == VIS_VU) draw_vu(L, a, W, H);
+    else if (s_vis == VIS_NEEDLE) draw_needles(L, a, W, H);
 }
 
 // ------------------------------------------------------------------------------------------ sliders
