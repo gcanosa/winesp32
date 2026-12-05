@@ -8,12 +8,16 @@
 #include <cstring>
 #include <string>
 
+#include "app_config.h"
+#include "audio.h"
 #include "bsp.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "media.h"
+#include "net.h"
 #include "ui_internal.h"
 #include "wifi.h"
 
@@ -169,6 +173,63 @@ lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv
 
 }  // namespace
 
+// ------------------------------------------------------------------------------------------------ jingle
+// Tap the logo: the jingle streams in place of what is playing, which then starts again (a podcast where it was).
+// One at a time: taps while it plays are ignored. Its own timer, so leaving About doesn't strand the music.
+// The link is checked first (its first KB must be MP3) with the music still on: if it fails, nothing happens.
+namespace {
+bool s_jingle;
+
+void start_jingle(void *)
+{
+    static media::Now was;
+    static bool resume;
+    static uint32_t started;
+    static bool seen;
+    const audio::State st = audio::status().state;
+    resume = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
+    was = media::now();
+    if (resume) media::stop();  // saves a podcast's position
+    audio::play(app::ABOUT_JINGLE_URL);
+    started = lv_tick_get();
+    seen = false;
+    lv_timer_create([](lv_timer_t *t) {
+        const audio::Status s = audio::status();
+        const bool mine = s.url == app::ABOUT_JINGLE_URL;
+        if (seen && !mine) {  // something else was picked meanwhile: leave it playing
+            lv_timer_delete(t);
+            s_jingle = false;
+            return;
+        }
+        seen |= mine;
+        const bool done = mine && (s.ended || s.state == audio::State::Stopped || s.state == audio::State::Error ||
+                                   s.state == audio::State::Reconnecting);  // dropped: don't keep the music waiting
+        if (!done && lv_tick_elaps(started) < app::ABOUT_JINGLE_MAX_MS) return;
+        lv_timer_delete(t);
+        s_jingle = false;
+        if (!resume) return audio::stop();
+        if (was.mode == media::Mode::Podcast && was.episode_index >= 0) media::play_episode(was.podcast, media::episodes(), was.episode_index);
+        else if (was.station >= 0) media::play_station(was.station);
+    }, 100, nullptr);
+}
+
+void play_jingle(lv_event_t *)
+{
+    if (s_jingle) return;
+    s_jingle = true;
+    net::post([] {
+        const net::Response r = net::get(app::ABOUT_JINGLE_URL, 1024);
+        const auto *b = reinterpret_cast<const uint8_t *>(r.body.data());
+        const bool mp3 = r.ok() && r.body.size() >= 3 &&
+                         (r.body.compare(0, 3, "ID3") == 0 || (b[0] == 0xFF && (b[1] & 0xE0) == 0xE0));
+        bsp::lock();
+        if (mp3) lv_async_call(start_jingle, nullptr);
+        else s_jingle = false;  // unreachable or not audio: the music never stopped
+        bsp::unlock();
+    });
+}
+}  // namespace
+
 lv_obj_t *app_logo(lv_obj_t *parent, Logo size)
 {
     lv_obj_t *logo = lv_image_create(parent);
@@ -199,7 +260,10 @@ lv_obj_t *about_open()
     titlebar(scr, "ABOUT", Page::About);
 
     lv_obj_t *left = panel(scr, 5, 29, 150, 216, Bevel::Raised);
-    lv_obj_align(app_logo(left, Logo::Medium), LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_t *logo = app_logo(left, Logo::Medium);
+    lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_set_clickable(logo, true);
+    lv_obj_add_event_cb(logo, play_jingle, LV_EVENT_CLICKED, nullptr);
     // The repository URL is a 29-module code: 99 px draws it at 3 px a module with a 2-module white edge (LVGL scales
     // by whole pixels and centers the rest), big and sharp enough for phone cameras.
     lv_obj_t *qr = lv_qrcode_create(left);

@@ -116,6 +116,7 @@ int weather_city();
 void news_build(lv_obj_t *tile);
 void news_encoder(int steps, bool click, bool long_press);
 void news_rebuild();       // after the NEW marks setting changes
+void news_tour_arrive();   // a screensaver Tour is about to show News: slides, from the headline after its last one
 void show_tile(int column);  // 0 = player, 1 = weather, 2 = news, 3 = clock
 void clock_build(lv_obj_t *tile);
 void clock_rebuild();

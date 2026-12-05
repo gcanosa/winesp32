@@ -44,4 +44,12 @@ std::vector<Station> parse_radio_search(const char *json);
 std::string radio_countries_url();
 std::vector<Country> parse_countries(const char *json);  // "The United States Of America" -> "United States Of America"
 
+// The first index after `from` (wrapping around, `from` itself excluded) that isn't offline(i), or -1.
+template <typename Offline> int next_working(int from, int count, Offline &&offline)
+{
+    for (int k = 1; k < count; k++)
+        if (const int i = ((from + k) % count + count) % count; !offline(i)) return i;
+    return -1;
+}
+
 }  // namespace media::detail

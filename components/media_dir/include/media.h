@@ -95,6 +95,7 @@ struct Now {
 Now now();
 std::vector<Episode> episodes();  // the episode list the current episode was started from
 void play_station(int index);
+bool station_offline(const std::string &url);  // failed to start this boot: lists show it red
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
 void next();          // next station (radio) or next older episode (podcast)
 void prev();

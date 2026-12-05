@@ -13,6 +13,9 @@ void test_json()
 {
     const std::vector<Station> st = {{"Groove \"Salad\"", "http://a/1", "Downtempo", "US", true}, {"B", "http://b", "", "", false}};
     assert(stations_from_json(stations_to_json(st).c_str()) == st);
+    const auto odd = [](int i) { return i % 2 == 1; };
+    assert(next_working(0, 5, odd) == 2 && next_working(4, 5, odd) == 0 && next_working(3, 5, odd) == 4 && next_working(2, 3, odd) == 0);
+    assert(next_working(0, 1, odd) == -1 && next_working(1, 2, odd) == 0 && next_working(0, 2, odd) == -1);
     assert(stations_from_json("[{\"url\":\"http://x\"},{\"name\":\"no url\"}]").size() == 1);
     assert(stations_from_json("garbage").empty() && stations_from_json(nullptr).empty());
     const std::vector<Podcast> pods = {{"Show", "Me", "https://f/rss", "https://i.jpg"}};

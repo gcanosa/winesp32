@@ -294,6 +294,7 @@ void pl_fill(int tab)
             if (s_pl_tab == FAVORITES && !list[i].favorite) continue;
             const bool current = now.mode == media::Mode::Radio && now.station == i;
             lv_obj_t *r = list_row(s_pl_list, i + 1, list[i].name.c_str(), list[i].genre.c_str(), current);
+            if (media::station_offline(list[i].url)) lv_obj_set_style_text_color(r, rgb(RED), 0);  // failed to start
             lv_obj_add_event_cb(r, [](lv_event_t *e) {
                 media::play_station(int(uintptr_t(lv_event_get_user_data(e))));
                 later(back);

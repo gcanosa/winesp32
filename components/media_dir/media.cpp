@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <ctime>
 #include <mutex>
+#include <set>
 
 #include "app_config.h"
 #include "audio.h"
@@ -38,6 +39,10 @@ std::atomic<uint8_t> s_dirty;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_save_queued;
 esp_timer_handle_t s_tick;
+std::set<std::string> s_offline;  // station URLs that failed to start this boot (cleared when one plays)
+bool s_watching;                  // the picked station hasn't played yet
+int64_t s_picked_at;              // esp_timer us
+int s_skips;                      // offline stations skipped in a row
 
 void save_now()
 {
@@ -87,6 +92,37 @@ void remember_position(const audio::Status &st)
     mark(RESUME);
 }
 
+void play_station_at(int index, bool skipping);
+
+// The picked station either plays (its offline mark goes), or is refused / silent for STATION_OFFLINE_MS: then it
+// is marked and the next working one is tried, at most STATION_SKIP_MAX in a row. Caller holds the lock.
+void watch_station(const audio::Status &st)
+{
+    if (!s_watching || s_now.mode != Mode::Radio || s_now.station < 0 || s_now.station >= int(s_stations.size())) return;
+    const std::string &url = s_stations[s_now.station].url;
+    if (st.url != url) return;  // the request hasn't reached the audio task yet
+    using S = audio::State;
+    if (st.state == S::Playing) {
+        s_watching = false;
+        s_skips = 0;
+        if (s_offline.erase(url)) s_revision++;
+        return;
+    }
+    if (st.state == S::Stopped || st.state == S::Paused) {
+        s_watching = false;
+        return;
+    }
+    if (st.state != S::Error && esp_timer_get_time() - s_picked_at < app::STATION_OFFLINE_MS * 1000LL) return;
+    s_watching = false;
+    s_offline.insert(url);
+    s_revision++;
+    ESP_LOGW(TAG, "%s offline (%s)", s_now.title.c_str(), st.error.empty() ? "no audio" : st.error.c_str());
+    if (++s_skips > app::STATION_SKIP_MAX) return;  // many in a row: likely the network; this one keeps retrying
+    const int next = next_working(s_now.station, int(s_stations.size()),
+                                  [](int i) { return s_offline.count(s_stations[i].url) > 0; });
+    if (next >= 0) net::post([next] { play_station_at(next, true); });
+}
+
 void tick(void *)
 {
     static uint32_t n;
@@ -95,6 +131,7 @@ void tick(void *)
     // Save every RESUME_SAVE_INTERVAL_S while playing, and right away on pause / stop / end.
     const bool playing = st.state == audio::State::Playing;
     if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
+    watch_station(st);
 }
 
 void set_now_station(int index)
@@ -342,12 +379,25 @@ std::vector<Episode> episodes()
     return s_episodes;
 }
 
-void play_station(int index)
+bool station_offline(const std::string &url)
+{
+    std::lock_guard lock(s_mutex);
+    return s_offline.count(url) > 0;
+}
+
+void play_station(int index) { play_station_at(index, false); }
+
+namespace {
+
+void play_station_at(int index, bool skipping)
 {
     std::string url;
     {
         std::lock_guard lock(s_mutex);
         if (s_stations.empty()) return;
+        if (!skipping) s_skips = 0;  // picked by hand: a fresh run of skips
+        s_watching = true;
+        s_picked_at = esp_timer_get_time();
         remember_position(audio::status());
         index = (index % int(s_stations.size()) + int(s_stations.size())) % int(s_stations.size());
         set_now_station(index);
@@ -356,6 +406,8 @@ void play_station(int index)
     }
     audio::play(url);
 }
+
+}  // namespace
 
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index)
 {

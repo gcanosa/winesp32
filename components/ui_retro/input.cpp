@@ -127,6 +127,7 @@ void tour_next()
         if (weather_city_count() > 1) weather_show_city(s_tour_step, page() == Page::Weather);  // slide only when visible
         show_tile(1);
     } else {
+        if (news && s_tour_step == cities) news_tour_arrive();
         show_tile(news && s_tour_step == cities ? 2 : 3);
     }
 }

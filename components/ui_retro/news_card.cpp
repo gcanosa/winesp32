@@ -25,6 +25,10 @@ int s_slide;
 uint32_t s_slide_at;
 lv_anim_t *s_slide_anim;
 bool s_slides_on;
+std::string s_tour_seen;  // the last headline a screensaver Tour showed (guid or link): the next visit goes on after it
+
+bool slides_shown() { return s_slides_on || screensaver_on(); }  // a Tour reads from afar: always slides
+std::string key(const news::Item &it) { return it.guid.empty() ? it.link : it.guid; }
 
 int s_story;
 lv_obj_t *s_text, *s_side, *s_pos;
@@ -134,6 +138,7 @@ void fill_slide()
     }
     lv_label_set_text_fmt(s_slide_pos, "%d / %d", s_slide + 1, int(s_items.size()));
     s_slide_at = lv_tick_get();
+    if (screensaver_on() && page() == Page::News) s_tour_seen = key(it);
 }
 
 // Out to the left and fading (first half), the next headline in from the right (second half).
@@ -186,7 +191,7 @@ void slides_build(lv_obj_t *tile)
     lv_obj_align(s_slide_pos, LV_ALIGN_BOTTOM_RIGHT, -10, -10);
     lv_timer_create([](lv_timer_t *) {  // the progress bar, and the next slide when it's full
         if (s_slide_anim) return;
-        if (!s_slides_on || page() != Page::News || s_items.empty()) {
+        if (!slides_shown() || page() != Page::News || s_items.empty()) {
             s_slide_at = lv_tick_get();  // coming back to the card: a full turn on the headline shown
             return;
         }
@@ -199,7 +204,8 @@ void slides_build(lv_obj_t *tile)
 
 void show_mode()
 {
-    const bool slides = s_slides_on;
+    const bool slides = slides_shown();
+    if (lv_obj_is_hidden(s_slides) == !slides && lv_obj_is_hidden(s_list) == slides) return;
     lv_obj_set_hidden(s_list, slides);
     lv_obj_set_hidden(s_slides, !slides);
 }
@@ -357,7 +363,20 @@ void news_build(lv_obj_t *tile)
         }
         // ponytail: a refresh lands while the story view is open -> it keeps the old list until closed
         if (news::revision() != s_shown_rev && p != Page::Story) rebuild();
+        show_mode();  // back to the list after a Tour
     }, 1000, nullptr);
+}
+
+void news_tour_arrive()
+{
+    if (s_items.empty() || s_slide_anim) return show_mode();
+    const auto seen = std::find_if(s_items.begin(), s_items.end(), [](const news::Item &it) { return key(it) == s_tour_seen; });
+    // After the last one seen (newer headlines that arrived meanwhile come round after the oldest); from the top
+    // when it has dropped out of the list, or on the first visit.
+    s_slide = seen == s_items.end() ? 0 : int(seen - s_items.begin() + 1) % int(s_items.size());
+    show_mode();
+    fill_slide();
+    s_tour_seen = key(s_items[s_slide]);  // shown from now, though page() turns News only with the tile
 }
 
 void news_rebuild()
@@ -369,7 +388,7 @@ void news_rebuild()
 
 void news_encoder(int steps, bool click, bool long_press)
 {
-    if (s_slides_on) {
+    if (slides_shown()) {
         if (steps) slide_to(s_slide + steps);
         if (click && !s_items.empty()) select(s_slide, false), story_open(s_slide);
     } else {

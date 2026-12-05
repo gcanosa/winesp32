@@ -59,6 +59,7 @@ void fill_preview()
         for (int i = 0; i < int(list.size()); i++) {
             const std::string meta = (list[i].favorite ? std::string(MONO_HEART) + " " : "") + list[i].genre;
             lv_obj_t *row = list_row(s_preview, i + 1, list[i].name.c_str(), meta.c_str(), i == cur, 27);
+            if (media::station_offline(list[i].url)) lv_obj_set_style_text_color(row, rgb(RED), 0);
             if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
             lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
                                 LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));

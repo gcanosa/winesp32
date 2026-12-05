@@ -45,6 +45,10 @@ inline constexpr const char *TEST_STREAM_URL = DEFAULT_STATIONS[0].url;  // diag
 inline constexpr char STREAM_USER_AGENT[] = "winesp32/1.0";  // some stream servers reject requests without one
 inline constexpr int STREAM_RECONNECT_MIN_MS = 1000;   // backoff doubles up to the max
 inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
+// A station that hasn't started playing this long after it was picked (or that the server refuses) is marked offline
+// (red in the lists) and the next one is tried; after this many in a row it stays put, retrying (network down).
+inline constexpr int STATION_OFFLINE_MS = 20000;
+inline constexpr int STATION_SKIP_MAX = 3;
 inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chains (podtrac, spotify...) run to 5
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_LIVE_START_SEGMENTS = 3;      // live HLS starts this many segments behind the newest
@@ -170,6 +174,9 @@ inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at lea
 inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
 inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";
 inline constexpr const char *ABOUT_REPO_URL = "https://github.com/gcanosa/winesp32";
+// About: tapping the logo streams this short jingle (nothing stored), then what was playing comes back.
+inline constexpr char ABOUT_JINGLE_URL[] = "https://www.myinstants.com/media/sounds/winamp-it-really-whips-the-llamas-ass.mp3";
+inline constexpr uint32_t ABOUT_JINGLE_MAX_MS = 15000;  // give up waiting for it to end (slow or dead link)
 inline constexpr uint32_t NEWS_SLIDE_MS = 9000;          // News card slides: time on each headline
 
 // ---------------------------------------------------------------- storage
