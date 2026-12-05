@@ -3,11 +3,14 @@
 // scan) run as net jobs on async requests, so status polling stays responsive meanwhile.
 #include "web.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "app_config.h"
 #include "audio.h"
@@ -27,6 +30,7 @@
 #include "news.h"
 #include "settings.h"
 #include "timekeep.h"
+#include "ui.h"
 #include "weather.h"
 #include "wifi.h"
 
@@ -190,6 +194,38 @@ esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console
 esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css"); }
 
 // ------------------------------------------------------------------------------------------------- status
+
+// GET /api/screenshot[?page=player|weather|news|clock|pl|eq|pod|cfg|about|saver[&wait=ms]]: the screen as a BMP
+// (16-bit RGB565, top-down). With a page, that page is shown first and given `wait` ms (default 800) to draw.
+esp_err_t get_screenshot(httpd_req_t *req)
+{
+    const std::string page = query(req, "page"), wait = query(req, "wait");
+    httpd_resp_set_type(req, "image/bmp");
+    std::vector<uint8_t> chunk;
+    bool header = false;
+    const bool ok = ui::screenshot(page.c_str(), wait.empty() ? 800 : std::clamp(atoi(wait.c_str()), 0, 30000),
+                                   [&](const uint16_t *pixels, int w) {
+        if (!header) {  // BITMAPFILEHEADER + BITMAPINFOHEADER (BI_BITFIELDS) + the three masks: 66 bytes
+            header = true;
+            const auto le = [&](uint32_t v, int n) { for (int i = 0; i < n; i++) chunk.push_back(uint8_t(v >> (8 * i))); };
+            const int h = 320 /* the panel */, row = (w * 2 + 3) & ~3;
+            chunk.push_back('B'), chunk.push_back('M');
+            le(66 + row * h, 4), le(0, 4), le(66, 4);
+            le(40, 4), le(w, 4), le(uint32_t(-h), 4), le(1, 2), le(16, 2), le(3, 4), le(row * h, 4), le(2835, 4), le(2835, 4), le(0, 4), le(0, 4);
+            le(0xF800, 4), le(0x07E0, 4), le(0x001F, 4);
+        }
+        const auto *b = reinterpret_cast<const uint8_t *>(pixels);
+        chunk.insert(chunk.end(), b, b + w * 2);
+        chunk.resize((chunk.size() + 3) & ~size_t(3));  // rows end on 4 bytes (480 px: already)
+        if (chunk.size() < 16 * 960) return true;
+        const bool sent = httpd_resp_send_chunk(req, reinterpret_cast<const char *>(chunk.data()), chunk.size()) == ESP_OK;
+        chunk.clear();
+        return sent;
+    });
+    if (!ok) return fail(req, "500 Internal Server Error", "screenshot failed");
+    if (!chunk.empty()) httpd_resp_send_chunk(req, reinterpret_cast<const char *>(chunk.data()), chunk.size());
+    return httpd_resp_send_chunk(req, nullptr, 0);
+}
 
 esp_err_t get_status(httpd_req_t *req)
 {
@@ -758,6 +794,7 @@ esp_err_t start()
         {"/console.js", HTTP_GET, get_js},
         {"/retro.css", HTTP_GET, get_css},
         {"/api/status", HTTP_GET, get_status},
+        {"/api/screenshot", HTTP_GET, get_screenshot},
         {"/api/player", HTTP_POST, post_player},
         {"/api/stations", HTTP_GET, get_stations},
         {"/api/stations", HTTP_PUT, put_stations},

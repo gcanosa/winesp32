@@ -127,6 +127,7 @@ int clock_timer_left();               // seconds, -1 when no timer runs
 lv_obj_t *clock_face(lv_obj_t *parent, int w, int h);  // the selected skin, live
 lv_obj_t *clock_menu_open();
 void wake_screensaver();
+void screensaver_now();  // start the configured screensaver without waiting for the idle time
 bool screensaver_on();
 lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)

@@ -1,4 +1,6 @@
 #pragma once
+#include <cstdint>
+#include <functional>
 // Retro UI: Player and Weather cards in a tileview (swipe left/right), cities stacked vertically inside
 // Weather, PL / POD / CFG submenus, idle screensaver and encoder handling.
 
@@ -12,5 +14,9 @@ void splash_progress(int percent);
 void start();
 // Diagnostics screen (touch coordinates, encoder, colors, SD, heap, test stream). Call with the LVGL lock held.
 void open_diagnostics();
+// Picture of the screen, for GET /api/screenshot. From any task except LVGL's (it waits for it). `page`, if set, is shown
+// first and given `settle_ms` to draw: player, weather, news, clock, pl, eq, pod, cfg, about, or saver (the configured
+// screensaver). The screen is rendered into PSRAM and handed to `row` (RGB565, top to bottom; false stops), then freed.
+bool screenshot(const char *page, int settle_ms, const std::function<bool(const uint16_t *pixels, int width)> &row);
 
 }  // namespace ui

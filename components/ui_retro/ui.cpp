@@ -3,8 +3,11 @@
 #include "ui.h"
 
 #include <algorithm>
+#include <cstring>
 
 #include "bsp.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "settings.h"
 #include "ui_internal.h"
 #include "wifi_setup.h"
@@ -138,5 +141,52 @@ void apply_language()
 }
 
 void open_diagnostics() { nav(Page::Diag); }
+
+namespace {
+
+// Runs fn(arg) in the LVGL task and waits for it.
+bool in_lvgl_task(void (*fn)(void *), void *arg)
+{
+    static SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    static struct { void (*fn)(void *); void *arg; } call;
+    call = {fn, arg};
+    bsp::lock();
+    lv_async_call([](void *) {
+        call.fn(call.arg);
+        xSemaphoreGive(done);
+    }, nullptr);
+    bsp::unlock();
+    return xSemaphoreTake(done, pdMS_TO_TICKS(5000)) == pdTRUE;
+}
+
+}  // namespace
+
+bool screenshot(const char *page, int settle_ms, const std::function<bool(const uint16_t *pixels, int width)> &row)
+{
+    static constexpr struct { const char *name; Page page; } PAGES[] = {
+        {"player", Page::Player}, {"weather", Page::Weather}, {"news", Page::News}, {"clock", Page::Clock}, {"pl", Page::PL},
+        {"eq", Page::EQ}, {"pod", Page::POD}, {"cfg", Page::CFG}, {"about", Page::About}};
+    if (page && *page) {
+        in_lvgl_task([](void *p) {
+            const char *name = static_cast<const char *>(p);
+            wake_screensaver();
+            if (!strcmp(name, "saver")) return screensaver_now();
+            for (const auto &e : PAGES)
+                if (!strcmp(name, e.name)) return nav(e.page);
+        }, const_cast<char *>(page));
+        vTaskDelay(pdMS_TO_TICKS(settle_ms));
+    }
+    static lv_draw_buf_t *shot;
+    if (!in_lvgl_task([](void *) { shot = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565); }, nullptr) || !shot)
+        return false;
+    bool ok = true;
+    for (uint32_t y = 0; ok && y < shot->header.h; y++)
+        ok = row(reinterpret_cast<const uint16_t *>(shot->data + y * shot->header.stride), int(shot->header.w));
+    in_lvgl_task([](void *) {
+        lv_draw_buf_destroy(shot);
+        shot = nullptr;
+    }, nullptr);
+    return ok;
+}
 
 }  // namespace ui

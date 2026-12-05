@@ -19,6 +19,21 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
 
 The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 
+### On the device
+
+| Player | Equalizer |
+|---|---|
+| ![Player with spectrum and playlist](docs/screenshots/player.png) | ![10-band graphic equalizer](docs/screenshots/eq.png) |
+| **Weather** | **News** |
+| ![Weather card](docs/screenshots/weather.png) | ![News headlines](docs/screenshots/news.png) |
+| **PC screensaver: pipes** | **PC screensaver: 3D maze** |
+| ![Pipes screensaver](docs/screenshots/saver-pipes.png) | ![3D maze screensaver](docs/screenshots/saver-maze.png) |
+| **PC screensaver: code rain** (the playing title shows dimly at the bottom) | |
+| ![Code rain screensaver](docs/screenshots/saver-matrix.png) | |
+
+Captured from a running board with `GET /api/screenshot` (`?page=player|weather|news|clock|pl|eq|pod|cfg|about|saver`,
+optional `&wait=ms`), which returns the screen as a BMP.
+
 ### Clock skins
 
 | RGB LED | Grey LCD |

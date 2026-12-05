@@ -422,6 +422,7 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
 {
     using K = settings::ComputerSaver;
     if (kind == K::Random) kind = K(esp_random() % 4);
+    if (s_px) return nullptr;  // one saver at a time: they share this file's state
     s_px = static_cast<uint16_t *>(psram(W * H * 2));
     if (!s_px) return nullptr;
     s_kind = kind;

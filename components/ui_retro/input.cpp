@@ -41,7 +41,9 @@ void wake()
     }
     if (s_pc_screen) {
         lv_screen_load(main_screen());
-        lv_obj_delete_async(s_pc_screen);
+        // Now, not async: a saver started before a deferred delete ran (wake, then straight back to sleep) shared the
+        // savers' globals with the dying one, whose cleanup then freed the new canvas under the old frame timer.
+        lv_obj_delete(s_pc_screen);
         s_pc_screen = nullptr;
     }
     show_tile(0);
@@ -151,8 +153,16 @@ void idle_tick(lv_timer_t *)
     if (playing && !conf.screensaver_during_playback) return;
     const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     if (idle < uint32_t(conf.screensaver_min) * 60000) return;
+    screensaver_now();
+}
 
-    if (clock_ringing()) return;
+}  // namespace
+
+// The configured screensaver, now (after the idle time, or asked for by GET /api/screenshot?page=saver).
+void screensaver_now()
+{
+    if (s_saver || clock_ringing()) return;
+    const settings::Settings conf = settings::get();
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
     if (conf.screensaver_mode == settings::SaverMode::Computer) {
         nav(Page::Player);  // closes any open submenu; waking lands here
@@ -170,8 +180,6 @@ void idle_tick(lv_timer_t *)
         tour_next();
     }
 }
-
-}  // namespace
 
 void wake_screensaver() { wake(); }
 bool screensaver_on() { return s_saver; }
