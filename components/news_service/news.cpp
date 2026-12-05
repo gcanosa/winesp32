@@ -50,7 +50,7 @@ void save()
     static size_t saved_hash;
     const size_t h = std::hash<std::string>{}(text);
     if (h == saved_hash) return;
-    if (storage::write(CACHE, text)) saved_hash = h;
+    if (storage::write_sd_only(CACHE, text)) saved_hash = h;
 }
 
 bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &error)

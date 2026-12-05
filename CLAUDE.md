@@ -64,7 +64,7 @@ Cross-cutting rules:
 
 - **All** GPIOs, buses, audio settings, API endpoints and tunables live in `include/board_config.h` (namespace `board`) and `include/app_config.h` (namespace `app`), as `inline constexpr` values. The top-level `CMakeLists.txt` puts `include/` on every component's include path. Never hard-code a pin or a URL in component code.
 - Core pinning: Core 0 runs Wi-Fi, HTTP, web, weather and LVGL; Core 1 runs audio decode and I2S only (LVGL drawing on core 1 starved the I2S DMA: a cut on every screen switch). Large buffers (audio ring, RSS/JSON, weather cache, web buffers, LVGL assets) go in PSRAM; keep internal SRAM for DMA and the real-time audio path.
-- Persistence: MicroSD JSON is primary, NVS is the fallback when no card is present. Wi-Fi credentials live only in esp_wifi's NVS storage (never in the JSON on the removable card).
+- Persistence (`storage.h`): data files (stations, podcasts, resume) go to the SD card while one is in use, else LittleFS; settings always to NVS plus `settings.json` on the card. The card is optional and hot-pluggable (polled, no card-detect pin): Eject or a pull-out moves everything to internal flash from RAM, an inserted card is used again or offered ("Use SD card"); NVS `data_home` says which side is newest. Internal copies are written only while nothing plays (flash writes stall both cores). Wi-Fi credentials live only in esp_wifi's NVS storage (never in the JSON on the removable card).
 - OTA: stop audio and suspend non-essential tasks before writing flash. Partition table is 16 MB with two 4.5 MB OTA slots, `nvs`, `otadata` and a ~4 MB LittleFS `storage` partition (data files when there is no SD card).
 - ESP32-S3 has no Bluetooth Classic, so A2DP is out of scope.
 

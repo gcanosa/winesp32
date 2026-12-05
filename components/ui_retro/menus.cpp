@@ -268,52 +268,67 @@ int browse_results(lv_obj_t *&focus)
     return int(s_found.size());
 }
 
-// Long press on a saved station (PL rows, the Player's list): a modal "Remove this station?" on the top layer, so it
-// works over any screen. Keyed by URL, so a list change meanwhile can't hit another row. Touch only: a knob long press
-// in a menu goes back.
-std::string s_remove_url;
+// A modal question on the top layer, over any screen: touches around the box are swallowed. The answers run deferred,
+// once the box is gone. In PL the knob reaches the buttons too, with the second (safe) one focused.
 lv_obj_t *s_confirm;
+std::function<void()> s_on_yes, s_on_no;
 
-void close_confirm()
+void answer(std::function<void()> &fn)
 {
+    std::function<void()> f = std::move(fn);
+    s_on_yes = s_on_no = nullptr;
     lv_obj_delete(s_confirm);
     s_confirm = nullptr;
+    if (f) f();
 }
 
 }  // namespace
 
-void confirm_remove_station(int index)
+bool asking() { return s_confirm; }
+
+void ask(const char *question, const std::string &detail, const char *yes, const char *no, std::function<void()> on_yes,
+         std::function<void()> on_no)
 {
-    const std::vector<media::Station> list = media::stations();
-    if (s_confirm || index < 0 || index >= int(list.size())) return;
-    s_remove_url = list[index].url;
+    if (s_confirm) return;
+    s_on_yes = std::move(on_yes);
+    s_on_no = std::move(on_no);
     s_confirm = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_confirm);
     lv_obj_set_size(s_confirm, 480, 320);
-    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);  // swallows touches around the box
-    lv_obj_t *p = panel(s_confirm, 60, 95, 360, 130, Bevel::Raised, 2);
-    lv_obj_t *q = label(p, "Remove this station?", AMBER);
-    lv_obj_align(q, LV_ALIGN_TOP_MID, 0, 16);
-    lv_obj_t *name = lv_label_create(p);  // from the network: not translated
-    lv_label_set_text(name, list[index].name.c_str());
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_max_width(name, 330, 0);
-    lv_obj_set_style_text_color(name, rgb(GREEN), 0);
-    lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 42);
-    if (s_pl_scr) lv_group_set_default(s_pl_group);  // the knob reaches the buttons in PL
+    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *p = panel(s_confirm, 50, 85, 380, 150, Bevel::Raised, 2);
+    lv_obj_t *q = label(p, question, AMBER);
+    lv_obj_align(q, LV_ALIGN_TOP_MID, 0, 14);
+    lv_obj_t *d = lv_label_create(p);  // a station name from the network, or text the caller translated
+    lv_label_set_text(d, detail.c_str());
+    lv_label_set_long_mode(d, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_width(d, 350);
+    lv_obj_set_style_text_align(d, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_color(d, rgb(GREEN), 0);
+    lv_obj_align(d, LV_ALIGN_TOP_MID, 0, 40);
+    if (s_pl_scr) lv_group_set_default(s_pl_group);
     lv_obj_t *bar = hbox(p, 12);
-    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -14);
-    lv_obj_add_event_cb(button(bar, LV_SYMBOL_TRASH " Remove", 110, 28, FONT_SMALL), [](lv_event_t *) {
-        later([] {
-            media::remove_station(s_remove_url);  // the Player's list follows media::revision()
-            close_confirm();
-            if (s_pl_scr && !s_pl_entry) pl_fill(s_pl_tab);
-        });
-    }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_t *cancel = button(bar, "Cancel", 110, 28, FONT_SMALL);
-    lv_obj_add_event_cb(cancel, [](lv_event_t *) { later(close_confirm); }, LV_EVENT_CLICKED, nullptr);
-    if (s_pl_scr) lv_group_focus_obj(cancel);  // the safe choice under the knob
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_obj_t *b = button(bar, yes, 130, 28, FONT_SMALL);
+    lv_obj_add_event_cb(b, [](lv_event_t *) { later([] { answer(s_on_yes); }); }, LV_EVENT_CLICKED, nullptr);
+    if (no) {
+        b = button(bar, no, 130, 28, FONT_SMALL);
+        lv_obj_add_event_cb(b, [](lv_event_t *) { later([] { answer(s_on_no); }); }, LV_EVENT_CLICKED, nullptr);
+    }
+    if (s_pl_scr) lv_group_focus_obj(b);
     lv_group_set_default(nullptr);
+}
+
+// Long press on a saved station (PL rows, the Player's list). Keyed by URL, so a list change meanwhile can't hit
+// another row. Touch only: a knob long press in a menu goes back.
+void confirm_remove_station(int index)
+{
+    const std::vector<media::Station> list = media::stations();
+    if (index < 0 || index >= int(list.size())) return;
+    ask("Remove this station?", list[index].name, LV_SYMBOL_TRASH " Remove", "Cancel", [url = list[index].url] {
+        media::remove_station(url);  // the Player's list follows media::revision()
+        if (s_pl_scr && !s_pl_entry) pl_fill(s_pl_tab);
+    });
 }
 
 namespace {

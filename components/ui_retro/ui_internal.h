@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <functional>
 #include <string>
 
 #include "countries.h"
@@ -79,7 +80,11 @@ void style_textarea(lv_obj_t *ta);
 // keyboard is gone: with the text on OK, with nullptr on cancel.
 void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text));
 void defer(void (*fn)());  // run fn after the current event (it may delete the widget that fired it)
-void confirm_remove_station(int index);  // modal "Remove this station?" (long press on a station row)
+// Modal question over any screen; on_yes / on_no run after it closes. no = nullptr: one button (a notice).
+void ask(const char *question, const std::string &detail, const char *yes, const char *no, std::function<void()> on_yes,
+         std::function<void()> on_no = nullptr);
+bool asking();
+void confirm_remove_station(int index);  // ask() "Remove this station?" (long press on a station row)
 
 // Settings forms (CFG, clock setup): a row is a fixed-width label then a container for its controls.
 lv_obj_t *form_row(lv_obj_t *parent, const char *name);

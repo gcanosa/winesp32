@@ -8,6 +8,7 @@
 #include "audio.h"
 #include "bsp.h"
 #include "settings.h"
+#include "storage.h"
 #include "ui_internal.h"
 #include "wifi.h"
 
@@ -64,6 +65,7 @@ struct IconCache {
     int wifi = -1;     // -2 connecting, -1 off / setup AP, 1..4 bars
     bool battery = false, charging = false;
     int percent = -1;
+    int sd = 0;        // 0 no card, 1 a card not used for data, 2 data on the card
 };
 IconCache s_icons;
 std::vector<lv_obj_t *> s_icon_objs;
@@ -78,6 +80,7 @@ void refresh_icons(lv_timer_t *)
     s_icons.battery = p.source == bsp::PowerSource::Battery;
     s_icons.charging = p.is_charging;
     s_icons.percent = p.battery_percent;
+    s_icons.sd = storage::on_sd() ? 2 : bsp::sd_mounted() ? 1 : 0;
     for (lv_obj_t *o : s_icon_objs) lv_obj_invalidate(o);
 }
 
@@ -139,6 +142,22 @@ void draw_power(lv_event_t *e)
     fill(L, x0 + 17, y, 1, 10, LABEL);
     fill(L, x0 + 18, y + 3, 2, 4, LABEL);
     for (int i = 0; i < 4; i++) fill(L, x0 + 2 + i * 4, y + 2, 3, 6, pct > i * 25 ? col : UNLIT);
+}
+
+// SD card: a notched card with three contacts. Green: the data is on it; amber: in, not used; dim: no card.
+void draw_sd(lv_event_t *e)
+{
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    const int x0 = a.x1 + 2, y0 = a.y1 + 2;
+    const uint32_t body = s_icons.sd ? LABEL : BEV_HI, pins = s_icons.sd == 2 ? GREEN : s_icons.sd ? AMBER : UNLIT;
+    fill(L, x0 + 3, y0, 6, 1, body);      // top, after the cut corner
+    fill(L, x0 + 2, y0 + 1, 1, 1, body);  // the cut
+    fill(L, x0 + 1, y0 + 2, 1, 1, body);
+    fill(L, x0, y0 + 3, 1, 9, body);      // left
+    fill(L, x0 + 9, y0, 1, 12, body);     // right
+    fill(L, x0, y0 + 11, 10, 1, body);    // bottom
+    for (int i = 0; i < 3; i++) fill(L, x0 + 3 + i * 2, y0 + 2, 1, 3, pins);
 }
 
 lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
@@ -978,6 +997,7 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     };
     mini(bar, 22, draw_wifi);
     mini(bar, s_icons.battery ? 22 : 9, draw_power);
+    mini(bar, 12, draw_sd);
     const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);

@@ -37,6 +37,17 @@ esp_err_t mount(int width)
 
 bool sd_mounted() { return s_card != nullptr; }
 bool sd_usage(uint64_t &total, uint64_t &free) { return s_card && esp_vfs_fat_info(app::SD_MOUNT, &total, &free) == ESP_OK; }
+bool sd_present() { return s_card && sdmmc_get_status(s_card) == ESP_OK; }
+uint32_t sd_serial() { return s_card ? uint32_t(s_card->cid.serial) : 0; }
+bool sd_mount() { return s_card || detail::sd_init() == ESP_OK; }
+
+void sd_unmount()
+{
+    if (!s_card) return;
+    esp_vfs_fat_sdcard_unmount(app::SD_MOUNT, s_card);
+    s_card = nullptr;
+    ESP_LOGI(TAG, "unmounted");
+}
 
 namespace detail {
 esp_err_t sd_init()

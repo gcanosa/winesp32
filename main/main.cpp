@@ -100,7 +100,8 @@ extern "C" void app_main()
     ESP_LOGI(TAG, "%s booting from %s", app::DEVICE_NAME, esp_ota_get_running_partition()->label);
 
     ESP_ERROR_CHECK(bsp::init());  // display, touch, encoder, SD
-    settings::init();               // after SD mount
+    storage::init();                // LittleFS, and whether the card holds the data (before settings read it)
+    settings::init();
     const auto progress = [](int percent) {
         if (bsp::lock()) ui::splash_progress(percent), bsp::unlock();
     };
@@ -108,9 +109,12 @@ extern "C" void app_main()
     vTaskDelay(pdMS_TO_TICKS(60));                    // let LVGL draw it before the backlight comes on
     bsp::set_brightness(settings::get().brightness);
     timekeep::apply();              // time zone (SNTP starts with Wi-Fi)
-    storage::init();                // LittleFS: data files when there is no SD card
     progress(15);
     net::init();                    // background HTTP jobs (podcasts, weather)
+    storage::start([] {             // the card poll; internal flash copies only while nothing plays
+        const audio::State st = audio::status().state;
+        return st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error;
+    });
     progress(25);
     ESP_ERROR_CHECK(wifi::init());
     progress(40);

@@ -212,9 +212,11 @@
       <div class="label">SYSTEM</div>
       <div class="rowf"><span class="pill"><b>VER</b><span id="sVer"></span></span><span class="pill"><b>SLOT</b><span id="sSlot"></span></span>
         <span class="pill"><b>HEAP</b><span id="sHeap"></span></span><span class="pill"><b>PSRAM</b><span id="sPsram"></span></span>
-        <span class="pill"><b>UP</b><span id="sUp"></span></span><span class="pill"><b>SD</b><span id="sSd"></span></span><span class="pill"><b>PWR</b><span id="sPwr"></span></span></div>
+        <span class="pill"><b>UP</b><span id="sUp"></span></span><span class="pill"><b>DATA</b><span id="sSd"></span></span><span class="pill"><b>PWR</b><span id="sPwr"></span></span></div>
       <div class="rowf"><span class="k">FIRMWARE (.bin)</span><input type="file" id="otaFile" accept=".bin"><button class="btn" id="otaGo">Upload &amp; reboot</button>
         <progress id="otaProg" max="100" value="0"></progress><span class="msg green" id="otaMsg"></span></div>
+      <div class="rowf"><span class="k">SD CARD</span><button class="btn" id="sdEject" hidden>Eject SD card</button>
+        <button class="btn" id="sdUse" hidden>Use SD card</button><span class="msg green" id="sdMsg"></span></div>
       <div class="rowf"><span class="k">INTERNET UPDATE</span><button class="btn" id="updCheck">Check for updates</button>
         <button class="btn" id="updGo" hidden>Install</button><span class="msg green" id="updMsg"></span></div>
       <pre class="msg" id="updNotes" hidden style="white-space:pre-wrap;max-height:160px;overflow:auto;margin:4px 0"></pre>

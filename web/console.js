@@ -36,7 +36,9 @@ const LANG = {
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
     '%d stations: play tries it (FAV keeps it), + adds it to the list.': '%d emisoras: ▶ la prueba (FAV la guarda), + la agrega a la lista.',
     'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.',
-    'INTERNET UPDATE': 'ACTUALIZAR POR INTERNET', 'Check for updates': 'Buscar actualización', 'Install': 'Instalar',
+    'INTERNET UPDATE': 'ACTUALIZAR POR INTERNET', 'SD CARD': 'TARJETA SD', 'FLASH': 'FLASH', 'DATA': 'DATOS', 'no card': 'sin tarjeta',
+    'Eject SD card': 'Expulsar la SD', 'Use SD card': 'Usar la SD', 'Ejected: you can remove the card.': 'Expulsada: ya puedes quitar la tarjeta.',
+    'Moving the data to the card...': 'Pasando los datos a la tarjeta...', 'Check for updates': 'Buscar actualización', 'Install': 'Instalar',
     'Checking...': 'Buscando...', '%s available (this is %s).': '%s disponible (esta es %s).', 'Up to date (%s).': 'Al día (%s).',
     'Install the update? Playback stops and the device reboots.': '¿Instalar la actualización? Se detiene la música y el equipo se reinicia.',
     'Downloading...': 'Descargando...', 'Downloading... %d%': 'Descargando... %d%', 'Added to the list.': 'Agregada a la lista.',
@@ -194,7 +196,9 @@ async function poll() {
   else if (s.update_error && !$('updGo').hidden) { $('updMsg').textContent = s.update_error; }
   $('sHeap').textContent = `${Math.round(s.heap / 1024)} KB (min ${Math.round(s.heap_min / 1024)})`;
   $('sPsram').textContent = (s.psram / 1048576).toFixed(1) + ' MB';
-  $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.sd ? t('YES') : 'NO';
+  $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.data_on_sd ? t('SD CARD') : t('FLASH');
+  $('sdEject').hidden = !s.data_on_sd; $('sdUse').hidden = !s.sd || s.data_on_sd;
+  if (!s.sd && !s.data_on_sd) $('sdMsg').textContent = t('no card');
   $('sPwr').textContent = s.power === 'battery' ? s.battery_percent + '%' : '5V';
   if (dev.clock) {
     const c = dev.clock;
@@ -435,6 +439,8 @@ $('wJoin').onclick = async () => {
   $('wMsg').textContent = r.error || t('Connecting... the device may get a new IP address.');
 };
 $('reboot').onclick = () => confirm(t('Reboot the device?')) && api('/api/reboot', {}).then(() => $('otaMsg').textContent = t('Rebooting...'));
+$('sdEject').onclick = () => api('/api/storage', { cmd: 'eject' }).then(r => $('sdMsg').textContent = r.error || t('Ejected: you can remove the card.'));
+$('sdUse').onclick = () => api('/api/storage', { cmd: 'use_sd' }).then(r => $('sdMsg').textContent = r.error || t('Moving the data to the card...'));
 $('updCheck').onclick = async () => {
   $('updMsg').textContent = t('Checking...'); $('updGo').hidden = $('updNotes').hidden = true;
   const r = await api('/api/update');

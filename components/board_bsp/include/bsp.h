@@ -34,6 +34,12 @@ int brightness();
 bool sd_mounted();
 // Card size and free space in bytes; false without a card. Can take a moment on a big FAT32 card: call it rarely.
 bool sd_usage(uint64_t &total, uint64_t &free);
+// No card-detect pin on this board: storage:: polls. Mount / unmount at /sdcard, the mounted card still answering
+// (false once pulled out), its CID serial number (tells cards apart). Callers serialize them (storage's lock).
+bool sd_mount();
+void sd_unmount();
+bool sd_present();
+uint32_t sd_serial();
 PowerStatus power_status();
 
 // LVGL is not thread-safe. Any task other than the LVGL task must hold this lock while touching LVGL objects.

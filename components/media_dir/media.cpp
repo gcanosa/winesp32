@@ -23,7 +23,7 @@ namespace {
 
 using namespace detail;
 const char *TAG = "media";
-constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podcasts.json", RESUME_FILE[] = "resume.json";
+using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE;
 constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200;
 constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
 

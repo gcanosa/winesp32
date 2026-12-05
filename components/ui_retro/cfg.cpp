@@ -13,6 +13,7 @@
 #include "net.h"
 #include "news.h"
 #include "settings.h"
+#include "storage.h"
 #include "weather.h"
 #include "ui_internal.h"
 #include "wifi.h"
@@ -261,7 +262,17 @@ void tab_system(const settings::Settings &)
     s_live_labels[1] = pill(mem, "HEAP");
     s_live_labels[2] = pill(mem, "PSRAM");
     s_live_labels[3] = pill(row("UPTIME"), "UP");
-    lv_label_set_text(pill(row("STORAGE"), "SD"), tr(bsp::sd_mounted() ? "MOUNTED" : "NO CARD (NVS)").c_str());
+    lv_obj_t *store = row("STORAGE");
+    lv_label_set_text(pill(store, "DATA"), tr(storage::on_sd() ? "SD CARD" : "FLASH").c_str());
+    if (storage::on_sd() || storage::card_unused()) {  // the answer comes back as a storage question (a dialog)
+        lv_obj_add_event_cb(button(store, storage::on_sd() ? LV_SYMBOL_UPLOAD " Eject SD" : LV_SYMBOL_SD_CARD " Use SD", 90, 20, FONT_SMALL),
+                            [](lv_event_t *) {
+                                net::post(storage::on_sd() ? storage::eject : storage::use_sd);
+                                defer([] { show_tab(SYSTEM); });
+                            }, LV_EVENT_CLICKED, nullptr);
+    }
+    static bool shown_sd, shown_card;  // the card comes and goes in the background: redraw when it does
+    shown_sd = storage::on_sd(), shown_card = bsp::sd_mounted();
     label(row("OTA"), "UPLOAD .BIN FROM THE WEB CONSOLE", LABEL, FONT_SMALL);
     lv_obj_add_event_cb(button(row("POWER"), "Reboot", 70, 20, FONT_SMALL), [](lv_event_t *) {
         audio::stop();
@@ -276,6 +287,7 @@ void tab_system(const settings::Settings &)
         lv_label_set_text_fmt(s_live_labels[2], "%.1f MB", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1048576.0);
         const unsigned up = unsigned(esp_timer_get_time() / 1000000);
         lv_label_set_text_fmt(s_live_labels[3], "%uh %02um %02us", up / 3600, up / 60 % 60, up % 60);
+        if (storage::on_sd() != shown_sd || bsp::sd_mounted() != shown_card) show_tab(SYSTEM);
     };
 }
 
@@ -408,7 +420,7 @@ lv_obj_t *cfg_open()
     lv_obj_set_pos(player, 5, 287);
     lv_obj_add_event_cb(player, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *store = pill(scr, "STORE");
-    lv_label_set_text(store, tr(bsp::sd_mounted() ? "SD CARD" : "FLASH").c_str());
+    lv_label_set_text(store, tr(storage::on_sd() ? "SD CARD" : "FLASH").c_str());
     lv_obj_align(lv_obj_get_parent(store), LV_ALIGN_BOTTOM_RIGHT, -5, -10);
 
     lv_timer_t *live = lv_timer_create([](lv_timer_t *) { if (s_live) s_live(); }, 1000, nullptr);

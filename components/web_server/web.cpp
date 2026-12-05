@@ -33,6 +33,7 @@
 #include "net.h"
 #include "news.h"
 #include "settings.h"
+#include "storage.h"
 #include "timekeep.h"
 #include "ui.h"
 #include "update_logic.h"
@@ -289,6 +290,7 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(sys, "psram", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     cJSON_AddNumberToObject(sys, "uptime_s", double(esp_timer_get_time() / 1000000));
     cJSON_AddBoolToObject(sys, "sd", bsp::sd_mounted());
+    cJSON_AddBoolToObject(sys, "data_on_sd", storage::on_sd());
     cJSON_AddNumberToObject(sys, "brightness", bsp::brightness());
     const bsp::PowerStatus p = bsp::power_status();
     cJSON_AddStringToObject(sys, "power", p.source == bsp::PowerSource::Battery ? "battery" : "5v");
@@ -738,6 +740,19 @@ void restart_soon()
     }, "restart", 2048, nullptr, 1, nullptr);
 }
 
+// POST /api/storage {"cmd": "eject" | "use_sd"}: the card's data to internal flash and leave it unused / move the data
+// onto the inserted card. Done on the net task; the device screen tells the result.
+esp_err_t post_storage(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    if (cmd == "eject") net::post(storage::eject);
+    else if (cmd == "use_sd") net::post(storage::use_sd);
+    else return fail(req, "400 Bad Request", "unknown cmd");
+    return ok(req);
+}
+
 esp_err_t post_reboot(httpd_req_t *req)
 {
     media::stop();
@@ -923,6 +938,7 @@ esp_err_t start()
         {"/api/wifi/scan", HTTP_GET, get_scan},
         {"/api/wifi", HTTP_POST, post_wifi},
         {"/api/reboot", HTTP_POST, post_reboot},
+        {"/api/storage", HTTP_POST, post_storage},
         {"/api/ota", HTTP_POST, post_ota},
         {"/api/update", HTTP_GET, get_update},
         {"/api/update", HTTP_POST, post_update},

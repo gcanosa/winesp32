@@ -1,37 +1,24 @@
-// Settings storage: JSON on SD (primary, user-editable) plus an NVS copy (fallback when no card).
+// Settings storage: JSON on the SD card while it holds the data (storage::on_sd(), user-editable) plus an NVS copy,
+// always written (Wi-Fi-free, so it can stay in flash when the card goes).
 // Saves run in a small task, debounced, so turning the volume knob doesn't write flash on every click.
-#include <sys/stat.h>
-
-#include <cerrno>
-#include <cstdio>
 #include <mutex>
 
-#include "bsp.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "settings.h"
+#include "storage.h"
 
 namespace settings {
 namespace {
 
 const char *TAG = "settings";
 constexpr char NVS_KEY[] = "settings";
+constexpr char SD_NAME[] = "settings.json";  // in app::SETTINGS_DIR, editable on a PC
 std::mutex s_mutex;
 Settings s_current;
 TaskHandle_t s_saver;
-
-std::string read_sd()
-{
-    FILE *f = fopen(app::SETTINGS_FILE, "r");
-    if (!f) return {};
-    std::string text;
-    char buf[512];
-    for (size_t n; (n = fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
-    fclose(f);
-    return text;
-}
 
 std::string read_nvs()
 {
@@ -59,31 +46,12 @@ void write_nvs(const std::string &json)
     if (err != ESP_OK) ESP_LOGE(TAG, "NVS save failed: %s", esp_err_to_name(err));
 }
 
-// Write to a temp file and swap it in, so a power cut mid-write leaves the old file (or the NVS copy) intact.
-void write_sd(const std::string &json)
-{
-    if (mkdir(app::SETTINGS_DIR, 0775) != 0 && errno != EEXIST) {
-        ESP_LOGE(TAG, "mkdir %s failed (errno %d)", app::SETTINGS_DIR, errno);
-        return;
-    }
-    const std::string tmp = std::string(app::SETTINGS_FILE) + ".tmp";
-    FILE *f = fopen(tmp.c_str(), "w");
-    const bool ok = f && fwrite(json.data(), 1, json.size(), f) == json.size();
-    if (f) fclose(f);
-    if (!ok) {
-        ESP_LOGE(TAG, "SD write failed");
-        return;
-    }
-    unlink(app::SETTINGS_FILE);  // FAT rename() won't replace an existing file
-    if (rename(tmp.c_str(), app::SETTINGS_FILE) != 0) ESP_LOGE(TAG, "SD rename failed (errno %d)", errno);
-}
-
 void save()
 {
     const std::string json = to_json(get());
     write_nvs(json);
-    if (bsp::sd_mounted()) write_sd(json);
-    ESP_LOGI(TAG, "saved (%u bytes)%s", unsigned(json.size()), bsp::sd_mounted() ? "" : ", NVS only");
+    const bool sd = storage::write_sd_only(SD_NAME, json);
+    ESP_LOGI(TAG, "saved (%u bytes)%s", unsigned(json.size()), sd ? "" : ", NVS only");
 }
 
 void saver_task(void *)
@@ -102,7 +70,7 @@ void init()
 {
     std::string text;
     const char *source = "SD";
-    if (bsp::sd_mounted()) text = read_sd();
+    if (storage::on_sd()) text = storage::read(SD_NAME);
     if (text.empty()) {
         text = read_nvs();
         source = "NVS";

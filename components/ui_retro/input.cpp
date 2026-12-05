@@ -10,7 +10,10 @@
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
+#include "esp_system.h"
+#include "net.h"
 #include "settings.h"
+#include "storage.h"
 #include "ui_internal.h"
 
 namespace ui {
@@ -134,8 +137,31 @@ void tour_next()
 
 bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag; }
 
+// The card came, went, or was ejected (storage.h): tell or ask, once nobody is in the middle of something else.
+void storage_question()
+{
+    if (asking() || s_saver || clock_ringing()) return;
+    using Q = storage::Question;
+    switch (storage::take_question()) {
+    case Q::UseSd:
+        ask("SD card found", tr("Keep your stations, podcasts and settings on it? Faster saves, no audio gaps."),
+            "Use SD card", "Not now", [] { net::post(storage::use_sd); });
+        break;
+    case Q::Restart:
+        ask("SD card found", tr("It holds newer stations and podcasts. Restart to use them?"), "Restart", "Not now", [] {
+            settings::flush();
+            esp_restart();
+        });
+        break;
+    case Q::Removed: ask("SD card removed", tr("Everything was saved to the internal memory."), "OK", nullptr, nullptr); break;
+    case Q::Ejected: ask("SD card ejected", tr("Everything is in the internal memory: you can remove the card now."), "OK", nullptr, nullptr); break;
+    case Q::None: break;
+    }
+}
+
 void idle_tick(lv_timer_t *)
 {
+    storage_question();
     const uint32_t now = lv_tick_get();
     const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     // Nobody around for display_off_min: backlight off, over a screensaver or the playing player alike.
