@@ -12,6 +12,7 @@ namespace media {
 struct Station {
     std::string name, url, genre, country;
     bool favorite = false;
+    bool temp = false;  // a Browse pick on trial: the next pick takes its place; FAV keeps it
     bool operator==(const Station &) const = default;
 };
 
@@ -51,7 +52,9 @@ std::string export_m3u();
 int import_m3u(const std::string &text);      // appends stations not already present; returns how many
 int import_json(const std::string &text);     // same, from a stations.json export
 std::string export_json();
-int add_station(const Station &s);            // appends unless its URL is already listed; returns its index
+int add_station(const Station &s);            // appends unless its URL is already listed; returns its index.
+                                              // A temp one replaces the station already on trial, if any.
+void remove_station(const std::string &url);
 
 // ---- station directory (radio-browser.info). Blocking (TLS): call from net jobs.
 enum class StationOrder : uint8_t { Popular, Trending, Votes };

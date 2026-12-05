@@ -306,9 +306,9 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
     else if (cmd == "favorite") media::toggle_favorite();
-    else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to play it now}
+    else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to try it now (on trial), 0 to keep it}
         const cJSON *o = cJSON_GetObjectItemCaseSensitive(j.get(), "station");
-        media::Station st{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"), false};
+        media::Station st{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"), false, value != 0};
         if (st.url.empty()) return fail(req, "400 Bad Request", "missing station.url");
         if (st.name.empty()) st.name = st.url;
         const int index = media::add_station(st);
@@ -341,7 +341,8 @@ esp_err_t put_stations(httpd_req_t *req)
     cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(j.get(), "stations"))
     {
         media::Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
-                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0};
+                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
+                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
         list.push_back(std::move(s));

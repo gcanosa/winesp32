@@ -220,7 +220,10 @@ void set_favorite(const std::string &url, bool on)
 {
     std::lock_guard lock(s_mutex);
     for (Station &s : s_stations)
-        if (s.url == url) s.favorite = on;
+        if (s.url == url) {
+            s.favorite = on;
+            s.temp &= !on;  // a favorite is kept
+        }
     if (s_now.mode == Mode::Radio && s_now.station >= 0) s_now.favorite = s_stations[s_now.station].favorite;
     mark(STATIONS);
 }
@@ -257,10 +260,30 @@ int add_station(const Station &st)
 {
     std::lock_guard lock(s_mutex);
     for (size_t i = 0; i < s_stations.size(); i++)
-        if (s_stations[i].url == st.url) return int(i);
+        if (s_stations[i].url == st.url) {
+            if (!st.temp && s_stations[i].temp) {  // added for good after a trial
+                s_stations[i].temp = false;
+                mark(STATIONS);
+            }
+            return int(i);
+        }
+    for (size_t i = 0; st.temp && i < s_stations.size(); i++)
+        if (s_stations[i].temp) {  // one station on trial: the new pick takes the old one's row, no index shifts
+            s_stations[i] = st;
+            mark(STATIONS);
+            return int(i);
+        }
     s_stations.push_back(st);
     mark(STATIONS);
     return int(s_stations.size()) - 1;
+}
+
+void remove_station(const std::string &url)
+{
+    std::lock_guard lock(s_mutex);
+    std::vector<Station> list = s_stations;
+    std::erase_if(list, [&](const Station &s) { return s.url == url; });
+    set_stations(std::move(list));  // keeps pointing at what plays (or nothing, if that was removed)
 }
 
 std::vector<Station> find_stations(const StationQuery &q, std::string *error)

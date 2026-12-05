@@ -11,7 +11,7 @@ using namespace media::detail;
 
 void test_json()
 {
-    const std::vector<Station> st = {{"Groove \"Salad\"", "http://a/1", "Downtempo", "US", true}, {"B", "http://b", "", "", false}};
+    const std::vector<Station> st = {{"Groove \"Salad\"", "http://a/1", "Downtempo", "US", true}, {"B", "http://b", "", "", false, true}};  // the trial flag round-trips
     assert(stations_from_json(stations_to_json(st).c_str()) == st);
     const auto odd = [](int i) { return i % 2 == 1; };
     assert(next_working(0, 5, odd) == 2 && next_working(4, 5, odd) == 0 && next_working(3, 5, odd) == 4 && next_working(2, 3, odd) == 0);

@@ -59,6 +59,7 @@ std::string stations_to_json(const std::vector<Station> &list)
         cJSON_AddStringToObject(o, "genre", s.genre.c_str());
         cJSON_AddStringToObject(o, "country", s.country.c_str());
         cJSON_AddBoolToObject(o, "favorite", s.favorite);
+        if (s.temp) cJSON_AddBoolToObject(o, "temp", true);
         cJSON_AddItemToArray(arr, o);
     }
     return print(root);
@@ -73,7 +74,8 @@ std::vector<Station> stations_from_json(const char *json)
     cJSON_ArrayForEach(o, arr)
     {
         Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
-                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0};
+                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
+                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
         out.push_back(std::move(s));

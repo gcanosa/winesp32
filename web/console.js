@@ -34,8 +34,8 @@ const LANG = {
     'DISCOVER STATIONS (radio-browser.info)': 'DESCUBRIR EMISORAS (radio-browser.info)', 'Trending': 'Tendencia',
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
-    '%d stations: play adds it to the list, + only adds it.': '%d emisoras: ▶ la agrega a la lista y la reproduce, + solo la agrega.',
-    'Playing; added to the list.': 'Sonando; agregada a la lista.', 'Added to the list.': 'Agregada a la lista.',
+    '%d stations: play tries it (FAV keeps it), + adds it to the list.': '%d emisoras: ▶ la prueba (FAV la guarda), + la agrega a la lista.',
+    'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.', 'Added to the list.': 'Agregada a la lista.',
     'Electronic': 'Electrónica', 'Latin': 'Latina', 'Oldies': 'Del recuerdo', '80s': 'Los 80',
     'Search podcasts': 'Buscar podcasts', 'Search': 'Buscar', 'Or a feed URL: https://.../rss': 'O la URL de un feed: https://.../rss',
     'Open feed': 'Abrir feed', 'SUBSCRIPTIONS': 'SUSCRIPCIONES', 'Subscribe': 'Suscribir', 'Unsubscribe': 'Desuscribir',
@@ -263,7 +263,7 @@ $('rbSearch').onclick = async () => {
   $('rbMsg').textContent = t('Searching...'); $('rbList').innerHTML = '';
   const r = await api('/api/stations/search?' + p);
   found = r.results || [];
-  $('rbMsg').textContent = r.error || tf('%d stations: play adds it to the list, + only adds it.', found.length);
+  $('rbMsg').textContent = r.error || tf('%d stations: play tries it (FAV keeps it), + adds it to the list.', found.length);
   $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
     `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
 };
@@ -271,7 +271,7 @@ $('rbQ').onkeydown = e => { if (e.key === 'Enter') $('rbSearch').onclick(); };  
 $('rbList').onclick = async e => {
   const b = e.target.closest('[data-rb]'); if (!b) return;
   const r = await api('/api/player', { cmd: 'add_station', station: found[+b.dataset.i], value: +b.dataset.rb });
-  $('rbMsg').textContent = r.error || t(b.dataset.rb === '1' ? 'Playing; added to the list.' : 'Added to the list.');
+  $('rbMsg').textContent = r.error || t(b.dataset.rb === '1' ? 'Playing on trial: FAV keeps it.' : 'Added to the list.');
   loadStations(); poll();
 };
 $('stImport').onchange = async e => {

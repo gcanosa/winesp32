@@ -256,12 +256,57 @@ int browse_results(lv_obj_t *&focus)
         lv_obj_t *r = list_row(s_pl_list, i + 1, st.name.c_str(), meta.c_str(), false);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
-            if (i < int(s_found.size())) media::play_station(media::add_station(s_found[i]));  // pick = add + play
+            if (i < int(s_found.size())) {  // pick = try it: on trial until FAV keeps it
+                media::Station st = s_found[i];
+                st.temp = true;
+                media::play_station(media::add_station(st));
+            }
             later(back);
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
         if (i == 0) focus = r;
     }
     return int(s_found.size());
+}
+
+// Long press on a saved station: "Remove?" over the list. Keyed by URL, so a list change meanwhile can't hit another row.
+std::string s_remove_url;
+
+void close_entry()
+{
+    lv_obj_delete(s_pl_entry);
+    s_pl_entry = nullptr;
+}
+
+void confirm_remove(int index)
+{
+    const std::vector<media::Station> list = media::stations();
+    if (s_pl_entry || index >= int(list.size())) return;
+    s_remove_url = list[index].url;
+    lv_group_set_default(s_pl_group);
+    s_pl_entry = box(s_pl_scr, 5, 29, 470, 251);
+    lv_obj_set_style_bg_opa(s_pl_entry, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_pl_entry, rgb(CHASSIS), 0);
+    lv_obj_t *q = label(s_pl_entry, "Remove this station?", AMBER);
+    lv_obj_align(q, LV_ALIGN_CENTER, 0, -40);
+    lv_obj_t *name = lv_label_create(s_pl_entry);  // from the network: not translated
+    lv_label_set_text(name, list[index].name.c_str());
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_max_width(name, 440, 0);
+    lv_obj_set_style_text_color(name, rgb(GREEN), 0);
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, -14);
+    lv_obj_t *bar = hbox(s_pl_entry, 12);
+    lv_obj_align(bar, LV_ALIGN_CENTER, 0, 26);
+    lv_obj_add_event_cb(button(bar, LV_SYMBOL_TRASH " Remove", 110, 28, FONT_SMALL), [](lv_event_t *) {
+        later([] {
+            media::remove_station(s_remove_url);
+            close_entry();
+            pl_fill(s_pl_tab);
+        });
+    }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *cancel = button(bar, "Cancel", 110, 28, FONT_SMALL);
+    lv_obj_add_event_cb(cancel, [](lv_event_t *) { later(close_entry); }, LV_EVENT_CLICKED, nullptr);
+    lv_group_focus_obj(cancel);  // the safe choice under the encoder
+    lv_group_set_default(nullptr);
 }
 
 void pl_fill(int tab)
@@ -295,14 +340,19 @@ void pl_fill(int tab)
             const bool current = now.mode == media::Mode::Radio && now.station == i;
             lv_obj_t *r = list_row(s_pl_list, i + 1, list[i].name.c_str(), list[i].genre.c_str(), current);
             if (media::station_offline(list[i].url)) lv_obj_set_style_text_color(r, rgb(RED), 0);  // failed to start
-            lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            lv_obj_add_event_cb(r, [](lv_event_t *e) {  // short: a long press asks to remove instead
                 media::play_station(int(uintptr_t(lv_event_get_user_data(e))));
                 later(back);
-            }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+            }, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+            lv_obj_add_event_cb(r, [](lv_event_t *e) {
+                const int i = int(uintptr_t(lv_event_get_user_data(e)));
+                later([i] { confirm_remove(i); });
+            }, LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
             if (current) focus = r;
             count++;
         }
         if (!count && s_pl_tab == FAVORITES) label(s_pl_list, "  No favorites: press FAV while a station plays.", LABEL, FONT_SMALL);
+        if (count && s_pl_tab == STATIONS) label(s_pl_list, "  Hold a station to remove it. Browse picks stay once you press FAV.", LABEL, FONT_SMALL);
     }
     lv_group_set_default(nullptr);
     if (focus) {

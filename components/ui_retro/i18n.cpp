@@ -172,6 +172,10 @@ constexpr Pair ES[] = {
     {"all countries", "todos los pa\xC3\xAD" "ses"},
     {"No subscriptions yet: search in POD.", "Sin suscripciones: busca en POD."},
     {"No favorites: press FAV while a station plays.", "Sin favoritas: pulsa FAV mientras suena una emisora."},
+    {"Hold a station to remove it. Browse picks stay once you press FAV.",
+     "Mantén pulsada una emisora para quitarla. Las de Explorar quedan al pulsar FAV."},
+    {"Remove this station?", "¿Quitar esta emisora?"},
+    {"Remove", "Quitar"},
     // POD
     {"Could not load feed: %s", "No se pudo cargar: %s"},
     {"Search podcasts", "Buscar podcasts"},
