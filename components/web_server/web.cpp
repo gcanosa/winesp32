@@ -4,11 +4,13 @@
 #include "web.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -17,8 +19,10 @@
 #include "bsp.h"
 #include "cJSON.h"
 #include "esp_app_desc.h"
+#include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
+#include "esp_https_ota.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -31,6 +35,7 @@
 #include "settings.h"
 #include "timekeep.h"
 #include "ui.h"
+#include "update_logic.h"
 #include "weather.h"
 #include "wifi.h"
 
@@ -151,6 +156,19 @@ esp_err_t async_json(httpd_req_t *req, std::function<Json()> work)
     return ESP_OK;
 }
 
+// Internet update state (see get_update / post_update below).
+std::mutex s_update_mutex;
+std::string s_update_url;            // the release file the last check found newer; nothing else is ever installed
+std::string s_update_error;
+std::atomic<int> s_update_pct{-1};   // -1 idle, 0..100 while downloading
+
+void add_update_status(cJSON *sys)
+{
+    std::lock_guard lock(s_update_mutex);
+    cJSON_AddNumberToObject(sys, "update_progress", s_update_pct);
+    cJSON_AddStringToObject(sys, "update_error", s_update_error.c_str());
+}
+
 cJSON *podcast_json(const media::Podcast &p)
 {
     cJSON *o = cJSON_CreateObject();
@@ -265,6 +283,7 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON *sys = cJSON_AddObjectToObject(j.get(), "system");
     cJSON_AddStringToObject(sys, "version", esp_app_get_description()->version);
     cJSON_AddStringToObject(sys, "slot", esp_ota_get_running_partition()->label);
+    add_update_status(sys);
     cJSON_AddNumberToObject(sys, "heap", double(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
     cJSON_AddNumberToObject(sys, "heap_min", double(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)));
     cJSON_AddNumberToObject(sys, "psram", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
@@ -728,6 +747,94 @@ esp_err_t post_reboot(httpd_req_t *req)
     return ESP_OK;
 }
 
+// GET /api/update: the latest GitHub release against this build. POST /api/update installs it: the download runs on
+// the net task with progress in /api/status (system.update_progress), with the same safety as POST /api/ota below.
+esp_err_t get_update(httpd_req_t *req)
+{
+    return async_json(req, [] {
+        Json j = obj();
+        const char *current = esp_app_get_description()->version;
+        cJSON_AddStringToObject(j.get(), "current", current);
+        const net::Response r = net::get(app::UPDATE_RELEASES_URL, app::UPDATE_RELEASE_MAX_BYTES,
+                                         {{"Accept", "application/vnd.github+json"}});
+        if (!r.ok()) {
+            cJSON_AddStringToObject(j.get(), "error", r.status == 404 ? "no release published yet" : r.error.c_str());
+            return j;
+        }
+        const Json rel(cJSON_Parse(r.body.c_str()), cJSON_Delete);
+        const std::string tag = str(rel.get(), "tag_name");
+        std::string url, notes = str(rel.get(), "body");
+        const cJSON *a;
+        cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(rel.get(), "assets"))
+            if (str(a, "name") == app::UPDATE_ASSET) url = str(a, "browser_download_url");
+        if (notes.size() > app::UPDATE_NOTES_MAX) {
+            notes.resize(app::UPDATE_NOTES_MAX);
+            while (!notes.empty() && (uint8_t(notes.back()) & 0x80)) notes.pop_back();  // no cut UTF-8 sequence
+            notes += "...";
+        }
+        const bool newer = update::newer(tag, current) && url.starts_with("https://");
+        cJSON_AddStringToObject(j.get(), "latest", tag.c_str());
+        cJSON_AddStringToObject(j.get(), "notes", notes.c_str());
+        cJSON_AddStringToObject(j.get(), "page", str(rel.get(), "html_url").c_str());
+        cJSON_AddBoolToObject(j.get(), "newer", newer);
+        std::lock_guard lock(s_update_mutex);
+        s_update_url = newer ? url : "";
+        return j;
+    });
+}
+
+void install_update(const std::string &url)  // net task
+{
+    vTaskDelay(pdMS_TO_TICKS(200));  // let playback stop
+    esp_http_client_config_t http = {};
+    http.url = url.c_str();
+    http.crt_bundle_attach = esp_crt_bundle_attach;
+    http.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
+    http.user_agent = app::STREAM_USER_AGENT;
+    http.buffer_size = 4096;     // GitHub redirects the download with long headers
+    http.buffer_size_tx = 2048;  // to a long signed URL
+    esp_https_ota_config_t cfg = {};
+    cfg.http_config = &http;
+    esp_https_ota_handle_t ota = nullptr;
+    esp_err_t err = esp_https_ota_begin(&cfg, &ota);
+    if (err == ESP_OK) {
+        while ((err = esp_https_ota_perform(ota)) == ESP_ERR_HTTPS_OTA_IN_PROGRESS) {
+            const int size = esp_https_ota_get_image_size(ota), got = esp_https_ota_get_image_len_read(ota);
+            if (size > 0) s_update_pct = std::min(99, int(int64_t(got) * 100 / size));
+        }
+        if (err == ESP_OK && !esp_https_ota_is_complete_data_received(ota)) err = ESP_ERR_INVALID_SIZE;
+        if (err == ESP_OK) err = esp_https_ota_finish(ota);  // checks the image, then sets the boot slot
+        else esp_https_ota_abort(ota);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "update from %s: %s", url.c_str(), esp_err_to_name(err));
+        std::lock_guard lock(s_update_mutex);
+        s_update_error = std::string("update failed: ") + esp_err_to_name(err);
+        s_update_pct = -1;
+        return;
+    }
+    ESP_LOGI(TAG, "update installed, rebooting");
+    s_update_pct = 100;
+    restart_soon();
+}
+
+esp_err_t post_update(httpd_req_t *req)
+{
+    std::string url;
+    {
+        std::lock_guard lock(s_update_mutex);
+        url = s_update_url;
+        if (url.empty()) return fail(req, "400 Bad Request", "check for updates first");
+        if (s_update_pct >= 0) return fail(req, "409 Conflict", "already updating");
+        s_update_pct = 0;
+        s_update_error.clear();
+    }
+    media::stop();
+    settings::flush();
+    net::post([url] { install_update(url); });
+    return ok(req);
+}
+
 // POST /api/ota: the raw .bin as the body. Playback stops first so the flash writes don't starve audio, and the
 // image is checked by esp_ota_end() before the boot slot changes. The new firmware must then confirm itself
 // (main.cpp validate_ota) or the bootloader rolls back.
@@ -817,6 +924,8 @@ esp_err_t start()
         {"/api/wifi", HTTP_POST, post_wifi},
         {"/api/reboot", HTTP_POST, post_reboot},
         {"/api/ota", HTTP_POST, post_ota},
+        {"/api/update", HTTP_GET, get_update},
+        {"/api/update", HTTP_POST, post_update},
     };
     for (const Route &r : routes) {
         httpd_uri_t u = {};

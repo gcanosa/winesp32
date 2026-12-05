@@ -1,0 +1,38 @@
+# Firmware for the internet update (Web Console > System). A vX.Y.Z tag builds a clean image from the committed
+# sdkconfig.defaults (never a local sdkconfig, which holds the bring-up Wi-Fi) and attaches it to a GitHub release.
+name: release
+on:
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # git describe: the tag becomes the app version
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+      - name: Check the image (no Wi-Fi, version = tag)
+        shell: bash
+        run: |
+          grep -qx 'CONFIG_WINESP_WIFI_SSID=""' sdkconfig || { echo "first-boot Wi-Fi SSID is set"; exit 1; }
+          grep -qx 'CONFIG_WINESP_WIFI_PASSWORD=""' sdkconfig || { echo "first-boot Wi-Fi password is set"; exit 1; }
+          grep -aq "$GITHUB_REF_NAME" build/winesp32.bin || { echo "app version is not $GITHUB_REF_NAME"; exit 1; }
+      - name: Third-party notices
+        shell: bash
+        run: tools/notices.sh "$GITHUB_REF_NAME"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/winesp32.bin
+            THIRD_PARTY_NOTICES.md
+          generate_release_notes: true

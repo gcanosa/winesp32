@@ -1,0 +1,19 @@
+#!/bin/sh
+# Writes THIRD_PARTY_NOTICES.md: the license texts of everything linked into the firmware (ESP-IDF, managed
+# components, fonts) for the release files. Needs IDF_PATH and a build (managed_components/). Used by release.yml.
+set -e
+cd "$(dirname "$0")/.."
+section() { printf '\n---\n\n## %s\n\n```\n' "$1"; cat "$2"; printf '\n```\n'; }
+{
+    echo "# Third-party notices"
+    echo
+    echo "winesp32 firmware ${1:-} bundles the software below. Fonts: Montserrat (SIL OFL 1.1, text below), unscii-8"
+    echo "(public domain, http://viznut.fi/unscii/), two Font Awesome 5 Free glyphs (SIL OFL 1.1)."
+    section "winesp32" LICENSE
+    section "Fonts (SIL Open Font License 1.1)" fonts/OFL.txt
+    section "ESP-IDF" "$IDF_PATH/LICENSE"
+    [ -f "$IDF_PATH/docs/en/COPYRIGHT.rst" ] && section "ESP-IDF bundled third-party software" "$IDF_PATH/docs/en/COPYRIGHT.rst"
+    find managed_components -maxdepth 4 -iname 'licen[cs]e*' -not -path '*/test*' -not -path '*/examples/*' | sort |
+        while read -r f; do section "${f#managed_components/}" "$f"; done
+} > THIRD_PARTY_NOTICES.md
+echo "THIRD_PARTY_NOTICES.md: $(wc -c < THIRD_PARTY_NOTICES.md) bytes"

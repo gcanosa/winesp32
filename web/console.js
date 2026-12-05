@@ -35,7 +35,11 @@ const LANG = {
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
     '%d stations: play tries it (FAV keeps it), + adds it to the list.': '%d emisoras: ▶ la prueba (FAV la guarda), + la agrega a la lista.',
-    'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.', 'Added to the list.': 'Agregada a la lista.',
+    'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.',
+    'INTERNET UPDATE': 'ACTUALIZAR POR INTERNET', 'Check for updates': 'Buscar actualización', 'Install': 'Instalar',
+    'Checking...': 'Buscando...', '%s available (this is %s).': '%s disponible (esta es %s).', 'Up to date (%s).': 'Al día (%s).',
+    'Install the update? Playback stops and the device reboots.': '¿Instalar la actualización? Se detiene la música y el equipo se reinicia.',
+    'Downloading...': 'Descargando...', 'Downloading... %d%': 'Descargando... %d%', 'Added to the list.': 'Agregada a la lista.',
     'Electronic': 'Electrónica', 'Latin': 'Latina', 'Oldies': 'Del recuerdo', '80s': 'Los 80',
     'Search podcasts': 'Buscar podcasts', 'Search': 'Buscar', 'Or a feed URL: https://.../rss': 'O la URL de un feed: https://.../rss',
     'Open feed': 'Abrir feed', 'SUBSCRIPTIONS': 'SUSCRIPCIONES', 'Subscribe': 'Suscribir', 'Unsubscribe': 'Desuscribir',
@@ -186,6 +190,8 @@ async function poll() {
   $('verMini').textContent = s.version;
   $('wSsid').textContent = w.ssid || '-'; $('wIp').textContent = w.ip || '-'; $('wRssi').textContent = w.state === 'connected' ? w.rssi + ' dBm' : w.state;
   $('sVer').textContent = s.version; $('sSlot').textContent = s.slot;
+  if (s.update_progress >= 0) $('updMsg').textContent = s.update_progress < 100 ? tf('Downloading... %d%', s.update_progress) : t('Done, rebooting. Reload in ~20 s.');
+  else if (s.update_error && !$('updGo').hidden) { $('updMsg').textContent = s.update_error; }
   $('sHeap').textContent = `${Math.round(s.heap / 1024)} KB (min ${Math.round(s.heap_min / 1024)})`;
   $('sPsram').textContent = (s.psram / 1048576).toFixed(1) + ' MB';
   $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.sd ? t('YES') : 'NO';
@@ -429,6 +435,19 @@ $('wJoin').onclick = async () => {
   $('wMsg').textContent = r.error || t('Connecting... the device may get a new IP address.');
 };
 $('reboot').onclick = () => confirm(t('Reboot the device?')) && api('/api/reboot', {}).then(() => $('otaMsg').textContent = t('Rebooting...'));
+$('updCheck').onclick = async () => {
+  $('updMsg').textContent = t('Checking...'); $('updGo').hidden = $('updNotes').hidden = true;
+  const r = await api('/api/update');
+  if (r.error) return $('updMsg').textContent = r.error;
+  $('updMsg').textContent = r.newer ? tf('%s available (this is %s).', r.latest, r.current) : tf('Up to date (%s).', r.current);
+  $('updGo').hidden = !r.newer;
+  $('updNotes').textContent = r.notes || ''; $('updNotes').hidden = !r.newer || !r.notes;
+};
+$('updGo').onclick = async () => {
+  if (!confirm(t('Install the update? Playback stops and the device reboots.'))) return;
+  const r = await api('/api/update', {});
+  $('updMsg').textContent = r.error || t('Downloading...'); $('updGo').hidden = !!r.error;
+};
 $('otaGo').onclick = () => {
   const f = $('otaFile').files[0]; if (!f) return;
   if (!confirm(tf('Flash %s (%d KB) and reboot?', f.name, Math.round(f.size / 1024)))) return;

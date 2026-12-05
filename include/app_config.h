@@ -194,6 +194,11 @@ inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (v
 inline constexpr uint16_t HTTP_PORT = 80;
 inline constexpr size_t OTA_CHUNK_BYTES = 4096;
 inline constexpr int OTA_VALIDATE_TIMEOUT_S = 60;      // rollback if services are not up by then
+// Internet update (Web Console > System): the latest GitHub release, built clean by .github/workflows/release.yml.
+inline constexpr char UPDATE_RELEASES_URL[] = "https://api.github.com/repos/gcanosa/winesp32/releases/latest";
+inline constexpr char UPDATE_ASSET[] = "winesp32.bin";     // the release file to install
+inline constexpr size_t UPDATE_RELEASE_MAX_BYTES = 64 * 1024;
+inline constexpr size_t UPDATE_NOTES_MAX = 1500;            // release notes shown in the console
 
 // ---------------------------------------------------------------- tasks (see plan/ARCHITECTURE.md)
 struct TaskCfg { const char *name; uint32_t stack; int prio; int core; };  // plain ints: header stays host-compilable
