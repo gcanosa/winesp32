@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <string>
 
 #include "bsp.h"
 #include "freertos/FreeRTOS.h"
@@ -155,19 +157,26 @@ void open_diagnostics() { nav(Page::Diag); }
 
 namespace {
 
-// Runs fn(arg) in the LVGL task and waits for it.
-bool in_lvgl_task(void (*fn)(void *), void *arg)
+// Runs fn in the LVGL task and waits up to 5 s for it. The call owns its copy of fn and its semaphore, shared with the
+// LVGL side: one that runs after a timeout finds both still alive, and a later call can't take its done signal.
+bool in_lvgl_task(std::function<void()> fn)
 {
-    static SemaphoreHandle_t done = xSemaphoreCreateBinary();
-    static struct { void (*fn)(void *); void *arg; } call;
-    call = {fn, arg};
+    struct Call {
+        std::function<void()> fn;
+        SemaphoreHandle_t done = xSemaphoreCreateBinary();
+        ~Call() { vSemaphoreDelete(done); }
+    };
+    const auto call = std::make_shared<Call>();
+    call->fn = std::move(fn);
+    if (!call->done) return false;
     bsp::lock();
-    lv_async_call([](void *) {
-        call.fn(call.arg);
-        xSemaphoreGive(done);
-    }, nullptr);
+    lv_async_call([](void *p) {
+        const std::unique_ptr<std::shared_ptr<Call>> c(static_cast<std::shared_ptr<Call> *>(p));
+        (*c)->fn();
+        xSemaphoreGive((*c)->done);
+    }, new std::shared_ptr<Call>(call));
     bsp::unlock();
-    return xSemaphoreTake(done, pdMS_TO_TICKS(5000)) == pdTRUE;
+    return xSemaphoreTake(call->done, pdMS_TO_TICKS(5000)) == pdTRUE;
 }
 
 }  // namespace
@@ -178,25 +187,28 @@ bool screenshot(const char *page, int settle_ms, const std::function<bool(const 
         {"player", Page::Player}, {"weather", Page::Weather}, {"news", Page::News}, {"clock", Page::Clock}, {"pl", Page::PL},
         {"eq", Page::EQ}, {"pod", Page::POD}, {"cfg", Page::CFG}, {"about", Page::About}};
     if (page && *page) {
-        in_lvgl_task([](void *p) {
-            const char *name = static_cast<const char *>(p);
+        in_lvgl_task([name = std::string(page)] {  // a copy: the request's string may be gone if this runs late
             wake_screensaver();
-            if (!strcmp(name, "saver")) return screensaver_now();
+            if (name == "saver") return screensaver_now();
             for (const auto &e : PAGES)
-                if (!strcmp(name, e.name)) return nav(e.page);
-        }, const_cast<char *>(page));
+                if (name == e.name) return nav(e.page);
+        });
         vTaskDelay(pdMS_TO_TICKS(settle_ms));
     }
-    static lv_draw_buf_t *shot;
-    if (!in_lvgl_task([](void *) { shot = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565); }, nullptr) || !shot)
+    static lv_draw_buf_t *shot;  // LVGL task only, but for the row reads in between
+    const auto drop = [] {
+        if (shot) lv_draw_buf_destroy(shot);
+        shot = nullptr;
+    };
+    if (!in_lvgl_task([drop] {
+            drop();  // one left by a call that timed out
+            shot = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+        }) || !shot)
         return false;
     bool ok = true;
     for (uint32_t y = 0; ok && y < shot->header.h; y++)
         ok = row(reinterpret_cast<const uint16_t *>(shot->data + y * shot->header.stride), int(shot->header.w));
-    in_lvgl_task([](void *) {
-        lv_draw_buf_destroy(shot);
-        shot = nullptr;
-    }, nullptr);
+    in_lvgl_task(drop);
     return ok;
 }
 
