@@ -42,6 +42,8 @@ esp_err_t init();  // after bsp::init() (I2C bus) and settings::init() (output, 
 
 // Starts a stream or file. start_ms resumes a podcast; it is honored once the bitrate is known (MP3/AAC files).
 void play(const std::string &url, uint32_t start_ms = 0);
+// Plays an MP3 already in memory (a short clip); status().url reads "mem:". The data must stay valid until it ends.
+void play_memory(const uint8_t *data, size_t size);
 void stop();
 // A ringing alarm, rising from quiet over app::ALARM_RAMP_S and never below app::ALARM_MIN_VOLUME. With a tone it
 // sounds whatever the player is doing (stopped, buffering, paused, playing): music ducks to ALARM_DUCK_PERCENT under

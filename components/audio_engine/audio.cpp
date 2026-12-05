@@ -352,6 +352,9 @@ void run_hls(std::string url, std::string body)
 
 // Feeds the ring buffer from url, starting at byte `offset` (= position base_ms). Returns when a request
 // arrives, a file has been fully downloaded, or a permanent error occurs. Live streams reconnect forever.
+const uint8_t *s_mem_data;  // play_memory()
+size_t s_mem_size;
+
 void run_session(std::string url, uint32_t offset, uint32_t base_ms)
 {
     reset_pipeline();
@@ -367,6 +370,13 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         s.ended = false;
         s.position_ms = base_ms;
     });
+    if (url == "mem:") {  // no network: the whole clip into the ring, then the end
+        begin_feeding(Format::MP3, {}, 0, uint32_t(s_mem_size));
+        for (size_t sent = 0; sent < s_mem_size && !s_has_request;)
+            sent += xStreamBufferSend(s_ring, s_mem_data + sent, s_mem_size - sent, pdMS_TO_TICKS(100));
+        s_eos = true;
+        return;
+    }
 
     static uint8_t buf[4096];
     int backoff = app::STREAM_RECONNECT_MIN_MS;
@@ -754,6 +764,11 @@ esp_err_t init()
 }
 
 void play(const std::string &url, uint32_t start_ms) { request(Cmd::Play, url, start_ms); }
+void play_memory(const uint8_t *data, size_t size)
+{
+    s_mem_data = data, s_mem_size = size;
+    request(Cmd::Play, "mem:");
+}
 void stop() { request(Cmd::Stop); }
 void alarm_start(std::optional<app::AlarmTone> tone)
 {

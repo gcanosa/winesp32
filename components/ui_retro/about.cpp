@@ -174,14 +174,18 @@ lv_obj_t *text_line(lv_obj_t *parent, const char *text, uint32_t color, const lv
 }  // namespace
 
 // ------------------------------------------------------------------------------------------------ jingle
-// Tap the logo: the jingle streams in place of what is playing, which then starts again (a podcast where it was).
-// One at a time: taps while it plays are ignored. Its own timer, so leaving About doesn't strand the music.
-// The link is checked first (its first KB must be MP3) with the music still on: if it fails, nothing happens.
+// Tap the logo: a short jingle plays in place of what is playing, which then starts again (a podcast where it was).
+// The clip is fetched once a boot, when About opens, and kept in PSRAM (~43 KB), so a tap plays it at once from
+// memory. If the fetch fails (or the reply isn't MP3), taps do nothing: the music never stops. One at a time; its
+// own timer, so leaving About doesn't strand the music.
 namespace {
-bool s_jingle;
+std::string s_clip;               // the MP3, once fetched (net::get keeps large bodies in PSRAM)
+bool s_clip_ready, s_fetching, s_jingle;
 
-void start_jingle(void *)
+void start_jingle()
 {
+    if (s_jingle || !s_clip_ready) return;
+    s_jingle = true;
     static media::Now was;
     static bool resume;
     static uint32_t started;
@@ -190,20 +194,19 @@ void start_jingle(void *)
     resume = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
     was = media::now();
     if (resume) media::stop();  // saves a podcast's position
-    audio::play(app::ABOUT_JINGLE_URL);
+    audio::play_memory(reinterpret_cast<const uint8_t *>(s_clip.data()), s_clip.size());
     started = lv_tick_get();
     seen = false;
     lv_timer_create([](lv_timer_t *t) {
         const audio::Status s = audio::status();
-        const bool mine = s.url == app::ABOUT_JINGLE_URL;
+        const bool mine = s.url == "mem:";
         if (seen && !mine) {  // something else was picked meanwhile: leave it playing
             lv_timer_delete(t);
             s_jingle = false;
             return;
         }
         seen |= mine;
-        const bool done = mine && (s.ended || s.state == audio::State::Stopped || s.state == audio::State::Error ||
-                                   s.state == audio::State::Reconnecting);  // dropped: don't keep the music waiting
+        const bool done = mine && (s.ended || s.state == audio::State::Stopped || s.state == audio::State::Error);
         if (!done && lv_tick_elaps(started) < app::ABOUT_JINGLE_MAX_MS) return;
         lv_timer_delete(t);
         s_jingle = false;
@@ -213,18 +216,18 @@ void start_jingle(void *)
     }, 100, nullptr);
 }
 
-void play_jingle(lv_event_t *)
+void fetch_jingle()
 {
-    if (s_jingle) return;
-    s_jingle = true;
+    if (s_clip_ready || s_fetching) return;
+    s_fetching = true;
     net::post([] {
-        const net::Response r = net::get(app::ABOUT_JINGLE_URL, 1024);
+        net::Response r = net::get(app::ABOUT_JINGLE_URL, app::ABOUT_JINGLE_MAX_BYTES);
         const auto *b = reinterpret_cast<const uint8_t *>(r.body.data());
         const bool mp3 = r.ok() && r.body.size() >= 3 &&
                          (r.body.compare(0, 3, "ID3") == 0 || (b[0] == 0xFF && (b[1] & 0xE0) == 0xE0));
         bsp::lock();
-        if (mp3) lv_async_call(start_jingle, nullptr);
-        else s_jingle = false;  // unreachable or not audio: the music never stopped
+        if (mp3) s_clip = std::move(r.body), s_clip_ready = true;
+        s_fetching = false;  // failed: tried again next time About opens
         bsp::unlock();
     });
 }
@@ -263,7 +266,8 @@ lv_obj_t *about_open()
     lv_obj_t *logo = app_logo(left, Logo::Medium);
     lv_obj_align(logo, LV_ALIGN_TOP_MID, 0, 6);
     lv_obj_set_clickable(logo, true);
-    lv_obj_add_event_cb(logo, play_jingle, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(logo, [](lv_event_t *) { start_jingle(); }, LV_EVENT_CLICKED, nullptr);
+    fetch_jingle();  // ready before a tap
     // The repository URL is a 29-module code: 99 px draws it at 3 px a module with a 2-module white edge (LVGL scales
     // by whole pixels and centers the rest), big and sharp enough for phone cameras.
     lv_obj_t *qr = lv_qrcode_create(left);
