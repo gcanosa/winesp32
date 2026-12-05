@@ -79,6 +79,7 @@ void style_textarea(lv_obj_t *ta);
 // keyboard is gone: with the text on OK, with nullptr on cancel.
 void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void (*done)(const std::string *text));
 void defer(void (*fn)());  // run fn after the current event (it may delete the widget that fired it)
+void confirm_remove_station(int index);  // modal "Remove this station?" (long press on a station row)
 
 // Settings forms (CFG, clock setup): a row is a fixed-width label then a container for its controls.
 lv_obj_t *form_row(lv_obj_t *parent, const char *name);

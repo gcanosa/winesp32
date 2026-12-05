@@ -268,46 +268,55 @@ int browse_results(lv_obj_t *&focus)
     return int(s_found.size());
 }
 
-// Long press on a saved station: "Remove?" over the list. Keyed by URL, so a list change meanwhile can't hit another row.
+// Long press on a saved station (PL rows, the Player's list): a modal "Remove this station?" on the top layer, so it
+// works over any screen. Keyed by URL, so a list change meanwhile can't hit another row. Touch only: a knob long press
+// in a menu goes back.
 std::string s_remove_url;
+lv_obj_t *s_confirm;
 
-void close_entry()
+void close_confirm()
 {
-    lv_obj_delete(s_pl_entry);
-    s_pl_entry = nullptr;
+    lv_obj_delete(s_confirm);
+    s_confirm = nullptr;
 }
 
-void confirm_remove(int index)
+}  // namespace
+
+void confirm_remove_station(int index)
 {
     const std::vector<media::Station> list = media::stations();
-    if (s_pl_entry || index >= int(list.size())) return;
+    if (s_confirm || index < 0 || index >= int(list.size())) return;
     s_remove_url = list[index].url;
-    lv_group_set_default(s_pl_group);
-    s_pl_entry = box(s_pl_scr, 5, 29, 470, 251);
-    lv_obj_set_style_bg_opa(s_pl_entry, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_pl_entry, rgb(CHASSIS), 0);
-    lv_obj_t *q = label(s_pl_entry, "Remove this station?", AMBER);
-    lv_obj_align(q, LV_ALIGN_CENTER, 0, -40);
-    lv_obj_t *name = lv_label_create(s_pl_entry);  // from the network: not translated
+    s_confirm = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_confirm);
+    lv_obj_set_size(s_confirm, 480, 320);
+    lv_obj_add_flag(s_confirm, LV_OBJ_FLAG_CLICKABLE);  // swallows touches around the box
+    lv_obj_t *p = panel(s_confirm, 60, 95, 360, 130, Bevel::Raised, 2);
+    lv_obj_t *q = label(p, "Remove this station?", AMBER);
+    lv_obj_align(q, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_t *name = lv_label_create(p);  // from the network: not translated
     lv_label_set_text(name, list[index].name.c_str());
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_style_max_width(name, 440, 0);
+    lv_obj_set_style_max_width(name, 330, 0);
     lv_obj_set_style_text_color(name, rgb(GREEN), 0);
-    lv_obj_align(name, LV_ALIGN_CENTER, 0, -14);
-    lv_obj_t *bar = hbox(s_pl_entry, 12);
-    lv_obj_align(bar, LV_ALIGN_CENTER, 0, 26);
+    lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 42);
+    if (s_pl_scr) lv_group_set_default(s_pl_group);  // the knob reaches the buttons in PL
+    lv_obj_t *bar = hbox(p, 12);
+    lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, -14);
     lv_obj_add_event_cb(button(bar, LV_SYMBOL_TRASH " Remove", 110, 28, FONT_SMALL), [](lv_event_t *) {
         later([] {
-            media::remove_station(s_remove_url);
-            close_entry();
-            pl_fill(s_pl_tab);
+            media::remove_station(s_remove_url);  // the Player's list follows media::revision()
+            close_confirm();
+            if (s_pl_scr && !s_pl_entry) pl_fill(s_pl_tab);
         });
     }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *cancel = button(bar, "Cancel", 110, 28, FONT_SMALL);
-    lv_obj_add_event_cb(cancel, [](lv_event_t *) { later(close_entry); }, LV_EVENT_CLICKED, nullptr);
-    lv_group_focus_obj(cancel);  // the safe choice under the encoder
+    lv_obj_add_event_cb(cancel, [](lv_event_t *) { later(close_confirm); }, LV_EVENT_CLICKED, nullptr);
+    if (s_pl_scr) lv_group_focus_obj(cancel);  // the safe choice under the knob
     lv_group_set_default(nullptr);
 }
+
+namespace {
 
 void pl_fill(int tab)
 {
@@ -344,10 +353,8 @@ void pl_fill(int tab)
                 media::play_station(int(uintptr_t(lv_event_get_user_data(e))));
                 later(back);
             }, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
-            lv_obj_add_event_cb(r, [](lv_event_t *e) {
-                const int i = int(uintptr_t(lv_event_get_user_data(e)));
-                later([i] { confirm_remove(i); });
-            }, LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
+            lv_obj_add_event_cb(r, [](lv_event_t *e) { confirm_remove_station(int(uintptr_t(lv_event_get_user_data(e)))); },
+                                LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
             if (current) focus = r;
             count++;
         }

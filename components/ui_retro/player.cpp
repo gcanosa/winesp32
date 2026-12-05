@@ -62,7 +62,9 @@ void fill_preview()
             if (media::station_offline(list[i].url)) lv_obj_set_style_text_color(row, rgb(RED), 0);
             if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
             lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
-                                LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+                                LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));  // CLICKED follows a long press too
+            lv_obj_add_event_cb(row, [](lv_event_t *e) { confirm_remove_station(int(uintptr_t(lv_event_get_user_data(e)))); },
+                                LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
         }
     } else {
         const std::vector<media::Episode> list = media::episodes();
