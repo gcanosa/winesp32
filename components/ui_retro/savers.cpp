@@ -1,18 +1,27 @@
 // "PC" screensavers in the style of the 90s desktop ones: a 3D maze walk, growing pipes, a starfield and falling
-// code rain. Each draws into one 480 x 320 RGB565 canvas in PSRAM, on its own screen (so the cards underneath stop
+// code rain, plus a slideshow of NASA's Image of the Day photos. Each draws into one 480 x 320 RGB565 canvas in PSRAM, on its own screen (so the cards underneath stop
 // redrawing). Pipes invalidate only what they drew; the others repaint the whole screen, which the 40 MHz SPI link
 // caps at ~15 fps, so their timers run at about that pace. While something plays, a dim line at the bottom says what.
 #include <algorithm>
 #include <cmath>
+#include <csetjmp>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
+#include "app_config.h"
 #include "audio.h"
+#include "bsp.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_random.h"
+#include "esp_timer.h"
+#include "jpeglib.h"
 #include "maze_logic.h"
 #include "media.h"
+#include "nasa_logic.h"
+#include "net.h"
 #include "settings.h"
 #include "ui_internal.h"
 
@@ -384,6 +393,193 @@ void stop()
 
 }  // namespace maze
 
+// ---------------------------------------------------------------------------------------------- NASA photos
+// The feed, the photo list and the shuffle state live on the net task (jobs run there one at a time, so they need no
+// lock); the screen only sees finished frames, handed over under the UI lock. A job that finishes after the saver
+// closed (its session is gone) frees its own frame. The shown-photo hashes outlive the saver, so waking up and
+// idling again carries on through the list instead of starting over.
+namespace nasa {
+
+const char *TAG = "nasa";
+// net task only
+std::string s_feed;              // the raw RSS (PSRAM), parsed again when the saver opens
+int64_t s_feed_at;               // esp_timer us, 0 = never
+std::vector<::nasa::Photo> s_photos;  // while a saver runs
+std::vector<uint32_t> s_shown;   // hashes, kept between runs
+// UI side (LVGL lock)
+uint32_t s_session;              // changes when a saver opens or closes
+uint16_t *s_from, *s_to, *s_ready;  // crossfade source / target, and the next frame, decoded
+std::string s_ready_title;
+lv_obj_t *s_caption;
+bool s_loading, s_failed, s_any;  // a job is out; the first load failed; a photo is on screen
+int s_step = -1;                 // crossfade step, -1 = holding a photo
+uint32_t s_shown_at, s_asked_at; // lv_tick of the last fade's end / the last request
+
+struct JpegError {
+    jpeg_error_mgr mgr;
+    jmp_buf jump;
+};
+
+// A W x H RGB565 frame in PSRAM (centered, black around a smaller photo), or nullptr. libjpeg-turbo, because the
+// resized photos are progressive JPEGs.
+uint16_t *decode(const std::string &jpg)
+{
+    auto *out = static_cast<uint16_t *>(psram(W * H * 2));
+    if (!out) return nullptr;
+    std::fill(out, out + W * H, 0);
+    jpeg_decompress_struct ci;
+    JpegError err;
+    ci.err = jpeg_std_error(&err.mgr);
+    err.mgr.error_exit = [](j_common_ptr c) { longjmp(reinterpret_cast<JpegError *>(c->err)->jump, 1); };
+    err.mgr.output_message = [](j_common_ptr) {};
+    uint16_t *volatile row = nullptr;  // volatile: still valid after the longjmp
+    if (setjmp(err.jump)) {
+        jpeg_destroy_decompress(&ci);
+        heap_caps_free(row);
+        heap_caps_free(out);
+        return nullptr;
+    }
+    jpeg_create_decompress(&ci);
+    jpeg_mem_src(&ci, reinterpret_cast<const unsigned char *>(jpg.data()), jpg.size());
+    jpeg_read_header(&ci, TRUE);
+    ci.out_color_space = JCS_RGB565;
+    ci.dither_mode = JDITHER_ORDERED;  // smooth skies in 16 bits
+    while (ci.scale_denom < 8 && ci.image_width / (ci.scale_denom * 2) >= unsigned(W) &&
+           ci.image_height / (ci.scale_denom * 2) >= unsigned(H))
+        ci.scale_denom *= 2;  // only if the server sent a big one anyway
+    jpeg_start_decompress(&ci);
+    const int w = int(ci.output_width), ox = (W - w) / 2, oy = (H - int(ci.output_height)) / 2;
+    row = static_cast<uint16_t *>(psram(size_t(w) * 2));
+    if (!row) longjmp(err.jump, 1);
+    while (ci.output_scanline < ci.output_height) {
+        const int y = int(ci.output_scanline) + oy;
+        JSAMPROW r = reinterpret_cast<JSAMPROW>(row);
+        jpeg_read_scanlines(&ci, &r, 1);
+        if (y < 0 || y >= H) continue;
+        const int x0 = std::max(0, -ox), x1 = std::min(w, W - ox);
+        if (x0 < x1) std::copy(row + x0, row + x1, out + y * W + x0 + ox);
+    }
+    jpeg_finish_decompress(&ci);
+    jpeg_destroy_decompress(&ci);
+    heap_caps_free(row);
+    return out;
+}
+
+// Net task: the feed when stale, the next photo in the shuffle, decoded.
+void load(uint32_t session)
+{
+    const int64_t now = esp_timer_get_time();
+    if (s_feed.empty() || now - s_feed_at > app::NASA_FEED_MAX_AGE_S * 1000000LL) {
+        net::Response r = net::get(app::NASA_FEED_URL, app::NASA_FEED_MAX_BYTES);
+        if (r.ok()) {
+            s_feed = std::move(r.body);
+            s_feed_at = now;
+            s_photos.clear();
+        }
+    }
+    if (s_photos.empty()) s_photos = ::nasa::parse_feed(s_feed, app::NASA_MAX_PHOTOS, 160);
+    uint16_t *frame = nullptr;
+    std::string title;
+    if (const int i = ::nasa::pick(s_photos, s_shown, esp_random()); i >= 0) {
+        const int64_t t0 = esp_timer_get_time();
+        const net::Response r = net::get(::nasa::sized_url(s_photos[i].url, W, H), app::NASA_PHOTO_MAX_BYTES);
+        const int64_t t1 = esp_timer_get_time();
+        if (r.ok() && !(frame = decode(r.body))) ESP_LOGW(TAG, "can't decode %s", s_photos[i].url.c_str());
+        ESP_LOGI(TAG, "photo %d/%u: %u B, fetch %lld ms, decode %lld ms", i + 1, unsigned(s_photos.size()), unsigned(r.body.size()),
+                 (t1 - t0) / 1000, (esp_timer_get_time() - t1) / 1000);
+        title = s_photos[i].title;
+    }
+    if (!bsp::lock()) return heap_caps_free(frame);
+    if (session == s_session) {
+        s_loading = false;
+        s_failed = !frame;
+        heap_caps_free(s_ready);
+        s_ready = frame;
+        s_ready_title = std::move(title);
+        frame = nullptr;
+    }
+    bsp::unlock();
+    heap_caps_free(frame);  // the saver closed meanwhile
+}
+
+void request()
+{
+    s_loading = true;
+    s_asked_at = lv_tick_get();
+    net::post([session = s_session] { load(session); });
+}
+
+// dst = a + (b - a) * alpha / 32, per RGB565 channel: green / red / blue spread out in one 32-bit word.
+void blend(uint16_t *dst, const uint16_t *a, const uint16_t *b, uint32_t alpha)
+{
+    for (int i = 0; i < W * H; i++) {
+        const uint32_t x = (a[i] | uint32_t(a[i]) << 16) & 0x07E0F81F, y = (b[i] | uint32_t(b[i]) << 16) & 0x07E0F81F;
+        const uint32_t m = ((x * (32 - alpha) + y * alpha) >> 5) & 0x07E0F81F;
+        dst[i] = uint16_t(m | m >> 16);
+    }
+}
+
+void frame();
+
+void start()
+{
+    s_session++;
+    s_from = static_cast<uint16_t *>(psram(W * H * 2));
+    s_loading = s_failed = s_any = false;
+    s_step = -1;
+    s_caption = lv_label_create(lv_obj_get_parent(s_canvas));  // the same dim style as the now-playing line
+    lv_obj_set_style_text_font(s_caption, FONT_SMALL, 0);
+    lv_obj_set_style_text_color(s_caption, rgb(0x8890A8), 0);
+    lv_obj_set_style_bg_color(s_caption, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_caption, LV_OPA_60, 0);
+    lv_obj_set_style_pad_hor(s_caption, 6, 0);
+    lv_obj_set_style_pad_ver(s_caption, 2, 0);
+    lv_obj_set_style_max_width(s_caption, W - 16, 0);
+    lv_label_set_long_mode(s_caption, LV_LABEL_LONG_MODE_DOTS);
+    lv_label_set_text(s_caption, tr("Loading NASA photos...").c_str());
+    lv_obj_align(s_caption, LV_ALIGN_TOP_LEFT, 8, 6);
+    request();
+}
+
+void stop()
+{
+    s_session++;  // a job still out frees its own frame
+    for (uint16_t **p : {&s_from, &s_to, &s_ready}) heap_caps_free(*p), *p = nullptr;
+    s_caption = nullptr;
+    net::post([] { s_photos = {}; });  // the list again from s_feed next time
+}
+
+void fall_back();  // the starfield, when the first photo can't be had (no network)
+
+void frame()
+{
+    const uint32_t now = lv_tick_get();
+    if (s_step >= 0) {
+        s_step++;
+        blend(s_px, s_from, s_to, uint32_t(s_step * 32 / app::NASA_FADE_STEPS));
+        lv_obj_invalidate(s_canvas);
+        if (s_step < app::NASA_FADE_STEPS) return;
+        heap_caps_free(s_to);
+        s_to = nullptr;
+        s_step = -1;
+        s_shown_at = now;
+        s_any = true;
+        return request();  // decoded while this one shows
+    }
+    if (s_failed && !s_any) return fall_back();
+    if (s_ready && (!s_any || now - s_shown_at >= uint32_t(settings::get().screensaver_cycle_s) * 1000)) {
+        std::memcpy(s_from, s_px, W * H * 2);
+        s_to = s_ready;
+        s_ready = nullptr;
+        s_step = 0;
+        lv_label_set_text(s_caption, s_ready_title.c_str());
+    } else if (!s_ready && !s_loading && now - s_asked_at >= uint32_t(app::NASA_RETRY_S) * 1000) {
+        request();
+    }
+}
+
+}  // namespace nasa
+
 // ------------------------------------------------------------------------------------------------ the screen
 
 // What plays, in one dim line; hidden when nothing does.
@@ -404,11 +600,25 @@ void update_title(lv_timer_t *)
 }
 
 settings::ComputerSaver s_kind;
+bool s_nasa;  // the NASA slideshow (s_kind unused)
+
+void nasa::fall_back()
+{
+    lv_obj_delete(s_caption);
+    stop();
+    s_nasa = false;
+    s_kind = settings::ComputerSaver::Stars;
+    std::fill(s_px, s_px + W * H, 0);
+    stars::start();
+    lv_timer_set_cb(s_frame, [](lv_timer_t *) { stars::frame(); });
+    lv_timer_set_period(s_frame, 60);
+}
 
 void cleanup(lv_event_t *)
 {
     lv_timer_delete(s_frame);
     lv_timer_delete(s_title_timer);
+    if (s_nasa) nasa::stop();
     if (s_kind == settings::ComputerSaver::Pipes) pipes::stop();
     if (s_kind == settings::ComputerSaver::Maze) maze::stop();
     heap_caps_free(s_px);  // the canvas only drops its cache entry when deleted: it no longer reads the pixels
@@ -418,14 +628,14 @@ void cleanup(lv_event_t *)
 
 }  // namespace
 
-lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
+namespace {
+
+// The saver screen: the black canvas and the now-playing line. nullptr when a saver is open or PSRAM is short.
+lv_obj_t *open_screen()
 {
-    using K = settings::ComputerSaver;
-    if (kind == K::Random) kind = K(esp_random() % 4);
     if (s_px) return nullptr;  // one saver at a time: they share this file's state
     s_px = static_cast<uint16_t *>(psram(W * H * 2));
     if (!s_px) return nullptr;
-    s_kind = kind;
     s_seed = esp_random() | 1;
     std::fill(s_px, s_px + W * H, 0);
     lv_obj_t *scr = lv_obj_create(nullptr);
@@ -448,14 +658,41 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
     lv_obj_align(s_title, LV_ALIGN_BOTTOM_LEFT, 8, -6);
     update_title(nullptr);
     s_title_timer = lv_timer_create(update_title, 2000, nullptr);
+    lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
+    return scr;
+}
 
+}  // namespace
+
+lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
+{
+    using K = settings::ComputerSaver;
+    if (kind == K::Random) kind = K(esp_random() % 4);
+    lv_obj_t *scr = open_screen();
+    if (!scr) return nullptr;
+    s_kind = kind;
+    s_nasa = false;
     switch (kind) {
     case K::Maze: maze::start(), s_frame = lv_timer_create([](lv_timer_t *) { maze::frame(); }, 60, nullptr); break;
     case K::Pipes: pipes::start(), s_frame = lv_timer_create([](lv_timer_t *) { pipes::frame(); }, 30, nullptr); break;
     case K::Stars: stars::start(), s_frame = lv_timer_create([](lv_timer_t *) { stars::frame(); }, 60, nullptr); break;
     default: rain::start(), s_frame = lv_timer_create([](lv_timer_t *) { rain::frame(); }, 70, nullptr); break;
     }
-    lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
+    return scr;
+}
+
+lv_obj_t *nasa_saver_open()
+{
+    lv_obj_t *scr = open_screen();
+    if (!scr) return nullptr;
+    s_kind = settings::ComputerSaver::Random;  // none of the PC ones
+    s_nasa = true;
+    s_frame = lv_timer_create([](lv_timer_t *) { nasa::frame(); }, app::NASA_FADE_FRAME_MS, nullptr);
+    nasa::start();
+    if (!nasa::s_from) {  // no PSRAM for the crossfade
+        lv_obj_delete(scr);  // cleanup() takes the timers and buffers
+        return nullptr;
+    }
     return scr;
 }
 

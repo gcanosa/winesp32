@@ -175,6 +175,7 @@ constexpr Pair ES[] = {
     {"Hold a station to remove it. Browse picks stay once you press FAV.",
      "Mantén pulsada una emisora para quitarla. Las de Explorar quedan al pulsar FAV."},
     {"Remove this station?", "¿Quitar esta emisora?"},
+    {"Loading NASA photos...", "Cargando fotos de la NASA..."},
     {"Remove", "Quitar"},
     // POD
     {"Could not load feed: %s", "No se pudo cargar: %s"},

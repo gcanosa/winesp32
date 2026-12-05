@@ -82,7 +82,16 @@ inline constexpr int LVGL_DRAW_BUF_LINES = 20;         // 2 buffers x 480 x 20 x
 inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled
 inline constexpr bool DEFAULT_SCREENSAVER_DURING_PLAYBACK = false;
-inline constexpr int DEFAULT_SCREENSAVER_CYCLE_S = 20;  // screensaver step: next city, or next card in Tour mode
+inline constexpr int DEFAULT_SCREENSAVER_CYCLE_S = 20;  // screensaver step: next city, next card in Tour mode, next NASA photo
+// NASA screensaver: Image of the Day photos, resized by NASA's image server to the screen (~40 KB each), kept only
+// in PSRAM while it runs. The feed is fetched again after NASA_FEED_MAX_AGE_S.
+inline constexpr char NASA_FEED_URL[] = "https://www.nasa.gov/feeds/iotd-feed/";
+inline constexpr size_t NASA_FEED_MAX_BYTES = 192 * 1024, NASA_PHOTO_MAX_BYTES = 192 * 1024;
+inline constexpr int NASA_MAX_PHOTOS = 60;
+inline constexpr int NASA_FEED_MAX_AGE_S = 6 * 3600;
+inline constexpr int NASA_FADE_STEPS = 32;       // crossfade: 32 alpha steps (RGB565 blend resolution)
+inline constexpr int NASA_FADE_FRAME_MS = 100;   // x 32 = a 3.2 s fade (the SPI link redraws ~15 full frames a second)
+inline constexpr int NASA_RETRY_S = 30;          // after a failed photo download
 // UI languages (device and Web Console). [0] is the default and the fallback for missing text. Adding one: a table
 // in ui_retro/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
 struct Language { const char *code, *name; };

@@ -173,9 +173,10 @@ void screensaver_now()
     if (s_saver || clock_ringing()) return;
     const settings::Settings conf = settings::get();
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
-    if (conf.screensaver_mode == settings::SaverMode::Computer) {
+    if (conf.screensaver_mode == settings::SaverMode::Computer || conf.screensaver_mode == settings::SaverMode::Nasa) {
         nav(Page::Player);  // closes any open submenu; waking lands here
-        lv_obj_t *scr = computer_saver_open(conf.screensaver_computer);
+        lv_obj_t *scr = conf.screensaver_mode == settings::SaverMode::Nasa ? nasa_saver_open()
+                                                                            : computer_saver_open(conf.screensaver_computer);
         if (!scr) return start_saver(true);  // no PSRAM to spare: blank instead
         start_saver(false);
         s_pc_screen = scr;
