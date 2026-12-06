@@ -31,7 +31,20 @@ const LANG = {
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
     'Save list': 'Guardar lista', '+ Add': '+ Agregar', 'Export M3U': 'Exportar M3U', 'Export JSON': 'Exportar JSON',
     'Import': 'Importar', 'Favorite': 'Favorita', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
-    'New station': 'Nueva emisora', '%d stations added': '%d emisoras agregadas',
+    'New station': 'Nueva emisora', 'Playlists': 'Listas', 'Playlist name': 'Nombre de la lista', 'Delete': 'Borrar',
+    'No playlists yet': 'Sin listas', 'FILE': 'ARCHIVO', 'New playlist': 'Nueva lista', 'Delete this playlist?': '¿Borrar esta lista?',
+    'ADD TO THE PLAYLIST': 'AÑADIR A LA LISTA', '+ Station': '+ Emisora', '+ Stream': '+ Emisión', '+ File': '+ Archivo', '+ New': '+ Nueva',
+    'Format...': 'Formatear...', 'ERASE THE SD CARD': 'BORRAR LA TARJETA SD', 'Type FORMAT to confirm': 'Escribe FORMAT para confirmar',
+    'Admin password': 'Clave de administrador', 'Erase and format': 'Borrar y formatear', 'Reading the card...': 'Leyendo la tarjeta...',
+    'This %s card holds %s. Everything on it is erased for good: music, playlists, all folders. The device first keeps its own data in its internal flash.': 'Esta tarjeta de %s tiene %s. Se borra todo para siempre: música, listas, todas las carpetas. Antes, el equipo guarda sus propios datos en su memoria interna.',
+    'Formatting the card: do not remove it...': 'Formateando la tarjeta: no la saques...',
+    'Formatted. Move the data onto it with Use SD card (or answer on the device).': 'Formateada. Pasa los datos con Usar la SD (o responde en el equipo).',
+    'Format failed. Try again, or format the card on a computer.': 'Falló el formateo. Reintenta o formatea la tarjeta en una computadora.',
+    'Stream address (http://...)': 'Dirección de la emisión (http://...)', 'Name': 'Nombre', 'imported': 'importada',
+    'File on the SD card, e.g. Pop/Song.mp3': 'Archivo en la tarjeta SD, ej. Pop/Cancion.mp3',
+    'A stream address starts with http:// or https://': 'La dirección de una emisión empieza con http:// o https://',
+    'saved; %d items dropped: they need an http(s) address, or an SD path like Pop/Song.mp3': 'guardada; %d elementos descartados: necesitan una dirección http(s) o una ruta de la SD como Pop/Cancion.mp3',
+    'A playlist mixes radio streams and SD files. Streams work without a card; the Player\'s loop and shuffle buttons apply to the playlist.': 'Una lista mezcla emisoras y archivos de la SD. Las emisoras funcionan sin tarjeta; los botones de repetir y aleatorio del reproductor se aplican a la lista.', '%d stations added': '%d emisoras agregadas',
     'DISCOVER STATIONS (radio-browser.info)': 'DESCUBRIR EMISORAS (radio-browser.info)', 'Trending': 'Tendencia',
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
@@ -126,7 +139,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
-  ({ player: loadEq, stations: loadStations, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, clock: loadClock, system: loadSettings })[tab]?.();
+  ({ player: loadEq, stations: loadStations, playlists: loadPlaylists, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, clock: loadClock, system: loadSettings })[tab]?.();
 };
 
 // ----------------------------------------------------------------------------------------------- player
@@ -212,6 +225,8 @@ async function poll() {
   $('sPsram').textContent = (s.psram / 1048576).toFixed(1) + ' MB';
   $('sUp').textContent = clock(s.uptime_s * 1000); $('sSd').textContent = s.data_on_sd ? t('SD CARD') : t('FLASH');
   $('sdEject').hidden = !s.data_on_sd; $('sdUse').hidden = !s.sd || s.data_on_sd;
+  const fmt = s.sd_format; $('sdFormat').hidden = !s.sd || fmt === 'running'; if (fmt === 'running') $('sdFmBox').hidden = true;
+  $('sdFmStat').textContent = fmt === 'running' ? t('Formatting the card: do not remove it...') : fmt === 'done' ? t('Formatted. Move the data onto it with Use SD card (or answer on the device).') : fmt === 'failed' ? t('Format failed. Try again, or format the card on a computer.') : '';
   if (!s.sd && !s.data_on_sd) $('sdMsg').textContent = t('no card');
   $('sPwr').textContent = s.power === 'battery' ? s.battery_percent + '%' : '5V';
   if (dev.clock) {
@@ -304,6 +319,79 @@ $('stImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const r = await api('/api/stations/import', await f.text());
   $('stMsg').textContent = r.error || tf('%d stations added', r.added); e.target.value = ''; loadStations();
+};
+
+// ------------------------------------------------------------------------------------------- playlists
+// Named lists of radio streams and SD card files (card-relative paths). Saved as a whole (PUT /api/playlists); the
+// device drops what can't play, so the page reloads after a save and says when something went.
+let lists = [], plCur = 0;
+const isStream = u => /^https?:\/\//i.test(u);
+const plMsg = s => { $('plMsg').textContent = s; };
+const plDirty = () => plMsg(t('unsaved changes'));
+const plItems = () => (lists[plCur] || { items: [] }).items;
+function drawPlaylists() {
+  plCur = Math.max(0, Math.min(plCur, lists.length - 1));
+  $('plSel').innerHTML = lists.map((l, i) => `<option value="${i}">${esc(l.name)} (${l.items.length})</option>`).join('') || `<option>${t('No playlists yet')}</option>`;
+  $('plSel').value = plCur;
+  $('plName').value = lists[plCur]?.name ?? ''; $('plName').disabled = !lists.length;
+  $('plExport').href = '/api/playlists?format=m3u&list=' + plCur;
+  $('plTable').innerHTML = plItems().map((it, i) => `<tr data-i="${i}"><td style="width:24px" class="green">${i + 1}.</td>
+    <td style="width:30%">${isStream(it.url) ? `<input type="text" data-k="name" value="${esc(it.name)}">` : `<span class="label">${t('FILE')}</span>`}</td>
+    <td><input type="text" data-k="url" value="${esc(it.url)}"></td>
+    <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><span class="admin"><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></span></td></tr>`).join('');
+}
+async function loadPlaylists() {
+  lists = (await api('/api/playlists')).playlists || [];
+  const st = (await api('/api/stations')).stations || [];
+  $('plStation').innerHTML = st.map((s, i) => `<option value="${i}">${esc(s.name)}</option>`).join('');
+  $('plStation').stations = st;
+  drawPlaylists();
+}
+async function savePlaylists() {
+  const before = lists.reduce((n, l) => n + l.items.length, 0);
+  const r = await api('/api/playlists', { playlists: lists }, 'PUT');
+  if (r.error) return plMsg(r.error), false;
+  await loadPlaylists();
+  const lost = before - lists.reduce((n, l) => n + l.items.length, 0);
+  plMsg(lost > 0 ? tf('saved; %d items dropped: they need an http(s) address, or an SD path like Pop/Song.mp3', lost) : t('saved'));
+  return true;
+}
+$('plSel').onchange = e => { plCur = +e.target.value; drawPlaylists(); };
+$('plName').oninput = e => { lists[plCur].name = e.target.value; $('plSel').options[plCur].textContent = `${e.target.value} (${plItems().length})`; plDirty(); };
+$('plNew').onclick = () => { lists.push({ name: t('New playlist'), items: [] }); plCur = lists.length - 1; drawPlaylists(); plDirty(); $('plName').select(); };
+$('plDel').onclick = () => { if (lists.length && confirm(t('Delete this playlist?'))) { lists.splice(plCur, 1); drawPlaylists(); plDirty(); } };
+$('plSave').onclick = savePlaylists;
+$('plTable').oninput = e => { plItems()[+e.target.closest('tr').dataset.i][e.target.dataset.k] = e.target.value; plDirty(); };
+$('plTable').onclick = async e => {
+  const act = e.target.dataset.act; if (!act) return;
+  const items = plItems(), i = +e.target.closest('tr').dataset.i;
+  if (act === 'play') { if (await savePlaylists()) player({ cmd: 'playlist', value: plCur, item: i }); return; }  // the device plays its saved copy
+  if (act === 'del') items.splice(i, 1);
+  if (act === 'up' && i > 0) [items[i - 1], items[i]] = [items[i], items[i - 1]];
+  if (act === 'down' && i < items.length - 1) [items[i + 1], items[i]] = [items[i], items[i + 1]];
+  drawPlaylists(); plDirty();
+};
+function plAdd(item) {
+  if (!lists.length) { lists.push({ name: t('New playlist'), items: [] }); plCur = 0; }
+  plItems().push(item); drawPlaylists(); plDirty();
+}
+$('plAddStation').onclick = () => { const s = $('plStation').stations?.[+$('plStation').value]; if (s) plAdd({ url: s.url, name: s.name }); };
+$('plAddStream').onclick = () => {
+  const url = $('plUrl').value.trim();
+  if (!isStream(url)) return plMsg(t('A stream address starts with http:// or https://'));
+  plAdd({ url, name: $('plUrlName').value.trim() || url }); $('plUrl').value = $('plUrlName').value = '';
+};
+$('plAddFile').onclick = () => {
+  const path = $('plFile').value.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!path) return;
+  plAdd({ url: path, name: '' }); $('plFile').value = '';
+};
+$('plImport').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = await api('/api/playlists/import?name=' + encodeURIComponent(f.name.replace(/\.[^.]*$/, '')), await f.text());
+  e.target.value = '';
+  if (r.error) return plMsg(r.error);
+  await loadPlaylists(); plCur = r.index; drawPlaylists(); plMsg(t('imported'));
 };
 
 // --------------------------------------------------------------------------------------------- podcasts
@@ -459,6 +547,23 @@ $('wJoin').onclick = async () => {
 };
 $('reboot').onclick = () => confirm(t('Reboot the device?')) && api('/api/reboot', {}).then(() => $('otaMsg').textContent = t('Rebooting...'));
 $('sdEject').onclick = () => api('/api/storage', { cmd: 'eject' }).then(r => $('sdMsg').textContent = r.error || t('Ejected: you can remove the card.'));
+// Format: the warning shows the card's size and use, then needs FORMAT typed (and the admin password when a login is set).
+const mb = n => n >= 1024 ? (n / 1024).toFixed(1) + ' GB' : n + ' MB';
+$('sdFormat').onclick = async () => {
+  $('sdFmBox').hidden = false; $('sdFmGo').disabled = true; $('sdFmWord').value = $('sdFmPw').value = ''; $('sdFmMsg').textContent = '';
+  $('sdFmPw').hidden = !(dev.system || {}).login;
+  $('sdFmInfo').textContent = t('Reading the card...');
+  const r = await api('/api/storage');
+  if (!r.sd) { $('sdFmInfo').textContent = r.error || t('no card'); return; }
+  $('sdFmInfo').textContent = tf('This %s card holds %s. Everything on it is erased for good: music, playlists, all folders. The device first keeps its own data in its internal flash.', mb(r.total_mb), mb(r.total_mb - r.free_mb));
+  $('sdFmWord').focus();
+};
+$('sdFmWord').oninput = () => { $('sdFmGo').disabled = $('sdFmWord').value !== 'FORMAT'; };
+$('sdFmCancel').onclick = () => { $('sdFmBox').hidden = true; };
+$('sdFmGo').onclick = async () => {
+  const r = await api('/api/storage', { cmd: 'format', confirm: $('sdFmWord').value, password: $('sdFmPw').value });
+  if (r.error) $('sdFmMsg').textContent = r.error; else $('sdFmBox').hidden = true;
+};
 $('sdUse').onclick = () => api('/api/storage', { cmd: 'use_sd' }).then(r => $('sdMsg').textContent = r.error || t('Moving the data to the card...'));
 $('updCheck').onclick = async () => {
   $('updMsg').textContent = t('Checking...'); $('updGo').hidden = $('updNotes').hidden = true;

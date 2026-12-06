@@ -49,6 +49,19 @@ struct ResumeDb {
 std::string resume_to_json(const ResumeDb &db);
 ResumeDb resume_from_json(const char *json);
 
+// Playlists. An item plays if its url is a stream (http/https) or a card-relative music file; clean_playlist_item trims it
+// and says whether it does. The player holds a playlist as plain entries (media::tracks()): a card file as its path, a
+// stream as "url\tname"; entry_stream_url gives a stream entry's URL ("" for a file), track_title its name.
+bool is_stream_url(std::string_view url);
+bool clean_playlist_item(PlaylistItem &item);
+std::string playlist_entry(const PlaylistItem &item);
+std::string_view entry_stream_url(std::string_view entry);
+std::string playlists_to_json(const std::vector<Playlist> &lists);
+std::vector<Playlist> playlists_from_json(const char *json, bool *valid = nullptr);  // [..] or {"playlists":[..]} (valid: found);
+                                                                                    // drops items that can't play, caps sizes
+std::string playlist_to_m3u(const Playlist &list);
+Playlist playlist_from_m3u(std::string_view name, std::string_view text);  // "\\" paths fixed, items that can't play dropped
+
 std::string to_m3u(const std::vector<Station> &list);
 std::vector<Station> from_m3u(std::string_view text);  // #EXTINF names (and group-title as genre) when present
 

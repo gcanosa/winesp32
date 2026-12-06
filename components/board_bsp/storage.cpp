@@ -40,6 +40,7 @@ bool sd_usage(uint64_t &total, uint64_t &free) { return s_card && esp_vfs_fat_in
 bool sd_present() { return s_card && sdmmc_get_status(s_card) == ESP_OK; }
 uint32_t sd_serial() { return s_card ? uint32_t(s_card->cid.serial) : 0; }
 bool sd_mount() { return s_card || detail::sd_init() == ESP_OK; }
+bool sd_format() { return s_card && esp_vfs_fat_sdcard_format(app::SD_MOUNT, s_card) == ESP_OK; }
 
 void sd_unmount()
 {

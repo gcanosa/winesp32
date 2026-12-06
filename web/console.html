@@ -66,6 +66,7 @@
   <div class="tabs" id="tabs">
     <button class="btn on" data-tab="player">Player</button>
     <button class="btn" data-tab="stations">Stations</button>
+    <button class="btn" data-tab="playlists">Playlists</button>
     <button class="btn" data-tab="podcasts">Podcasts</button>
     <button class="btn" data-tab="weather">Weather</button>
     <button class="btn" data-tab="news">News</button>
@@ -118,6 +119,26 @@
       <div class="rowf"><input type="text" id="rbQ" class="grow" placeholder="Station name (optional)"><button class="btn" id="rbSearch">Find</button></div>
       <div class="msg green" id="rbMsg"></div>
       <div class="sunken list" id="rbList" style="max-height:260px"></div>
+    </div>
+  </section>
+
+  <section id="playlists">
+    <div class="raised box">
+      <div class="rowf"><select id="plSel" class="grow"></select><button class="btn admin" id="plNew">+ New</button>
+        <button class="btn admin" id="plDel">Delete</button><button class="btn admin" id="plSave">Save</button></div>
+      <div class="rowf admin"><input type="text" id="plName" class="grow" placeholder="Playlist name" maxlength="40">
+        <a class="btn" id="plExport" href="#">Export M3U</a>
+        <label class="btn">Import<input type="file" id="plImport" accept=".m3u,.m3u8,.txt" hidden></label></div>
+      <div class="msg green" id="plMsg"></div>
+      <div class="sunken" style="max-height:360px;overflow:auto"><table id="plTable"></table></div>
+    </div>
+    <div class="raised box admin">
+      <div class="label">ADD TO THE PLAYLIST</div>
+      <div class="rowf"><select id="plStation" class="grow"></select><button class="btn" id="plAddStation">+ Station</button></div>
+      <div class="rowf"><input type="text" id="plUrl" class="grow" placeholder="Stream address (http://...)"><input type="text" id="plUrlName" placeholder="Name">
+        <button class="btn" id="plAddStream">+ Stream</button></div>
+      <div class="rowf"><input type="text" id="plFile" class="grow" placeholder="File on the SD card, e.g. Pop/Song.mp3"><button class="btn" id="plAddFile">+ File</button></div>
+      <div class="label">A playlist mixes radio streams and SD files. Streams work without a card; the Player's loop and shuffle buttons apply to the playlist.</div>
     </div>
   </section>
 
@@ -233,7 +254,16 @@
       <div class="rowf"><span class="k">FIRMWARE (.bin)</span><input type="file" id="otaFile" accept=".bin"><button class="btn" id="otaGo">Upload &amp; reboot</button>
         <progress id="otaProg" max="100" value="0"></progress><span class="msg green" id="otaMsg"></span></div>
       <div class="rowf"><span class="k">SD CARD</span><button class="btn" id="sdEject" hidden>Eject SD card</button>
-        <button class="btn" id="sdUse" hidden>Use SD card</button><span class="msg green" id="sdMsg"></span></div>
+        <button class="btn" id="sdUse" hidden>Use SD card</button><button class="btn" id="sdFormat" hidden>Format...</button>
+        <span class="msg green" id="sdMsg"></span><span class="msg" id="sdFmStat"></span></div>
+      <div class="sunken" id="sdFmBox" hidden style="padding:8px">
+        <div class="label" style="color:var(--red,#ff4040)">ERASE THE SD CARD</div>
+        <div id="sdFmInfo" class="msg"></div>
+        <div class="rowf"><input type="text" id="sdFmWord" placeholder="Type FORMAT to confirm" autocomplete="off" style="width:190px">
+          <input type="password" id="sdFmPw" placeholder="Admin password" autocomplete="off" hidden style="width:150px">
+          <button class="btn" id="sdFmGo" disabled>Erase and format</button><button class="btn" id="sdFmCancel">Cancel</button></div>
+        <span class="msg" id="sdFmMsg"></span>
+      </div>
       <div class="rowf"><span class="k">SD MUSIC</span><input type="text" id="muDir" value="Music" style="width:110px" title="Card folder (made if missing, empty = the root)">
         <input type="file" id="muFiles" multiple accept=".mp3,.aac,.m4a,.ogg,.opus,.flac"><button class="btn" id="muGo">Upload</button>
         <progress id="muProg" max="100" value="0"></progress><span class="msg green" id="muMsg"></span></div>

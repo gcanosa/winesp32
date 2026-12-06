@@ -154,9 +154,51 @@ static void test_music()
     assert(music_upload_path("/sdcard", "Music/winesp", "a.mp3") == "/sdcard/Music/winesp/a.mp3");  // only the top one is ours
 }
 
+static void test_playlists()
+{
+    assert(is_stream_url("http://a/b") && is_stream_url("HTTPS://a") && !is_stream_url("http://") && !is_stream_url("Pop/a.mp3"));
+    PlaylistItem s{" https://x.fm/live \n", "Trance\tFM "}, f{"Pop/a.mp3", "ignored"}, bad1{"/abs/a.mp3", ""}, bad2{"../a.mp3", ""},
+        bad3{"notes.txt", ""}, bad4{"Pop\\a.mp3", ""}, bad5{"", ""};
+    assert(clean_playlist_item(s) && s.url == "https://x.fm/live" && s.name == "Trance FM");
+    assert(clean_playlist_item(f) && f.name.empty());
+    for (PlaylistItem *b : {&bad1, &bad2, &bad3, &bad4, &bad5}) assert(!clean_playlist_item(*b));
+    PlaylistItem unnamed{"http://x/y", ""};
+    assert(clean_playlist_item(unnamed) && unnamed.name == "http://x/y");
+
+    // entries as the player holds them: a stream is "url<TAB>name", a file its path
+    assert(playlist_entry(s) == "https://x.fm/live\tTrance FM" && playlist_entry(f) == "Pop/a.mp3");
+    assert(entry_stream_url(playlist_entry(s)) == "https://x.fm/live" && entry_stream_url("Pop/a.mp3").empty());
+    assert(track_title("https://x.fm/live\tTrance FM") == "Trance FM" && track_title("Pop/02 - Song.mp3") == "02 - Song");
+
+    const std::vector<Playlist> lists = {{"English news", {s, unnamed}}, {"Local pop", {f}}, {"Empty", {}}};
+    bool valid = false;
+    assert(playlists_from_json(playlists_to_json(lists).c_str(), &valid) == lists && valid);
+    assert(playlists_from_json("[{\"name\":\"A\",\"items\":[{\"url\":\"x.txt\"},{\"url\":\"a.flac\"}]},{\"items\":[]}]", &valid).size() == 2 && valid);
+    const std::vector<Playlist> named = playlists_from_json("[{\"name\":\" \"},{}]");
+    assert(named.size() == 2 && named[0].name == "Playlist 1" && named[1].name == "Playlist 2");
+    assert(playlists_from_json("{\"stations\":[]}", &valid).empty() && !valid);
+    assert(playlists_from_json("not json", &valid).empty() && !valid && playlists_from_json(nullptr).empty());
+
+    std::string many = "[";  // sizes are capped, in lists and in items
+    for (int i = 0; i < 30; i++) many += std::string(i ? "," : "") + "{\"name\":\"L\",\"items\":[{\"url\":\"a.mp3\"}]}";
+    assert(playlists_from_json((many + "]").c_str()).size() == size_t(app::PLAYLISTS_MAX));
+    std::string items = "[{\"items\":[";
+    for (int i = 0; i < 150; i++) items += std::string(i ? "," : "") + "{\"url\":\"a" + std::to_string(i) + ".mp3\"}";
+    assert(playlists_from_json((items + "]}]").c_str())[0].items.size() == size_t(app::PLAYLIST_ITEMS_MAX));
+
+    // M3U round trip, and lists written by other tools (Windows paths, no titles, absolute paths, plain files)
+    const Playlist back = playlist_from_m3u("", playlist_to_m3u(lists[0]));
+    assert(back == lists[0]);
+    assert(playlist_from_m3u("", playlist_to_m3u(lists[1])) == lists[1]);
+    assert(playlist_from_m3u("Mine", playlist_to_m3u(lists[0])).name == "Mine");
+    const Playlist other = playlist_from_m3u("W", "#EXTM3U\r\n#EXTINF:123,Some Song\r\nPop\\Some Song.mp3\r\nC:\\abs.mp3\r\n/abs.mp3\r\n#EXTINF:-1,Radio\r\nhttp://r/s\r\n");
+    assert((other.items == std::vector<PlaylistItem>{{"Pop/Some Song.mp3", ""}, {"http://r/s", "Radio"}}));
+}
+
 int main()
 {
     test_music();
+    test_playlists();
     test_json();
     test_m3u();
     test_rss();

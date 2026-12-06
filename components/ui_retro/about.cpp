@@ -224,7 +224,7 @@ void start_jingle()
         s_jingle = false;
         if (!resume) return audio::stop();
         if (was.mode == media::Mode::Podcast && was.episode_index >= 0) media::play_episode(was.podcast, media::episodes(), was.episode_index);
-        else if (was.mode == media::Mode::Music) media::play_track(was.folder, media::tracks(), was.track);
+        else if (was.mode == media::Mode::Music) media::play_track(was.folder, media::tracks(), was.track, was.subtitle);
         else if (was.station >= 0) media::play_station(was.station);
     }, 100, nullptr);
 }

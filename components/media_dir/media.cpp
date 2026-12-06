@@ -25,11 +25,11 @@ namespace {
 
 using namespace detail;
 const char *TAG = "media";
-using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE;
+using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE, app::PLAYLISTS_FILE;
 constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200;
 constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
 
-enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8 };
+enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8, PLAYLISTS = 16 };
 
 std::recursive_mutex s_mutex;
 std::vector<Station> s_stations;
@@ -38,7 +38,8 @@ ResumeDb s_db;
 Now s_now;
 std::vector<Episode> s_episodes;  // the list the current episode was started from
 std::vector<std::string> s_queue;   // files picked by hand: card-relative paths
-std::vector<std::string> s_tracks;  // the card files the current track was started with (names in s_now.folder)
+std::vector<Playlist> s_playlists;
+std::vector<std::string> s_tracks;  // what the current track was started with: card files (names in s_now.folder) or "url\tname" streams
 std::atomic<uint8_t> s_dirty;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_save_queued;
@@ -54,18 +55,20 @@ void save_now()
 {
     s_save_queued = false;
     const uint8_t dirty = s_dirty.exchange(0);
-    std::string stations, podcasts, resume, queue_text;
+    std::string stations, podcasts, resume, queue_text, playlists_text;
     {
         std::lock_guard lock(s_mutex);
         if (dirty & STATIONS) stations = stations_to_json(s_stations);
         if (dirty & PODCASTS) podcasts = podcasts_to_json(s_podcasts);
         if (dirty & RESUME) resume = resume_to_json(s_db);
         if (dirty & QUEUE) queue_text = queue_to_text(s_queue);
+        if (dirty & PLAYLISTS) playlists_text = playlists_to_json(s_playlists);
     }
     if (dirty & STATIONS) storage::write(STATIONS_FILE, stations);
     if (dirty & PODCASTS) storage::write(PODCASTS_FILE, podcasts);
     if (dirty & RESUME) storage::write(RESUME_FILE, resume);
     if (dirty & QUEUE) storage::write(QUEUE_FILE, queue_text);
+    if (dirty & PLAYLISTS) storage::write(PLAYLISTS_FILE, playlists_text);
 }
 
 void mark(uint8_t what, bool visible = true)  // visible: the lists show the change (UI and Web Console redraw)
@@ -134,7 +137,10 @@ void watch_station(const audio::Status &st)
 
 std::string track_url(const Now &n)
 {
-    return n.track >= 0 && n.track < int(s_tracks.size()) ? "file:" + n.folder + "/" + s_tracks[n.track] : "";
+    if (n.track < 0 || n.track >= int(s_tracks.size())) return "";
+    const std::string &entry = s_tracks[n.track];
+    if (const std::string_view stream = entry_stream_url(entry); !stream.empty()) return std::string(stream);  // a playlist's stream
+    return "file:" + n.folder + "/" + entry;
 }
 
 void tick(void *)
@@ -198,7 +204,8 @@ template <typename T, typename Key> int append_new(std::vector<T> &to, std::vect
 
 void init()
 {
-    const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE), queue_text = storage::read(QUEUE_FILE);
+    const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE), queue_text = storage::read(QUEUE_FILE),
+                      lists = storage::read(PLAYLISTS_FILE);
     {
         std::lock_guard lock(s_mutex);
         s_stations = stations_from_json(st.c_str());
@@ -207,6 +214,7 @@ void init()
         s_podcasts = podcasts_from_json(pods.c_str());
         s_db = resume_from_json(res.c_str());
         s_queue = queue_from_text(queue_text);
+        s_playlists = playlists_from_json(lists.c_str());
         if (!s_stations.empty()) set_now_station(0);
     }
     ESP_LOGI(TAG, "%u stations, %u podcasts, %u resume positions", unsigned(s_stations.size()), unsigned(s_podcasts.size()),
@@ -559,6 +567,86 @@ void queue_clear()
 }
 
 void play_queue(int index) { play_track(app::SD_MOUNT, queue(), index, "QUEUE"); }
+
+// ---------------------------------------------------------------------------------------------- playlists
+
+std::vector<Playlist> playlists()
+{
+    std::lock_guard lock(s_mutex);
+    return s_playlists;
+}
+
+std::string playlists_json()
+{
+    std::lock_guard lock(s_mutex);
+    return playlists_to_json(s_playlists);
+}
+
+bool set_playlists_json(const std::string &json)
+{
+    bool valid = false;
+    std::vector<Playlist> lists = playlists_from_json(json.c_str(), &valid);
+    if (!valid) return false;  // never wipe the lists on a malformed body
+    std::lock_guard lock(s_mutex);
+    if (lists != s_playlists) {
+        s_playlists = std::move(lists);
+        mark(PLAYLISTS);
+    }
+    return true;
+}
+
+void play_playlist(int list, int item)
+{
+    std::vector<std::string> entries;
+    std::string name;
+    {
+        std::lock_guard lock(s_mutex);
+        if (list < 0 || list >= int(s_playlists.size())) return;
+        name = s_playlists[list].name;
+        for (const PlaylistItem &it : s_playlists[list].items) entries.push_back(playlist_entry(it));
+        s_played_folder.clear();  // a new shuffle round, even over the same card root as the queue
+    }
+    play_track(app::SD_MOUNT, entries, item, name);
+}
+
+std::string playlist_m3u(int list)
+{
+    std::lock_guard lock(s_mutex);
+    return list >= 0 && list < int(s_playlists.size()) ? playlist_to_m3u(s_playlists[list]) : "";
+}
+
+int import_playlist(const std::string &name, const std::string &m3u)
+{
+    Playlist p = playlist_from_m3u(name, m3u);
+    std::lock_guard lock(s_mutex);
+    if (p.items.empty() || s_playlists.size() >= size_t(app::PLAYLISTS_MAX)) return -1;
+    if (p.name.empty()) p.name = "Playlist " + std::to_string(s_playlists.size() + 1);
+    s_playlists.push_back(std::move(p));
+    mark(PLAYLISTS);
+    return int(s_playlists.size()) - 1;
+}
+
+void remove_playlist(int list)
+{
+    std::lock_guard lock(s_mutex);
+    if (list < 0 || list >= int(s_playlists.size())) return;
+    s_playlists.erase(s_playlists.begin() + list);
+    mark(PLAYLISTS);
+}
+
+int playlist_from_queue()
+{
+    std::lock_guard lock(s_mutex);
+    if (s_queue.empty() || s_playlists.size() >= size_t(app::PLAYLISTS_MAX)) return -1;
+    Playlist p{"Queue " + std::to_string(s_playlists.size() + 1), {}};
+    for (const std::string &path : s_queue) {
+        if (p.items.size() >= size_t(app::PLAYLIST_ITEMS_MAX)) break;
+        p.items.push_back({path, ""});
+    }
+    s_playlists.push_back(std::move(p));
+    mark(PLAYLISTS);
+    return int(s_playlists.size()) - 1;
+}
 
 std::string display_name(const std::string &name, bool folder) { return folder ? compose_accents(name) : track_title(name); }
 

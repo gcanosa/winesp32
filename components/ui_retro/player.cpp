@@ -54,7 +54,7 @@ void play_index(int i)
     const media::Now n = media::now();
     s_selected = -1;
     if (n.mode == media::Mode::Radio) media::play_station(i);
-    else if (n.mode == media::Mode::Music) media::play_track(n.folder, media::tracks(), i);
+    else if (n.mode == media::Mode::Music) media::play_track(n.folder, media::tracks(), i, n.subtitle);
     else media::play_episode(n.podcast, media::episodes(), i);
 }
 

@@ -114,6 +114,27 @@ void play_pause();    // starts the current item if nothing is playing
 void stop();          // saves the resume position first
 void toggle_favorite();  // current station
 
+// ---- playlists: named lists of streams and card files, edited in the Web Console, played like SD music (loop, shuffle,
+// next/prev all work). A stream needs no card; a card file does. Kept in playlists.json with the other data files.
+struct PlaylistItem {
+    std::string url;   // an http(s) stream, or a card-relative music file ("Pop/Song.mp3")
+    std::string name;  // the stream's name (a card file shows its file name)
+    bool operator==(const PlaylistItem &) const = default;
+};
+struct Playlist {
+    std::string name;
+    std::vector<PlaylistItem> items;
+    bool operator==(const Playlist &) const = default;
+};
+std::vector<Playlist> playlists();
+std::string playlists_json();
+bool set_playlists_json(const std::string &json);  // replaces them all (items that can't play dropped); false if it has no list array
+void play_playlist(int list, int item);
+std::string playlist_m3u(int list);               // "" if there is no such list
+int import_playlist(const std::string &name, const std::string &m3u);  // a new list from an .m3u; its index, -1 if nothing in it plays
+void remove_playlist(int list);
+int playlist_from_queue();                        // the queue kept as "Queue N"; its index, -1 if it is empty or the lists are full
+
 // ---- music on the SD card (app::SD_MOUNT and below)
 // A folder's subfolders, then its playable files (MP3, AAC, M4A, OGG / Opus, FLAC), each in name order with numbers
 // by value; hidden and system entries and the app's own data folder left out, at most app::MUSIC_MAX_ENTRIES. Empty

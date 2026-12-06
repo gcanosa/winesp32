@@ -456,6 +456,8 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(sys, "psram", double(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     cJSON_AddNumberToObject(sys, "uptime_s", double(esp_timer_get_time() / 1000000));
     cJSON_AddBoolToObject(sys, "sd", bsp::sd_mounted());
+    static const char *const FORMAT_STATE[] = {"", "running", "done", "failed"};
+    cJSON_AddStringToObject(sys, "sd_format", FORMAT_STATE[int(storage::format_state())]);
     cJSON_AddStringToObject(sys, "role", is_admin(req) ? "admin" : "user");
     cJSON_AddBoolToObject(sys, "login", login_enabled());
     cJSON_AddBoolToObject(sys, "user_login", !s_hash[USER_PW].empty());
@@ -495,6 +497,7 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "volume") audio::set_volume(value);
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
+    else if (cmd == "playlist") media::play_playlist(value, num(j.get(), "item", 0));  // value: the list
     else if (cmd == "favorite") media::toggle_favorite();
     else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to try it now (on trial), 0 to keep it}
         const cJSON *o = cJSON_GetObjectItemCaseSensitive(j.get(), "station");
@@ -598,6 +601,41 @@ esp_err_t post_import(httpd_req_t *req)
                                                                                                 : media::import_m3u(body);
     Json j = obj();
     cJSON_AddNumberToObject(j.get(), "added", added);
+    return send(req, j);
+}
+
+// ----------------------------------------------------------------------------------------------- playlists
+
+// GET /api/playlists, or ?format=m3u&list=n for one list as a file.
+esp_err_t get_playlists(httpd_req_t *req)
+{
+    if (query(req, "format") == "m3u") {
+        const std::string m3u = media::playlist_m3u(atoi(query(req, "list").c_str()));
+        if (m3u.empty()) return fail(req, "404 Not Found", "no such playlist");
+        httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"playlist.m3u\"");
+        return send(req, m3u, "audio/x-mpegurl");
+    }
+    return send(req, media::playlists_json());
+}
+
+// PUT /api/playlists {"playlists": [{"name", "items": [{"url", "name"}]}]}: the whole edited set.
+esp_err_t put_playlists(httpd_req_t *req)
+{
+    std::string body;
+    if (!read_body(req, body)) return fail(req, "400 Bad Request", "body too large");
+    if (!media::set_playlists_json(body)) return fail(req, "400 Bad Request", "missing playlists array");
+    return ok(req);
+}
+
+// POST /api/playlists/import?name=Jazz: raw .m3u text; a new playlist.
+esp_err_t post_playlist_import(httpd_req_t *req)
+{
+    std::string body;
+    if (!read_body(req, body)) return fail(req, "400 Bad Request", "body too large");
+    const int index = media::import_playlist(query(req, "name"), body);
+    if (index < 0) return fail(req, "400 Bad Request", "no playable streams or music files (or too many playlists)");
+    Json j = obj();
+    cJSON_AddNumberToObject(j.get(), "index", index);
     return send(req, j);
 }
 
@@ -927,8 +965,23 @@ void restart_soon()
     }, "restart", 2048, nullptr, 1, nullptr);
 }
 
+// GET /api/storage: the card's size and free space (a FAT scan, so on the net task), for the format warning.
+esp_err_t get_storage(httpd_req_t *req)
+{
+    return async_json(req, [] {
+        uint64_t total = 0, free = 0;
+        const bool card = storage::format_state() != storage::FormatState::Running && bsp::sd_usage(total, free);
+        Json j = obj();
+        cJSON_AddBoolToObject(j.get(), "sd", card);
+        cJSON_AddNumberToObject(j.get(), "total_mb", double(total >> 20));
+        cJSON_AddNumberToObject(j.get(), "free_mb", double(free >> 20));
+        return j;
+    });
+}
+
 // POST /api/storage {"cmd": "eject" | "use_sd"}: the card's data to internal flash and leave it unused / move the data
 // onto the inserted card. Done on the net task; the device screen tells the result.
+// {"cmd": "format", "confirm": "FORMAT", "password": "..."}: erases the card (admin; the password again when a login is set).
 esp_err_t post_storage(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -936,6 +989,17 @@ esp_err_t post_storage(httpd_req_t *req)
     const std::string cmd = str(j.get(), "cmd");
     if (cmd == "eject") net::post(storage::eject);
     else if (cmd == "use_sd") net::post(storage::use_sd);
+    else if (cmd == "format") {
+        if (str(j.get(), "confirm") != "FORMAT") return fail(req, "400 Bad Request", "type FORMAT to confirm");
+        if (login_enabled() && !matches(ADMIN_PW, str(j.get(), "password"))) {
+            vTaskDelay(pdMS_TO_TICKS(app::WEB_LOGIN_FAIL_DELAY_MS));
+            return fail(req, "403 Forbidden", "wrong password");
+        }
+        if (!bsp::sd_mounted()) return fail(req, "409 Conflict", "no SD card");
+        if (storage::format_state() == storage::FormatState::Running) return fail(req, "409 Conflict", "already formatting");
+        if (audio::status().url.rfind("file:", 0) == 0) media::stop();  // a card track plays: let go of the card
+        net::post(storage::format_sd);
+    }
     else return fail(req, "400 Bad Request", "unknown cmd");
     return ok(req);
 }
@@ -1047,6 +1111,7 @@ esp_err_t post_music(httpd_req_t *req)
     const std::string path = media::music_path(query(req, "path"), query(req, "name"));
     if (path.empty()) return fail(req, "400 Bad Request", "not a music file name, or a folder outside the card");
     if (!bsp::sd_mounted()) return fail(req, "409 Conflict", "no SD card");
+    if (storage::format_state() == storage::FormatState::Running) return fail(req, "409 Conflict", "the card is being formatted");
     if (req->content_len == 0 || req->content_len > app::MUSIC_UPLOAD_MAX_BYTES) return fail(req, "400 Bad Request", "empty or too big");
     for (size_t slash = strlen(app::SD_MOUNT) + 1; (slash = path.find('/', slash)) != std::string::npos; slash++)
         mkdir(path.substr(0, slash).c_str(), 0775);  // each folder on the way; an existing one just fails
@@ -1158,6 +1223,9 @@ esp_err_t start()
         {"/api/stations/import", HTTP_POST, post_import, ADMIN},
         {"/api/stations/search", HTTP_GET, get_station_search, USER},
         {"/api/stations/countries", HTTP_GET, get_station_countries, USER},
+        {"/api/playlists", HTTP_GET, get_playlists, USER},
+        {"/api/playlists", HTTP_PUT, put_playlists, ADMIN},
+        {"/api/playlists/import", HTTP_POST, post_playlist_import, ADMIN},
         {"/api/podcasts", HTTP_GET, get_podcasts, USER},
         {"/api/podcasts", HTTP_POST, post_podcasts, USER},
         {"/api/podcasts/search", HTTP_GET, get_search, USER},
@@ -1172,6 +1240,7 @@ esp_err_t start()
         {"/api/wifi/scan", HTTP_GET, get_scan, ADMIN},
         {"/api/wifi", HTTP_POST, post_wifi, ADMIN},
         {"/api/reboot", HTTP_POST, post_reboot, ADMIN},
+        {"/api/storage", HTTP_GET, get_storage, ADMIN},
         {"/api/storage", HTTP_POST, post_storage, ADMIN},
         {"/api/ota", HTTP_POST, post_ota, ADMIN},
         {"/api/music", HTTP_POST, post_music, ADMIN},

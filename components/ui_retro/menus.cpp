@@ -103,6 +103,9 @@ std::string upper(std::string s)
 
 // The queue (files picked by long press) is shown as a pseudo folder of the card's root.
 constexpr const char QUEUE_VIEW[] = "queue:";
+// The playlists too: the list of them, and one of them ("playlist:" + its index), which work without a card.
+constexpr const char PLAYLISTS_VIEW[] = "playlists:", PLAYLIST_VIEW[] = "playlist:";
+int s_open_list;  // the playlist PLAYLIST_VIEW shows
 
 lv_obj_t *back_row(const std::string &text, std::function<void()> go)
 {
@@ -150,6 +153,12 @@ int queue_fill(lv_obj_t *&focus)
     }
     if (q.empty()) label(s_pl_list, "  Long press a file in the Music list to queue it.", LABEL, FONT_SMALL);
     else {
+        lv_obj_t *keep = list_row(s_pl_list, 0, tr("Save as playlist").c_str(), "", false);
+        lv_obj_set_style_text_color(keep, rgb(AMBER), 0);
+        lv_obj_add_event_cb(keep, [](lv_event_t *) {
+            const int made = media::playlist_from_queue();
+            later([made] { music_open(made < 0 ? QUEUE_VIEW : PLAYLISTS_VIEW); });
+        }, LV_EVENT_CLICKED, nullptr);
         lv_obj_t *c = list_row(s_pl_list, 0, tr("Clear queue").c_str(), "", false);
         lv_obj_set_style_text_color(c, rgb(AMBER), 0);
         lv_obj_add_event_cb(c, [](lv_event_t *) {
@@ -162,9 +171,76 @@ int queue_fill(lv_obj_t *&focus)
     return int(q.size());
 }
 
+bool is_stream(const std::string &url) { return url.rfind("http", 0) == 0; }
+
+// The playlists: tap opens one, long press deletes it.
+int playlists_fill(lv_obj_t *&focus)
+{
+    const std::vector<media::Playlist> all = media::playlists();
+    const media::Now now = media::now();
+    focus = back_row(tr("Playlists"), [] { music_open(app::SD_MOUNT); });
+    if (!all.empty()) label(s_pl_list, "  Tap: open. Long press: delete.", LABEL, FONT_SMALL);
+    for (int i = 0; i < int(all.size()); i++) {
+        const bool playing = now.mode == media::Mode::Music && now.subtitle == all[i].name;
+        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + all[i].name).c_str(), std::to_string(all[i].items.size()).c_str(), playing);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const int i = int(uintptr_t(lv_event_get_user_data(e)));
+            later([i] { music_open(PLAYLIST_VIEW + std::to_string(i)); });
+        }, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const int i = int(uintptr_t(lv_event_get_user_data(e)));
+            ask("Delete this playlist?", "", "Delete", "Cancel", [i] {
+                media::remove_playlist(i);
+                music_open(PLAYLISTS_VIEW);
+            });
+        }, LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (playing) focus = r;
+    }
+    if (all.empty()) {
+        label(s_pl_list, "  No playlists yet. Make them in the Web Console (PLAYLISTS), or save the queue as one.", LABEL, FONT_SMALL);
+    }
+    return int(all.size());
+}
+
+// One playlist: streams and card files in order; tap plays from there on (loop, shuffle and next/prev apply).
+int playlist_fill(lv_obj_t *&focus, int index)
+{
+    const std::vector<media::Playlist> all = media::playlists();
+    if (index < 0 || index >= int(all.size())) return playlists_fill(focus);
+    const media::Playlist &list = all[index];
+    const media::Now now = media::now();
+    const int playing = now.mode == media::Mode::Music && now.subtitle == list.name ? now.track : -1;
+    s_open_list = index;
+    focus = back_row(list.name, [] { music_open(PLAYLISTS_VIEW); });
+    for (int i = 0; i < int(list.items.size()); i++) {
+        const media::PlaylistItem &it = list.items[i];
+        const bool stream = is_stream(it.url);
+        lv_obj_t *r = list_row(s_pl_list, i + 1, stream ? it.name.c_str() : media::display_name(it.url, false).c_str(),
+                               stream ? "STREAM" : parent_name(it.url).c_str(), i == playing);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            media::play_playlist(s_open_list, int(uintptr_t(lv_event_get_user_data(e))));
+            later(back);
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (i == playing || (!focus && i == 0)) focus = r;
+    }
+    if (list.items.empty()) label(s_pl_list, "  Empty: add streams and files in the Web Console (PLAYLISTS).", LABEL, FONT_SMALL);
+    return int(list.items.size());
+}
+
+lv_obj_t *playlists_row()
+{
+    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Playlists")).c_str(), std::to_string(media::playlists().size()).c_str(), false);
+    lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+    lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(PLAYLISTS_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
+    return r;
+}
+
 int music_fill(lv_obj_t *&focus)
 {
+    if (s_music_dir == PLAYLISTS_VIEW) return playlists_fill(focus);  // streams need no card
+    if (s_music_dir.rfind(PLAYLIST_VIEW, 0) == 0) return playlist_fill(focus, atoi(s_music_dir.c_str() + sizeof PLAYLIST_VIEW - 1));
     if (!bsp::sd_mounted()) {
+        playlists_row();
         label(s_pl_list, "  No SD card.", AMBER, FONT_SMALL);
         return 0;
     }
@@ -174,10 +250,13 @@ int music_fill(lv_obj_t *&focus)
     if (s_music_dir != app::SD_MOUNT) {  // up a level
         focus = back_row(media::display_name(s_music_dir.substr(s_music_dir.rfind('/') + 1), true),
                          [] { music_open(s_music_dir.substr(0, s_music_dir.rfind('/'))); });
-    } else if (const size_t queued = media::queue().size()) {  // the card root: the queue first
-        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
-        lv_obj_set_style_text_color(r, rgb(AMBER), 0);
-        lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(QUEUE_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
+    } else {  // the card root: the playlists, then the queue
+        playlists_row();
+        if (const size_t queued = media::queue().size()) {
+            lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
+            lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+            lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(QUEUE_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
+        }
     }
     const media::Now now = media::now();
     const std::vector<std::string> tracks = media::tracks();

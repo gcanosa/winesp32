@@ -30,6 +30,8 @@ bool s_lfs, s_on_sd;
 std::string s_home;
 std::map<std::string, std::string> s_pending;  // not in internal flash yet: written to the card, or held while audio plays
 std::atomic<Question> s_question{Question::None};
+std::atomic<FormatState> s_format{FormatState::Idle};
+std::atomic<int64_t> s_format_end_us;  // esp_timer, when Done / Failed was set
 bool (*s_quiet)();
 esp_timer_handle_t s_poll;
 
@@ -164,6 +166,7 @@ void card_found(bool boot)
 // Net task, every STORAGE_POLL_S: a card that came or went, and the copy to internal flash while nothing plays.
 void poll()
 {
+    if (s_format == FormatState::Running) return;  // the card is being erased: not a pull-out
     std::lock_guard lock(s_mutex);
     if (bsp::sd_mounted()) {
         if (bsp::sd_present()) {
@@ -277,6 +280,40 @@ void eject()
     set_home(INTERNAL);
     s_question = Question::Ejected;
     ESP_LOGI(TAG, "SD card ejected");
+}
+
+FormatState format_state()
+{
+    const FormatState s = s_format;
+    if ((s == FormatState::Done || s == FormatState::Failed) && esp_timer_get_time() - s_format_end_us > 60 * 1000000LL) return FormatState::Idle;
+    return s;
+}
+
+void format_sd()
+{
+    {
+        std::lock_guard lock(s_mutex);
+        if (s_format == FormatState::Running) return;
+        if (!bsp::sd_mounted()) {
+            s_format_end_us = esp_timer_get_time();
+            s_format = FormatState::Failed;
+            return;
+        }
+        s_format = FormatState::Running;
+        if (s_on_sd) {  // what the card held for us goes to internal flash, and everything else too from here on
+            mirror();
+            s_on_sd = false;
+            set_home(INTERNAL);
+        }
+    }
+    ESP_LOGW(TAG, "formatting the SD card");
+    const bool ok = bsp::sd_format();  // the lock is free meanwhile: writes go to internal flash
+    std::lock_guard lock(s_mutex);
+    if (ok) card_found(false);  // blank card: use it again (or ask, when internal flash holds data)
+    else bsp::sd_unmount();     // the poll tries to mount it again
+    s_format_end_us = esp_timer_get_time();
+    s_format = ok ? FormatState::Done : FormatState::Failed;
+    ESP_LOGI(TAG, "format %s", ok ? "done" : "failed");
 }
 
 }  // namespace storage

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <strings.h>
 
 #include "app_config.h"
 #include "cJSON.h"
@@ -20,6 +21,13 @@ bool is_music_file(std::string_view name)
     for (char &c : ext) c = char(tolower(static_cast<unsigned char>(c)));
     for (const char *e : {"mp3", "aac", "m4a", "ogg", "opus", "flac"})
         if (ext == e) return true;
+    return false;
+}
+
+bool is_stream_url(std::string_view u)
+{
+    for (const std::string_view prefix : {std::string_view("http://"), std::string_view("https://")})
+        if (u.size() > prefix.size() && strncasecmp(u.data(), prefix.data(), prefix.size()) == 0) return true;
     return false;
 }
 
@@ -89,6 +97,7 @@ int shuffle_pick(std::vector<bool> &played, int current, uint32_t rnd, bool wrap
 
 std::string track_title(std::string_view name)
 {
+    if (const size_t tab = name.find('\t'); tab != std::string_view::npos && is_stream_url(name)) return std::string(name.substr(tab + 1));
     name = name.substr(name.rfind('/') == std::string_view::npos ? 0 : name.rfind('/') + 1);  // a queue entry is a path
     const size_t dot = name.rfind('.');
     return compose_accents(dot == 0 || dot == std::string_view::npos ? name : name.substr(0, dot));
@@ -311,6 +320,110 @@ ResumeDb resume_from_json(const char *json)
         if (!h.url.empty()) db.history.push_back(std::move(h));
     }
     return db;
+}
+
+// -------------------------------------------------------------------------------------------------- playlists
+
+bool clean_playlist_item(PlaylistItem &it)
+{
+    it.url = std::string(trim(it.url));
+    it.name = std::string(trim(it.name));
+    constexpr const char *CONTROL = "\t\r\n";
+    for (char &c : it.name)
+        if (strchr(CONTROL, c)) c = ' ';
+    if (is_stream_url(it.url)) {
+        if (it.url.find_first_of(CONTROL) != std::string::npos) return false;
+        if (it.name.empty()) it.name = it.url;
+        return true;
+    }
+    it.name.clear();  // a card file is shown by its file name
+    return !it.url.empty() && it.url[0] != '/' && it.url.find("..") == std::string::npos &&
+           it.url.find_first_of("\t\r\n\\:") == std::string::npos && is_music_file(it.url);  // no drive letters
+}
+
+std::string playlist_entry(const PlaylistItem &it)
+{
+    return is_stream_url(it.url) ? it.url + "\t" + (it.name.empty() ? it.url : it.name) : it.url;
+}
+
+std::string_view entry_stream_url(std::string_view entry)
+{
+    return is_stream_url(entry) ? entry.substr(0, entry.find('\t')) : std::string_view{};
+}
+
+std::string playlists_to_json(const std::vector<Playlist> &lists)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(root, "playlists");
+    for (const Playlist &p : lists) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", p.name.c_str());
+        cJSON *items = cJSON_AddArrayToObject(o, "items");
+        for (const PlaylistItem &it : p.items) {
+            cJSON *i = cJSON_CreateObject();
+            cJSON_AddStringToObject(i, "url", it.url.c_str());
+            if (!it.name.empty()) cJSON_AddStringToObject(i, "name", it.name.c_str());
+            cJSON_AddItemToArray(items, i);
+        }
+        cJSON_AddItemToArray(arr, o);
+    }
+    return print(root);
+}
+
+std::vector<Playlist> playlists_from_json(const char *json, bool *valid)
+{
+    std::vector<Playlist> out;
+    const Json root = parse(json);
+    const cJSON *lists = array_in(root.get(), "playlists"), *o;
+    if (valid) *valid = lists != nullptr;
+    cJSON_ArrayForEach(o, lists)
+    {
+        if (out.size() >= size_t(app::PLAYLISTS_MAX)) break;
+        Playlist p;
+        p.name = std::string(trim(str(o, "name")));
+        if (p.name.empty()) p.name = "Playlist " + std::to_string(out.size() + 1);
+        const cJSON *i;
+        cJSON_ArrayForEach(i, array_in(o, "items"))
+        {
+            if (p.items.size() >= size_t(app::PLAYLIST_ITEMS_MAX)) break;
+            PlaylistItem it{str(i, "url"), str(i, "name")};
+            if (clean_playlist_item(it)) p.items.push_back(std::move(it));
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+std::string playlist_to_m3u(const Playlist &list)
+{
+    std::string out = "#EXTM3U\n#PLAYLIST:" + list.name + "\n";
+    for (const PlaylistItem &it : list.items)
+        out += "#EXTINF:-1," + (is_stream_url(it.url) ? it.name : track_title(it.url)) + "\n" + it.url + "\n";
+    return out;
+}
+
+Playlist playlist_from_m3u(std::string_view name, std::string_view text)
+{
+    Playlist out;
+    out.name = std::string(trim(name));
+    std::string title;
+    while (!text.empty()) {
+        const size_t eol = text.find_first_of("\r\n");
+        const std::string_view line = trim(text.substr(0, eol));
+        text = eol == std::string_view::npos ? std::string_view{} : text.substr(eol + 1);
+        if (iequals_prefix(line, "#EXTINF:")) {
+            const size_t comma = line.rfind(',');
+            title = comma == std::string_view::npos ? "" : std::string(trim(line.substr(comma + 1)));
+        } else if (iequals_prefix(line, "#PLAYLIST:")) {
+            if (out.name.empty()) out.name = std::string(trim(line.substr(10)));
+        } else if (!line.empty() && line[0] != '#') {
+            PlaylistItem it{std::string(line), title};
+            if (!is_stream_url(it.url)) std::replace(it.url.begin(), it.url.end(), '\\', '/');  // made on Windows
+            if (clean_playlist_item(it) && out.items.size() < size_t(app::PLAYLIST_ITEMS_MAX)) out.items.push_back(std::move(it));
+            title.clear();
+        }
+    }
+    return out;
 }
 
 // -------------------------------------------------------------------------------------------------- M3U

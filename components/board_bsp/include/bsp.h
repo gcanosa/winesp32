@@ -38,6 +38,9 @@ bool sd_usage(uint64_t &total, uint64_t &free);
 // (false once pulled out), its CID serial number (tells cards apart). Callers serialize them (storage's lock).
 bool sd_mount();
 void sd_unmount();
+// Erases the mounted card and makes a fresh FAT filesystem on it (FAT32 for big cards); false if it failed. Seconds to a
+// couple of minutes: storage::format_sd() runs it, with everything else moved out of the way first.
+bool sd_format();
 bool sd_present();
 uint32_t sd_serial();
 PowerStatus power_status();

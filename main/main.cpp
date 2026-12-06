@@ -122,7 +122,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(wifi::init());
     progress(40);
     ESP_ERROR_CHECK(audio::init());
-    // Under the rest of the splash (~3.5 s); a station picked meanwhile simply replaces it
+    // Under the splash (~3.5 s) and a little past it; a station picked meanwhile simply replaces it
     if (settings::get().boot_chime) audio::play_memory(boot_chime_start, size_t(boot_chime_end - boot_chime_start));
     progress(55);
     media::init();                  // stations, podcasts, resume positions

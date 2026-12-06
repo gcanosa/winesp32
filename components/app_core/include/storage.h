@@ -11,6 +11,7 @@
 //   the newest data is used again; otherwise question() asks whether to move the data onto it (use_sd()).
 // Which side holds the newest data is kept in NVS ("data_home": the card's serial, or internal flash).
 
+#include <cstdint>
 #include <string>
 
 namespace storage {
@@ -29,5 +30,11 @@ enum class Question { None, UseSd, Restart, Removed, Ejected };  // move data on
 Question take_question();
 void use_sd();        // move the data onto the inserted card and use it (net task: post it)
 void eject();         // everything to internal flash, the card unused: it can come out (net task: post it)
+
+// Erase the card (Web Console, admin): data to internal flash first, then the card formatted, then offered back like a
+// new card. Slow (up to a couple of minutes): net task, post it. While it runs the card is off limits (format_state).
+enum class FormatState : uint8_t { Idle, Running, Done, Failed };  // Done / Failed fall back to Idle after a minute
+FormatState format_state();
+void format_sd();
 
 }  // namespace storage
