@@ -8,18 +8,30 @@
 #include <vector>
 
 #include "media.h"
+#include "settings.h"
 
 namespace media::detail {
 
 // Card music: a playable file by its extension (any case), the name shown for it (no extension), and folder order
 // (folders first, then names without case, runs of digits by value: "2 Song" before "10 Song").
 bool is_music_file(std::string_view name);
-std::string track_title(std::string_view name);  // accents composed, see compose_accents()
+std::string track_title(std::string_view name);  // accents composed, see compose_accents(); a path gives its file's title
+// The queue (files picked by hand): card-relative paths, one per line in queue.txt. queue_path: "Sub/name" for a file in
+// `folder` (absolute, under `root`), "" if the folder isn't on the card or the name has a '/'.
+std::string queue_path(std::string_view root, std::string_view folder, std::string_view name);
+std::string queue_to_text(const std::vector<std::string> &paths);
+std::vector<std::string> queue_from_text(std::string_view text);  // skips empty lines, absolute or ".." paths, non-music
 // A letter followed by a combining accent (U+0300 grave, 0301 acute, 0302 circumflex, 0303 tilde, 0308 diaeresis,
 // 030A ring, 0327 cedilla) -> the one precomposed Latin-1 letter: names written on a Mac arrive decomposed, and the
 // fonts have no glyphs for lone combining marks. Anything else is left as it is.
 std::string compose_accents(std::string_view text);
 void sort_folder(std::vector<DirEntry> &entries);
+// The track to play when `track` of `count` has ended, or -1 to stop: the next one, then (Once) stop after the last,
+// (Folder) back to the first, (Track) the same one.
+int track_after_end(settings::PlayMode mode, int track, int count);
+// Shuffle: marks `current` as played and returns a random track (from `rnd`) not yet played. Once all were: `wrap`
+// starts a new round (never `current` twice in a row unless it is the only one), else -1 (stop). -1 for an empty list.
+int shuffle_pick(std::vector<bool> &played, int current, uint32_t rnd, bool wrap);
 // Where an uploaded file goes: root + "/" + folder + "/" + name, or "" when that would leave the card or isn't music.
 // folder: "" (the root) or names joined by '/', none empty, "." or "..", and not the app's data folder.
 std::string music_upload_path(std::string_view root, std::string_view folder, std::string_view name);

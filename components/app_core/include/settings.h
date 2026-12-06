@@ -15,6 +15,7 @@ namespace settings {
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
 enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer, Nasa, Vu };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off; Nasa: photo slideshow; Vu: the Player visualizer full screen
+enum class PlayMode : uint8_t { Once, Folder, Track };  // SD music repeat: stop after the last track, repeat the folder, repeat the track
 enum class ComputerSaver : uint8_t { Maze, Pipes, Stars, Matrix, Random };  // SaverMode::Computer; Random picks one each time
 
 struct Alarm {
@@ -87,6 +88,8 @@ struct Settings {
     int news_max_items = app::DEFAULT_NEWS_MAX_ITEMS;
     bool news_mark_new = app::DEFAULT_NEWS_MARK_NEW;
     bool boot_chime = true;    // the arpeggio under the boot splash
+    PlayMode play_mode = PlayMode::Once;
+    bool shuffle = false;  // SD music: random order, every track once per round (Once: then stop; Folder: another round)
     bool news_slides = false;  // News card: one headline at a time, rotating, instead of the list
     // podcasts (Podcast Index API is free but needs a key pair)
     std::string podcast_index_key;

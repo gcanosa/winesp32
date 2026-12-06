@@ -11,6 +11,7 @@
 #include "app_config.h"
 #include "audio.h"
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "media.h"
 #include "media_logic.h"
@@ -24,11 +25,11 @@ namespace {
 
 using namespace detail;
 const char *TAG = "media";
-using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE;
+using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE;
 constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200;
 constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
 
-enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4 };
+enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8 };
 
 std::recursive_mutex s_mutex;
 std::vector<Station> s_stations;
@@ -36,11 +37,14 @@ std::vector<Podcast> s_podcasts;
 ResumeDb s_db;
 Now s_now;
 std::vector<Episode> s_episodes;  // the list the current episode was started from
+std::vector<std::string> s_queue;   // files picked by hand: card-relative paths
 std::vector<std::string> s_tracks;  // the card files the current track was started with (names in s_now.folder)
 std::atomic<uint8_t> s_dirty;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_save_queued;
 esp_timer_handle_t s_tick;
+std::vector<bool> s_played;  // Shuffle: the tracks of this folder played in the current round
+std::string s_played_folder;
 std::set<std::string> s_offline;  // station URLs that failed to start this boot (cleared when one plays)
 bool s_watching;                  // the picked station hasn't played yet
 int64_t s_picked_at;              // esp_timer us
@@ -50,16 +54,18 @@ void save_now()
 {
     s_save_queued = false;
     const uint8_t dirty = s_dirty.exchange(0);
-    std::string stations, podcasts, resume;
+    std::string stations, podcasts, resume, queue_text;
     {
         std::lock_guard lock(s_mutex);
         if (dirty & STATIONS) stations = stations_to_json(s_stations);
         if (dirty & PODCASTS) podcasts = podcasts_to_json(s_podcasts);
         if (dirty & RESUME) resume = resume_to_json(s_db);
+        if (dirty & QUEUE) queue_text = queue_to_text(s_queue);
     }
     if (dirty & STATIONS) storage::write(STATIONS_FILE, stations);
     if (dirty & PODCASTS) storage::write(PODCASTS_FILE, podcasts);
     if (dirty & RESUME) storage::write(RESUME_FILE, resume);
+    if (dirty & QUEUE) storage::write(QUEUE_FILE, queue_text);
 }
 
 void mark(uint8_t what, bool visible = true)  // visible: the lists show the change (UI and Web Console redraw)
@@ -140,10 +146,17 @@ void tick(void *)
     const bool playing = st.state == audio::State::Playing;
     if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
     watch_station(st);
-    // A track played to its end: the next one in its folder, stopping after the last. Once only: the next track
-    // changes s_now, so the old one's "ended" no longer matches.
-    if (s_now.mode == Mode::Music && st.ended && st.url == track_url(s_now) && s_now.track + 1 < int(s_tracks.size()))
-        play_track(s_now.folder, s_tracks, s_now.track + 1);
+    // A track played to its end: settings.play_mode / shuffle (next, stop after the last, repeat the folder or the
+    // track, random). Once only: a new play clears "ended" before the next tick (a repeated track included).
+    if (s_now.mode == Mode::Music && st.ended && st.url == track_url(s_now)) {
+        const settings::Settings conf = settings::get();
+        const int next = conf.shuffle && conf.play_mode != settings::PlayMode::Track
+                             ? shuffle_pick(s_played, s_now.track, esp_random(), conf.play_mode == settings::PlayMode::Folder)
+                             : track_after_end(conf.play_mode, s_now.track, int(s_tracks.size()));
+        const std::string folder = s_now.folder, subtitle = s_now.subtitle;  // copies: play_track resets s_now
+        const std::vector<std::string> files = s_tracks;
+        if (next >= 0) play_track(folder, files, next, subtitle);
+    }
 }
 
 void set_now_station(int index)
@@ -185,7 +198,7 @@ template <typename T, typename Key> int append_new(std::vector<T> &to, std::vect
 
 void init()
 {
-    const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE);
+    const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE), queue_text = storage::read(QUEUE_FILE);
     {
         std::lock_guard lock(s_mutex);
         s_stations = stations_from_json(st.c_str());
@@ -193,6 +206,7 @@ void init()
             for (const app::StationDef &d : app::DEFAULT_STATIONS) s_stations.push_back({d.name, d.url, d.genre, "", false});
         s_podcasts = podcasts_from_json(pods.c_str());
         s_db = resume_from_json(res.c_str());
+        s_queue = queue_from_text(queue_text);
         if (!s_stations.empty()) set_now_station(0);
     }
     ESP_LOGI(TAG, "%u stations, %u podcasts, %u resume positions", unsigned(s_stations.size()), unsigned(s_podcasts.size()),
@@ -478,25 +492,73 @@ std::vector<DirEntry> list_folder(const std::string &path)
     return out;
 }
 
-void play_track(const std::string &folder, const std::vector<std::string> &files, int index)
+void play_track(const std::string &folder, const std::vector<std::string> &files, int index, const std::string &subtitle)
 {
     if (index < 0 || index >= int(files.size())) return;
     std::string url;
     {
         std::lock_guard lock(s_mutex);
         remember_position(audio::status());
+        if (folder != s_played_folder || s_played.size() != files.size()) {  // another folder: a new round
+            s_played_folder = folder;
+            s_played.assign(files.size(), false);
+        }
+        s_played[index] = true;
         s_tracks = files;
         s_now = {};
         s_now.mode = Mode::Music;
         s_now.folder = folder;
         s_now.track = index;
         s_now.title = track_title(files[index]);
-        s_now.subtitle = folder == app::SD_MOUNT ? "SD" : compose_accents(folder.substr(folder.rfind('/') + 1));
+        s_now.subtitle = !subtitle.empty() ? subtitle : folder == app::SD_MOUNT ? "SD" : compose_accents(folder.substr(folder.rfind('/') + 1));
         s_revision++;
         url = track_url(s_now);
     }
     audio::play(url);
 }
+
+bool queue_toggle(const std::string &folder, const std::string &name)
+{
+    const std::string path = queue_path(app::SD_MOUNT, folder, name);
+    if (path.empty()) return false;
+    std::lock_guard lock(s_mutex);
+    const auto it = std::find(s_queue.begin(), s_queue.end(), path);
+    const bool add = it == s_queue.end();
+    if (add) s_queue.push_back(path);
+    else s_queue.erase(it);
+    mark(QUEUE, false);
+    return add;
+}
+
+bool queued(const std::string &folder, const std::string &name)
+{
+    const std::string path = queue_path(app::SD_MOUNT, folder, name);
+    std::lock_guard lock(s_mutex);
+    return !path.empty() && std::find(s_queue.begin(), s_queue.end(), path) != s_queue.end();
+}
+
+std::vector<std::string> queue()
+{
+    std::lock_guard lock(s_mutex);
+    return s_queue;
+}
+
+void queue_remove(int index)
+{
+    std::lock_guard lock(s_mutex);
+    if (index < 0 || index >= int(s_queue.size())) return;
+    s_queue.erase(s_queue.begin() + index);
+    mark(QUEUE, false);
+}
+
+void queue_clear()
+{
+    std::lock_guard lock(s_mutex);
+    s_queue.clear();
+    mark(QUEUE, false);
+}
+
+void play_queue(int index) { play_track(app::SD_MOUNT, queue(), index, "QUEUE"); }
 
 std::string display_name(const std::string &name, bool folder) { return folder ? compose_accents(name) : track_title(name); }
 
@@ -517,7 +579,12 @@ void next()
     if (n.mode == Mode::Radio) return play_station(n.station + 1);
     if (n.mode == Mode::Music) {  // round the folder
         const std::vector<std::string> list = tracks();
-        return play_track(n.folder, list, list.empty() ? 0 : (n.track + 1) % int(list.size()));
+        if (settings::get().shuffle) {  // Next in shuffle: a random one
+            std::lock_guard lock(s_mutex);
+            const int pick = shuffle_pick(s_played, n.track, esp_random(), true);
+            if (pick >= 0) return play_track(n.folder, list, pick, n.subtitle);
+        }
+        return play_track(n.folder, list, list.empty() ? 0 : (n.track + 1) % int(list.size()), n.subtitle);
     }
     play_episode(n.podcast, episodes(), std::min(n.episode_index + 1, int(episodes().size()) - 1));
 }
@@ -528,7 +595,7 @@ void prev()
     if (n.mode == Mode::Radio) return play_station(n.station - 1);
     if (n.mode == Mode::Music) {
         const std::vector<std::string> list = tracks();
-        return play_track(n.folder, list, list.empty() ? 0 : (n.track + int(list.size()) - 1) % int(list.size()));
+        return play_track(n.folder, list, list.empty() ? 0 : (n.track + int(list.size()) - 1) % int(list.size()), n.subtitle);
     }
     play_episode(n.podcast, episodes(), std::max(n.episode_index - 1, 0));
 }
@@ -542,7 +609,7 @@ void play_pause()
     case audio::State::Error: {
         const Now n = now();
         if (n.mode == Mode::Podcast && n.episode_index >= 0) return play_episode(n.podcast, episodes(), n.episode_index);
-        if (n.mode == Mode::Music) return play_track(n.folder, tracks(), n.track);
+        if (n.mode == Mode::Music) return play_track(n.folder, tracks(), n.track, n.subtitle);
         return play_station(std::max(0, n.station));
     }
     default: {

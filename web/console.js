@@ -71,7 +71,7 @@ const LANG = {
     'Connecting... the device may get a new IP address.': 'Conectando... el equipo puede cambiar de dirección IP.',
     'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO',
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
-    'BOOT SOUND': 'SONIDO AL INICIAR', 'chime while starting': 'melodía al arrancar', 'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
+    'BOOT SOUND': 'SONIDO AL INICIAR', 'chime while starting': 'melodía al arrancar', 'CHANNELS': 'CANALES', 'REPEAT': 'REPETIR', 'Off (stop after the last)': 'No (parar tras la última)', 'SHUFFLE': 'ALEATORIO', 'random order (SD music)': 'orden aleatorio (música SD)', 'Repeat folder': 'Repetir carpeta', 'Repeat track': 'Repetir pista', '(SD music)': '(música SD)', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
     'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SCREEN OFF': 'APAGAR LCD', 'DIM': 'ATENUAR', 'Never': 'Nunca', 'SHOW': 'MOSTRAR', 'Off': 'No',
     'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC', 'NASA photos': 'Fotos de la NASA', 'VU meter': 'Vúmetro',
     '3D maze': 'Laberinto 3D', 'Pipes': 'Tubos', 'Starfield': 'Estrellas', 'Matrix rain': 'Lluvia Matrix', 'Random': 'Al azar', 'API key': 'Clave API', 'API secret': 'Secreto API',

@@ -52,6 +52,7 @@ constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app:
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
 constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie", "weather", "analog", "ticker"};  // order = ClockSkin
 constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour", "blank", "computer", "nasa", "vu"}; // order = SaverMode
+constexpr const char *PLAY_NAMES[] = {"once", "folder", "track"};  // order = PlayMode
 constexpr const char *COMPUTER_NAMES[] = {"maze", "pipes", "stars", "matrix", "random"};  // order = ComputerSaver
 constexpr const char *TONE_NAMES[] = {"classic", "chime", "buzzer", "none"};  // order = app::AlarmTone
 
@@ -124,6 +125,8 @@ std::string to_json(const Settings &s)
     cJSON_AddBoolToObject(r, "news_mark_new", s.news_mark_new);
     cJSON_AddBoolToObject(r, "news_slides", s.news_slides);
     cJSON_AddBoolToObject(r, "boot_chime", s.boot_chime);
+    cJSON_AddStringToObject(r, "play_mode", PLAY_NAMES[int(s.play_mode)]);
+    cJSON_AddBoolToObject(r, "shuffle", s.shuffle);
     cJSON_AddStringToObject(r, "podcast_index_key", s.podcast_index_key.c_str());
     cJSON_AddStringToObject(r, "podcast_index_secret", s.podcast_index_secret.c_str());
 
@@ -209,6 +212,8 @@ Settings from_json(const char *json)
     s.news_mark_new = get_bool(r, "news_mark_new", d.news_mark_new);
     s.news_slides = get_bool(r, "news_slides", d.news_slides);
     s.boot_chime = get_bool(r, "boot_chime", d.boot_chime);
+    s.play_mode = get_enum(r, "play_mode", d.play_mode, PLAY_NAMES);
+    s.shuffle = get_bool(r, "shuffle", d.shuffle);
     s.podcast_index_key = get_str(r, "podcast_index_key", d.podcast_index_key);
     s.podcast_index_secret = get_str(r, "podcast_index_secret", d.podcast_index_secret);
     return s;

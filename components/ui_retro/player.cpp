@@ -15,7 +15,7 @@ namespace ui {
 namespace {
 
 lv_obj_t *s_glyph, *s_timer, *s_state, *s_output, *s_marquee, *s_station, *s_kbps, *s_khz, *s_mono, *s_stereo, *s_codec;
-lv_obj_t *s_vol, *s_vol_val, *s_bri, *s_bri_val, *s_play, *s_pause, *s_seek[2], *s_seekbar, *s_preview, *s_fav, *s_eq;
+lv_obj_t *s_vol, *s_vol_val, *s_bri, *s_bri_val, *s_play, *s_pause, *s_seek[2], *s_mode, *s_seekbar, *s_preview, *s_fav, *s_eq;
 // Status letters down the left of the LCD, lit while true: Radio, Podcast, Favorite, Equalizer, eXternal I2S output.
 constexpr char CLUTTER[] = "RPFEX";
 lv_obj_t *s_clutter[sizeof CLUTTER - 1];
@@ -28,6 +28,19 @@ int preview_count()
     case media::Mode::Music: return int(media::tracks().size());
     default: return int(media::episodes().size());
     }
+}
+
+// SD music, one button that cycles: 0 list = in order then stop, 1 loop = repeat the folder, 2 loop 1 = repeat the track,
+// 3 shuffle = random rounds. 1-3 are lit. (The Web Console can also set shuffle with a one-time round.)
+int play_state(const settings::Settings &s) { return s.shuffle ? 3 : int(s.play_mode); }
+
+void show_play_mode()
+{
+    static const char *const SYMBOL[] = {LV_SYMBOL_LIST, LV_SYMBOL_LOOP, LV_SYMBOL_LOOP "1", LV_SYMBOL_SHUFFLE};
+    const int state = play_state(settings::get());
+    lv_label_set_text(lv_obj_get_child(s_mode, 0), SYMBOL[state]);
+    lv_obj_set_state(s_mode, LV_STATE_CHECKED, state != 0);
+    lv_obj_set_state(s_mode, LV_STATE_DISABLED, media::now().mode != media::Mode::Music);
 }
 
 int current_index()
@@ -177,6 +190,7 @@ void refresh(lv_timer_t *)
     lv_obj_set_state(s_play, LV_STATE_CHECKED, active);
     lv_obj_set_state(s_pause, LV_STATE_CHECKED, st.state == S::Paused);
     for (lv_obj_t *b : s_seek) lv_obj_set_state(b, LV_STATE_DISABLED, !st.seekable);
+    show_play_mode();
     const bool seekable = st.seekable && st.duration_ms;
     lv_obj_set_state(s_seekbar, LV_STATE_DISABLED, !seekable);
     const int pos = seekable ? int(uint64_t(st.position_ms) * 1000 / st.duration_ms) : 0;
@@ -310,24 +324,32 @@ void player_build(lv_obj_t *tile)
         if (m == media::Mode::Music) return pl_show_music();
         nav(m == media::Mode::Radio ? Page::PL : Page::POD);
     });
-    s_seek[0] = transport(bar, 250, "<<15", 40, [](lv_event_t *) {
+    s_mode = transport(bar, 242, LV_SYMBOL_LIST, 34, [](lv_event_t *) {  // SD music: order / repeat folder / repeat track / shuffle
+        settings::update([](settings::Settings &s) {
+            const int next = (play_state(s) + 1) % 4;
+            s.shuffle = next == 3;
+            s.play_mode = next == 3 ? settings::PlayMode::Folder : settings::PlayMode(next);
+        });
+        show_play_mode();
+    });
+    s_seek[0] = transport(bar, 280, "<<15", 32, [](lv_event_t *) {
         const audio::Status st = audio::status();
         audio::seek(st.position_ms > uint32_t(app::PODCAST_SEEK_SHORT_S) * 1000 ? st.position_ms - app::PODCAST_SEEK_SHORT_S * 1000 : 0);
     });
-    s_seek[1] = transport(bar, 292, "30>>", 40, [](lv_event_t *) {
+    s_seek[1] = transport(bar, 316, "30>>", 32, [](lv_event_t *) {
         audio::seek(audio::status().position_ms + app::PODCAST_SEEK_LONG_S * 1000);
     });
-    s_fav = led_button(bar, nullptr, 40, 24);  // LED on the left, a heart instead of the FAV label
+    s_fav = led_button(bar, nullptr, 38, 24);  // LED on the left, a heart instead of the FAV label
     icon(s_fav, ICON_HEART);
-    lv_obj_set_pos(s_fav, 340, 10);
+    lv_obj_set_pos(s_fav, 352, 10);
     lv_obj_add_event_cb(s_fav, [](lv_event_t *) { media::toggle_favorite(); }, LV_EVENT_CLICKED, nullptr);
     // Sleep: backlight off to save power; a touch or the knob brings it back at the same brightness.
     lv_obj_t *sleep = button(bar, nullptr, 34, 24);
     lv_obj_center(icon(sleep, ICON_MOON));
-    lv_obj_set_pos(sleep, 384, 10);
+    lv_obj_set_pos(sleep, 392, 10);
     lv_obj_add_event_cb(sleep, [](lv_event_t *) { screen_off(); }, LV_EVENT_CLICKED, nullptr);
     lv_obj_t *logo = app_logo(bar, Logo::Small);
-    lv_obj_set_pos(logo, 422, 2);
+    lv_obj_set_pos(logo, 430, 2);
     lv_obj_set_clickable(logo, true);
     lv_obj_set_ext_click_area(logo, 4);
     lv_obj_add_event_cb(logo, [](lv_event_t *) { nav(Page::About); }, LV_EVENT_CLICKED, nullptr);

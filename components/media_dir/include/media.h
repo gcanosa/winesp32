@@ -120,7 +120,15 @@ void toggle_favorite();  // current station
 // when it can't be read (no card).
 std::vector<DirEntry> list_folder(const std::string &path);
 // Plays files[index] of folder (names, as list_folder gives them); next/prev and the end of a track move through files.
-void play_track(const std::string &folder, const std::vector<std::string> &files, int index);
+// subtitle: what the Player shows under the title ("" = the folder's name, "SD" for the card root).
+void play_track(const std::string &folder, const std::vector<std::string> &files, int index, const std::string &subtitle = {});
+// The queue: files picked by hand (long press in PL > Music), kept as card-relative paths and played in that order.
+bool queue_toggle(const std::string &folder, const std::string &name);  // add or remove; true when it is queued now
+bool queued(const std::string &folder, const std::string &name);
+std::vector<std::string> queue();
+void queue_remove(int index);
+void queue_clear();
+void play_queue(int index);
 std::vector<std::string> tracks();  // the files the current track was started with
 // How a card entry is shown: accents composed (Mac names are decomposed) and, for a file, no extension.
 std::string display_name(const std::string &name, bool folder);

@@ -210,8 +210,8 @@ inline constexpr int MUSIC_MAX_ENTRIES = 500;           // per card folder in th
 inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (volume knob) into one flash write
 // Data files (storage::write): on the SD card while it is in use, else in LittleFS. The internal copy is refreshed
 // from RAM while nothing plays (an internal flash write pauses both cores: an audible gap), and at eject.
-inline constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podcasts.json", RESUME_FILE[] = "resume.json";
-inline constexpr const char *DATA_FILES[] = {STATIONS_FILE, PODCASTS_FILE, RESUME_FILE};
+inline constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podcasts.json", RESUME_FILE[] = "resume.json", QUEUE_FILE[] = "queue.txt";
+inline constexpr const char *DATA_FILES[] = {STATIONS_FILE, PODCASTS_FILE, RESUME_FILE, QUEUE_FILE};
 inline constexpr int STORAGE_POLL_S = 30;              // no card-detect pin: look for a card / check it is still there
 
 // ---------------------------------------------------------------- web console / OTA

@@ -59,10 +59,70 @@ std::string compose_accents(std::string_view text)
     return out;
 }
 
+int track_after_end(settings::PlayMode mode, int track, int count)
+{
+    if (count <= 0) return -1;
+    if (mode == settings::PlayMode::Track) return track;
+    if (track + 1 < count) return track + 1;
+    return mode == settings::PlayMode::Folder ? 0 : -1;
+}
+
+int shuffle_pick(std::vector<bool> &played, int current, uint32_t rnd, bool wrap)
+{
+    const int count = int(played.size());
+    if (count == 0) return -1;
+    const bool valid = current >= 0 && current < count;
+    if (valid) played[current] = true;
+    int left = int(std::count(played.begin(), played.end(), false));
+    if (left == 0) {  // everything played: a new round, but not the track that just ended
+        if (!wrap) return -1;
+        std::fill(played.begin(), played.end(), false);
+        if (valid) played[current] = true;
+        left = count - (valid ? 1 : 0);
+        if (left == 0) return current;  // the only track
+    }
+    int k = int(rnd % uint32_t(left));
+    for (int i = 0; i < count; i++)
+        if (!played[i] && k-- == 0) return played[i] = true, i;
+    return -1;  // unreachable
+}
+
 std::string track_title(std::string_view name)
 {
+    name = name.substr(name.rfind('/') == std::string_view::npos ? 0 : name.rfind('/') + 1);  // a queue entry is a path
     const size_t dot = name.rfind('.');
     return compose_accents(dot == 0 || dot == std::string_view::npos ? name : name.substr(0, dot));
+}
+
+std::string queue_path(std::string_view root, std::string_view folder, std::string_view name)
+{
+    if (name.empty() || name.find('/') != std::string_view::npos) return "";
+    if (folder == root) return std::string(name);
+    if (folder.size() <= root.size() + 1 || folder.substr(0, root.size()) != root || folder[root.size()] != '/') return "";
+    return std::string(folder.substr(root.size() + 1)) + "/" + std::string(name);
+}
+
+std::string queue_to_text(const std::vector<std::string> &paths)
+{
+    std::string out;
+    for (const std::string &p : paths) out += p + "\n";
+    return out;
+}
+
+std::vector<std::string> queue_from_text(std::string_view text)
+{
+    std::vector<std::string> out;
+    for (size_t at = 0; at < text.size();) {
+        size_t end = text.find('\n', at);
+        if (end == std::string_view::npos) end = text.size();
+        std::string line(text.substr(at, end - at));
+        at = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        // card-relative music files only: nothing absolute, nothing that climbs out of the card
+        if (line.empty() || line[0] == '/' || line.find("..") != std::string::npos || !is_music_file(line)) continue;
+        out.push_back(std::move(line));
+    }
+    return out;
 }
 
 namespace {

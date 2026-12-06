@@ -101,22 +101,83 @@ std::string upper(std::string s)
     return s;
 }
 
+// The queue (files picked by long press) is shown as a pseudo folder of the card's root.
+constexpr const char QUEUE_VIEW[] = "queue:";
+
+lv_obj_t *back_row(const std::string &text, std::function<void()> go)
+{
+    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + text).c_str(), "", false);
+    lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+    auto *fn = new std::function<void()>(std::move(go));  // ponytail: one per rebuild, freed with the row
+    lv_obj_add_event_cb(r, [](lv_event_t *e) { later(*static_cast<std::function<void()> *>(lv_event_get_user_data(e))); }, LV_EVENT_CLICKED, fn);
+    lv_obj_add_event_cb(r, [](lv_event_t *e) { delete static_cast<std::function<void()> *>(lv_event_get_user_data(e)); }, LV_EVENT_DELETE, fn);
+    return r;
+}
+
+// "Music/Rock/a.mp3" -> "Rock", "a.mp3" -> "SD": where a queued file lives.
+std::string parent_name(const std::string &path)
+{
+    const size_t end = path.rfind('/');
+    if (end == std::string::npos) return "SD";
+    const size_t start = end == 0 ? std::string::npos : path.rfind('/', end - 1);
+    const size_t from = start == std::string::npos ? 0 : start + 1;
+    return media::display_name(path.substr(from, end - from), true);
+}
+
+// The queue's files in order: tap plays from there on, long press takes one out.
+int queue_fill(lv_obj_t *&focus)
+{
+    const std::vector<std::string> q = media::queue();
+    const media::Now now = media::now();
+    const std::vector<std::string> tracks = media::tracks();
+    const std::string playing = now.mode == media::Mode::Music && now.folder == app::SD_MOUNT && now.track >= 0 &&
+                                now.track < int(tracks.size()) ? tracks[now.track] : "";
+    focus = back_row(tr("Queue"), [] { music_open(app::SD_MOUNT); });
+    if (!q.empty()) label(s_pl_list, "  Tap: play from here. Long press: remove.", LABEL, FONT_SMALL);
+    for (int i = 0; i < int(q.size()); i++) {
+        const std::string where = parent_name(q[i]);
+        lv_obj_t *r = list_row(s_pl_list, i + 1, media::display_name(q[i], false).c_str(), where.c_str(), q[i] == playing);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            const int i = int(uintptr_t(lv_event_get_user_data(e)));
+            media::play_queue(i);
+            later(back);
+        }, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            media::queue_remove(int(uintptr_t(lv_event_get_user_data(e))));
+            later([] { music_open(QUEUE_VIEW); });
+        }, LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (!focus || q[i] == playing) focus = r;
+    }
+    if (q.empty()) label(s_pl_list, "  Long press a file in the Music list to queue it.", LABEL, FONT_SMALL);
+    else {
+        lv_obj_t *c = list_row(s_pl_list, 0, tr("Clear queue").c_str(), "", false);
+        lv_obj_set_style_text_color(c, rgb(AMBER), 0);
+        lv_obj_add_event_cb(c, [](lv_event_t *) {
+            ask("Clear the queue?", "", "Clear", "Cancel", [] {
+                media::queue_clear();
+                music_open(QUEUE_VIEW);
+            });
+        }, LV_EVENT_CLICKED, nullptr);
+    }
+    return int(q.size());
+}
+
 int music_fill(lv_obj_t *&focus)
 {
     if (!bsp::sd_mounted()) {
         label(s_pl_list, "  No SD card.", AMBER, FONT_SMALL);
         return 0;
     }
+    if (s_music_dir == QUEUE_VIEW) return queue_fill(focus);
     // ponytail: read on the UI task, fine for a few hundred entries; a net-task job if big folders stall the screen
     s_music = media::list_folder(s_music_dir);
     if (s_music_dir != app::SD_MOUNT) {  // up a level
-        const std::string here = media::display_name(s_music_dir.substr(s_music_dir.rfind('/') + 1), true);
-        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + here).c_str(), "", false);
+        focus = back_row(media::display_name(s_music_dir.substr(s_music_dir.rfind('/') + 1), true),
+                         [] { music_open(s_music_dir.substr(0, s_music_dir.rfind('/'))); });
+    } else if (const size_t queued = media::queue().size()) {  // the card root: the queue first
+        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
         lv_obj_set_style_text_color(r, rgb(AMBER), 0);
-        lv_obj_add_event_cb(r, [](lv_event_t *) {
-            later([] { music_open(s_music_dir.substr(0, s_music_dir.rfind('/'))); });
-        }, LV_EVENT_CLICKED, nullptr);
-        focus = r;
+        lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(QUEUE_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
     }
     const media::Now now = media::now();
     const std::vector<std::string> tracks = media::tracks();
@@ -128,7 +189,7 @@ int music_fill(lv_obj_t *&focus)
         const bool current = !e.folder && e.name == playing;
         lv_obj_t *r = e.folder ? list_row(s_pl_list, 0, (LV_SYMBOL_DIRECTORY "  " + media::display_name(e.name, true)).c_str(), "", false)
                                : list_row(s_pl_list, ++number, media::display_name(e.name, false).c_str(),
-                                          upper(e.name.substr(e.name.rfind('.') + 1)).c_str(), current);
+                                          ((media::queued(s_music_dir, e.name) ? "+ " : "") + upper(e.name.substr(e.name.rfind('.') + 1))).c_str(), current);
         lv_obj_add_event_cb(r, [](lv_event_t *ev) {
             const int i = int(uintptr_t(lv_event_get_user_data(ev)));
             if (i >= int(s_music.size())) return;
@@ -142,7 +203,16 @@ int music_fill(lv_obj_t *&focus)
             }
             media::play_track(s_music_dir, files, at);
             later(back);
-        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        }, LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));  // CLICKED follows a long press too
+        if (!e.folder)  // long press: in or out of the queue; the "+" on the row says which
+            lv_obj_add_event_cb(r, [](lv_event_t *ev) {
+                const int i = int(uintptr_t(lv_event_get_user_data(ev)));
+                if (i >= int(s_music.size())) return;
+                const std::string &name = s_music[i].name;
+                const bool on = media::queue_toggle(s_music_dir, name);
+                lv_obj_t *meta = lv_obj_get_child(lv_event_get_target_obj(ev), -1);
+                lv_label_set_text(meta, ((on ? "+ " : "") + upper(name.substr(name.rfind('.') + 1))).c_str());
+            }, LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
         if (current || (!focus && i == 0)) focus = r;
     }
     if (s_music.empty()) label(s_pl_list, "  No music here: MP3, AAC, M4A, OGG and FLAC files show up, with their folders.", LABEL, FONT_SMALL);

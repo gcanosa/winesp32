@@ -1,5 +1,6 @@
 // Host check for media_dir's pure logic. Run all host tests with tools/host_tests.sh.
 #undef NDEBUG
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 
@@ -109,11 +110,42 @@ static void test_music()
 
     // macOS file names arrive decomposed: o + U+0301 -> o-acute; other text untouched.
     assert(compose_accents("Cancio\xCC\x81n") == "Canci\xC3\xB3n");
-    assert(compose_accents("Sen\xCC\x83al, Mu\xCC\x88ller, Franc\xCC\xA7ois") == "Se\xC3\xB1al, M\xC3\xBCller, Fran\xC3\xA7ois");
+    assert(compose_accents("Sen\xCC\x83" "al, Mu\xCC\x88" "ller, Franc\xCC\xA7" "ois") == "Se\xC3\xB1" "al, M\xC3\xBC" "ller, Fran\xC3\xA7" "ois");
     assert(compose_accents("x\xCC\x81 \xC3\xB3 plain") == "x\xCC\x81 \xC3\xB3 plain");  // no x-acute: as it was
     assert(compose_accents("a\xCC") == "a\xCC" && compose_accents("") == "");                // cut short
     assert(track_title("02 - Cancio\xCC\x81n de prueba.mp3") == "02 - Canci\xC3\xB3n de prueba");
 
+    assert(track_title("Rock/01 - Song.mp3") == "01 - Song" && track_title("a/b.c/d.flac") == "d");
+    assert(queue_path("/sdcard", "/sdcard", "a.mp3") == "a.mp3" && queue_path("/sdcard", "/sdcard/M/Rock", "b.mp3") == "M/Rock/b.mp3");
+    assert(queue_path("/sdcard", "/other", "a.mp3").empty() && queue_path("/sdcard", "/sdcardx", "a.mp3").empty() &&
+           queue_path("/sdcard", "/sdcard", "x/a.mp3").empty() && queue_path("/sdcard", "/sdcard", "").empty());
+    const std::vector<std::string> q = {"a.mp3", "M/Rock/b.flac", "C\xC3\xA1ncion.m4a"};
+    assert(queue_from_text(queue_to_text(q)) == q);
+    assert((queue_from_text("a.mp3\r\n\n/abs.mp3\n../x.mp3\nnotes.txt\nok.ogg  \n") == std::vector<std::string>{"a.mp3", "ok.ogg"}));
+    using settings::PlayMode;
+    assert(track_after_end(PlayMode::Once, 0, 3) == 1 && track_after_end(PlayMode::Once, 2, 3) == -1);
+    assert(track_after_end(PlayMode::Folder, 2, 3) == 0 && track_after_end(PlayMode::Folder, 1, 3) == 2);
+    assert(track_after_end(PlayMode::Track, 2, 3) == 2 && track_after_end(PlayMode::Once, 0, 0) == -1);
+    std::vector<bool> played(4, false);  // a round plays every track once; the next never starts with the one that just ended
+    int cur = -1;
+    for (int round = 0; round < 3; round++) {
+        std::vector<int> seen;
+        for (int i = 0; i < 4; i++) {
+            const int n = shuffle_pick(played, cur, uint32_t(round * 7 + i * 3 + 1), true);
+            assert(n >= 0 && n < 4 && n != cur);
+            seen.push_back(cur = n);
+        }
+        if (round == 0) {
+            std::sort(seen.begin(), seen.end());
+            assert((seen == std::vector<int>{0, 1, 2, 3}));
+        }
+    }
+    std::vector<bool> one(1, false), none;
+    assert(shuffle_pick(one, 0, 5, true) == 0 && shuffle_pick(one, 0, 9, true) == 0 && shuffle_pick(none, 0, 1, true) == -1);
+    std::vector<bool> once(3, false);  // no wrap: three picks play everything, then it stops
+    int at = -1, got = 0;
+    while ((at = shuffle_pick(once, at, uint32_t(got * 5 + 2), false)) >= 0) got++;
+    assert(got == 3);
     assert(music_upload_path("/sdcard", "", "a.mp3") == "/sdcard/a.mp3");
     assert(music_upload_path("/sdcard", "Music/Rock", "B.flac") == "/sdcard/Music/Rock/B.flac");
     for (const char *folder : {"..", "a/../b", "/abs", "a//b", "winesp", "c:x", "a\\b"})
