@@ -50,6 +50,13 @@ struct Eq {
     bool operator==(const Eq &) const = default;
 };
 
+struct EqCustom {  // a preset the user saved
+    std::string name;
+    int preamp = 0;
+    std::array<int, app::EQ_BANDS> bands{};
+    bool operator==(const EqCustom &) const = default;
+};
+
 struct Settings {
     // audio
     int volume = app::DEFAULT_VOLUME;
@@ -57,6 +64,7 @@ struct Settings {
     app::ChannelMode channel_mode = app::DEFAULT_CHANNEL_MODE;
     int ring_buffer_kb = int(app::STREAM_RING_BYTES / 1024);
     Eq eq;
+    std::vector<EqCustom> eq_presets;  // at most app::EQ_CUSTOM_MAX, names unique (case-insensitive)
     // display / input
     int brightness = app::DEFAULT_BRIGHTNESS;
     EncoderDial encoder_dial = EncoderDial::Volume;

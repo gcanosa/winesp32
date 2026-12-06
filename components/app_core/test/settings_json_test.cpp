@@ -65,6 +65,11 @@ int main()
     assert(e.eq.on && e.eq.preamp == 12 && e.eq.bands[0] == 12 && e.eq.bands[1] == -12 && e.eq.bands[2] == 0);
     assert(e.eq.bands[3] == 4 && e.eq.bands[9] == 0);
 
+    const Settings cu = from_json(R"({"eq_presets": [{"name": "Mine", "preamp": -30, "bands": [3, 99, "x"]}, {"name": "MINE"}, {"name": ""}, {"preamp": 1}]})");
+    assert(cu.eq_presets.size() == 1 && cu.eq_presets[0].name == "Mine" && cu.eq_presets[0].preamp == -12);
+    assert(cu.eq_presets[0].bands[0] == 3 && cu.eq_presets[0].bands[1] == 12 && cu.eq_presets[0].bands[2] == 0);
+    assert(from_json(to_json(cu).c_str()).eq_presets == cu.eq_presets);  // survives a save and load
+
     assert(from_json(R"({"ticker_palette": 5})").clock_palette[int(ClockSkin::Ticker)] == 5);  // older settings file
     const Settings pal = from_json(R"({"clock_palettes": [2, 99, -1, "x"]})");
     assert(pal.clock_palette[0] == 2 && pal.clock_palette[1] == 15 && pal.clock_palette[2] == 0 && pal.clock_palette[3] == 0);

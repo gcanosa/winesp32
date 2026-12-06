@@ -775,6 +775,10 @@ void init_fonts()
 
 lv_obj_t *screen() { return window(nullptr); }
 
+// The metallic chassis texture (tools/gen_chassis.py): a flash-mapped 480x320 RGB565 image, so drawing it is a plain blit.
+extern const uint8_t chassis_start[] asm("_binary_chassis_rgb565_start");
+static lv_image_dsc_t s_chassis;  // filled on first use (-Werror=missing-field-initializers rules out a constant)
+
 lv_obj_t *window(lv_obj_t *parent)
 {
     init_styles();
@@ -785,6 +789,17 @@ lv_obj_t *window(lv_obj_t *parent)
     lv_obj_set_style_bg_color(s, rgb(CHASSIS), 0);
     lv_obj_set_style_bg_grad_color(s, rgb(CHASSIS_DK), 0);
     lv_obj_set_style_bg_grad_dir(s, LV_GRAD_DIR_VER, 0);
+    if (!s_chassis.data) {
+        s_chassis.header = {};
+        s_chassis.header.magic = LV_IMAGE_HEADER_MAGIC;
+        s_chassis.header.cf = LV_COLOR_FORMAT_RGB565;
+        s_chassis.header.w = 480;
+        s_chassis.header.h = 320;
+        s_chassis.header.stride = 480 * 2;
+        s_chassis.data_size = 480 * 320 * 2;
+        s_chassis.data = chassis_start;
+    }
+    lv_obj_set_style_bg_image_src(s, &s_chassis, 0);  // the gradient above shows only if the image can't be drawn
     lv_obj_set_style_text_font(s, FONT_UI, 0);
     lv_obj_set_style_text_color(s, rgb(LABEL), 0);
     lv_obj_set_scrollable(s, false);

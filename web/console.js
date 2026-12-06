@@ -28,7 +28,8 @@ const LANG = {
     'Player': 'Reproductor', 'Stations': 'Emisoras', 'Weather': 'Clima', 'News': 'Noticias', 'System': 'Sistema',
     'STOPPED': 'PARADO', 'CONNECTING': 'CONECTANDO', 'BUFFERING': 'CARGANDO', 'PLAYING': 'SONANDO', 'PAUSED': 'PAUSA',
     'RECONNECTING': 'RECONEXIÓN', 'OFFLINE': 'SIN RED', 'STEREO': 'ESTÉREO', 'BUFFER': 'BÚFER', 'VOLUME': 'VOLUMEN',
-    'PLAY URL': 'URL', 'Play': 'Reproducir', 'EQUALIZER': 'ECUALIZADOR', 'Presets...': 'Presets...', 'Flat': 'Plano',
+    'PLAY URL': 'URL', 'Play': 'Reproducir', 'EQUALIZER': 'ECUALIZADOR', 'Presets...': 'Presets...', 'Flat': 'Plano', 'Save...': 'Guardar...', 'Preset name': 'Nombre del preset',
+    'Only 8 custom presets: delete one first.': 'Solo 8 presets propios: borra uno primero.',
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
     'Save list': 'Guardar lista', '+ Add': '+ Agregar', 'Export M3U': 'Exportar M3U', 'Export JSON': 'Exportar JSON',
     'Import': 'Importar', 'Favorite': 'Favorita', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
@@ -170,7 +171,14 @@ const EQP = { Flat: [0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], Rock: [-3, [5, 3, -2, -
   Loudness: [-5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]] };
 let eq = { on: false, preamp: 0, bands: Array(10).fill(0) }, eqTimer;
 $('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col ${i ? '' : 'pre'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>`).join('');
-const fillPresets = () => { $('eqPreset').innerHTML += Object.keys(EQP).map(n => `<option value="${n}">${t(n)}</option>`).join(''); };
+// Custom presets live in settings (eq_presets, up to 8): the dropdown lists them first, as "u:<name>".
+let eqUser = [], eqLoaded = '';
+const fillPresets = () => {
+  $('eqPreset').innerHTML = `<option value="">${t('Presets...')}</option>` +
+    eqUser.map(u => `<option value="u:${esc(u.name)}">${esc(u.name)} *</option>`).join('') +
+    Object.keys(EQP).map(n => `<option value="${n}">${t(n)}</option>`).join('');
+  $('eqDel').hidden = !eqUser.some(u => u.name === eqLoaded);
+};
 function drawEq() {
   $('eqOn').classList.toggle('on', eq.on);
   document.querySelectorAll('[data-eq]').forEach(r => {
@@ -184,10 +192,20 @@ $('eqGrid').oninput = e => { const i = +e.target.dataset.eq; if (i < 0) eq.pream
 $('eqOn').onclick = () => { eq.on = !eq.on; drawEq(); saveEq(); };
 $('eqFlat').onclick = () => { eq.preamp = 0; eq.bands = Array(10).fill(0); drawEq(); saveEq(); };
 $('eqPreset').onchange = e => {
-  const p = EQP[e.target.value]; e.target.value = ''; if (!p) return;
-  eq = { on: true, preamp: p[0], bands: [...p[1]] }; drawEq(); saveEq();
+  const v = e.target.value, u = v.startsWith('u:') ? eqUser.find(x => x.name === v.slice(2)) : null;
+  const p = u ? [u.preamp, u.bands] : EQP[v]; e.target.value = ''; if (!p) return;
+  eqLoaded = u ? u.name : ''; eq = { on: true, preamp: p[0], bands: [...p[1]] }; drawEq(); saveEq(); fillPresets();
 };
-async function loadEq() { const s = await api('/api/settings'); eq = { on: !!s.eq_on, preamp: s.eq_preamp || 0, bands: s.eq_bands || Array(10).fill(0) }; drawEq(); }
+const saveUser = async () => { await settingsPost({ eq_presets: eqUser }); fillPresets(); };
+$('eqSave').onclick = () => {
+  const name = (prompt(t('Preset name')) || '').trim().slice(0, 15);  // the device keeps 15 bytes
+  if (!name) return;
+  const u = { name, preamp: eq.preamp, bands: [...eq.bands] }, i = eqUser.findIndex(x => x.name.toLowerCase() === name.toLowerCase());
+  if (i >= 0) eqUser[i] = u; else if (eqUser.length < 8) eqUser.push(u); else return alert(t('Only 8 custom presets: delete one first.'));
+  eqLoaded = name; saveUser();
+};
+$('eqDel').onclick = () => { eqUser = eqUser.filter(x => x.name !== eqLoaded); eqLoaded = ''; saveUser(); };
+async function loadEq() { const s = await api('/api/settings'); eqUser = s.eq_presets || []; fillPresets(); eq = { on: !!s.eq_on, preamp: s.eq_preamp || 0, bands: s.eq_bands || Array(10).fill(0) }; drawEq(); }
 
 async function poll() {
   try { dev = await api('/api/status'); } catch { $('state').textContent = t('OFFLINE'); return; }

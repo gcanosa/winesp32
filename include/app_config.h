@@ -73,6 +73,8 @@ inline constexpr int EQ_BANDS = 10;
 inline constexpr int EQ_FREQS[EQ_BANDS] = {60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000};
 inline constexpr int EQ_MAX_DB = 12;
 inline constexpr float EQ_Q = 1.2f;                    // band width; ~1 octave, neighbours overlap a little
+inline constexpr int EQ_CUSTOM_MAX = 8;                // saved custom presets (EQ > PRESETS > Save current...)
+inline constexpr int EQ_CUSTOM_NAME_MAX = 16;          // bytes of a custom preset name
 struct EqPreset { const char *name; int preamp; int8_t bands[EQ_BANDS]; };
 inline constexpr EqPreset EQ_PRESETS[] = {
     {"Flat",      0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
@@ -240,7 +242,7 @@ inline constexpr int WEB_SESSIONS = 8;                 // logged-in browsers; th
 inline constexpr int WEB_LOGIN_FAIL_DELAY_MS = 1000;   // slows password guessing
 inline constexpr size_t WEB_PASSWORD_MIN = 4;
 // What the "user" role may change through POST /api/settings (EQ, units, refresh, clock look, alarms).
-inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "eq_on", "eq_preamp", "eq_bands", "fahrenheit",
+inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "eq_on", "eq_preamp", "eq_bands", "eq_presets", "fahrenheit",
                                                     "weather_refresh_min", "home_auto_ip", "news_refresh_min",
                                                     "news_max_items", "news_mark_new", "clock_skin", "clock_24h", "alarms"};
 // Internet update (Web Console > System): the latest GitHub release, built clean by .github/workflows/release.yml.

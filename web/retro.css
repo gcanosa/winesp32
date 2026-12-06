@@ -47,7 +47,14 @@
 .raised { background: var(--chassis); border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi); }
 .sunken { background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); }
 .bev2 { border-width: 2px; }
-.chassis { background: linear-gradient(var(--chassis), var(--chassis-dk)); }
+/* satin metal: lit in the middle, darker toward the rim (the device draws a rendered texture, tools/gen_chassis.py) */
+.chassis {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, .42), rgba(0, 0, 0, .16) 6%, transparent 22%, transparent 74%, rgba(0, 0, 0, .14) 92%, rgba(0, 0, 0, .32)),
+    linear-gradient(rgba(0, 0, 0, .14), transparent 8%, transparent 90%, rgba(0, 0, 0, .16)),
+    linear-gradient(#34344E, #2A2A40);
+}
+[hidden] { display: none !important; }
 /* a window frame drawn over its content (like the LVGL DRAW_POST bevel): black edge, then a raised 1 px bevel */
 .window { position: relative; }
 .window::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 20;

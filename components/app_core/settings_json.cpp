@@ -1,5 +1,6 @@
 // Settings <-> JSON. No ESP-IDF dependencies so it can be tested on the host (test/settings_json_test.cpp).
 #include <algorithm>
+#include <cctype>
 #include <memory>
 
 #include "cJSON.h"
@@ -70,6 +71,15 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "eq_preamp", s.eq.preamp);
     cJSON *bands = cJSON_AddArrayToObject(r, "eq_bands");
     for (int b : s.eq.bands) cJSON_AddItemToArray(bands, cJSON_CreateNumber(b));
+    cJSON *customs = cJSON_AddArrayToObject(r, "eq_presets");
+    for (const EqCustom &c : s.eq_presets) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "name", c.name.c_str());
+        cJSON_AddNumberToObject(o, "preamp", c.preamp);
+        cJSON *b = cJSON_AddArrayToObject(o, "bands");
+        for (int v : c.bands) cJSON_AddItemToArray(b, cJSON_CreateNumber(v));
+        cJSON_AddItemToArray(customs, o);
+    }
     cJSON_AddNumberToObject(r, "brightness", s.brightness);
     cJSON_AddStringToObject(r, "encoder_dial", DIAL_NAMES[int(s.encoder_dial)]);
     cJSON_AddStringToObject(r, "language", s.language.c_str());
@@ -154,6 +164,26 @@ Settings from_json(const char *json)
     {
         if (i == s.eq.bands.size()) break;
         s.eq.bands[i++] = cJSON_IsNumber(band) ? std::clamp(band->valueint, -app::EQ_MAX_DB, app::EQ_MAX_DB) : 0;
+    }
+    const cJSON *cp = nullptr;
+    cJSON_ArrayForEach(cp, cJSON_GetObjectItemCaseSensitive(r, "eq_presets"))
+    {
+        if (int(s.eq_presets.size()) == app::EQ_CUSTOM_MAX) break;
+        EqCustom c;
+        c.name = utf8_prefix(get_str(cp, "name", ""), app::EQ_CUSTOM_NAME_MAX - 1);
+        const bool dup = std::any_of(s.eq_presets.begin(), s.eq_presets.end(), [&](const EqCustom &o) {
+            return std::equal(o.name.begin(), o.name.end(), c.name.begin(), c.name.end(), [](char a, char b) { return tolower(a) == tolower(b); });
+        });
+        if (c.name.empty() || dup) continue;
+        c.preamp = get_int(cp, "preamp", 0, -app::EQ_MAX_DB, app::EQ_MAX_DB);
+        size_t k = 0;
+        const cJSON *v = nullptr;
+        cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(cp, "bands"))
+        {
+            if (k == c.bands.size()) break;
+            c.bands[k++] = cJSON_IsNumber(v) ? std::clamp(v->valueint, -app::EQ_MAX_DB, app::EQ_MAX_DB) : 0;
+        }
+        s.eq_presets.push_back(std::move(c));
     }
     s.brightness = get_int(r, "brightness", d.brightness, 5, 100);
     s.encoder_dial = get_enum(r, "encoder_dial", d.encoder_dial, DIAL_NAMES);

@@ -27,10 +27,22 @@ The spec is `plan/IMPLEMENTATION.md`, and progress is in `plan/TODO.md`.
 | ![Player with spectrum and playlist](docs/screenshots/player.png) | ![10-band graphic equalizer](docs/screenshots/eq.png) |
 | **Weather** | **News** |
 | ![Weather card](docs/screenshots/weather.png) | ![News headlines](docs/screenshots/news.png) |
-| **PC screensaver: pipes** | **PC screensaver: 3D maze** |
-| ![Pipes screensaver](docs/screenshots/saver-pipes.png) | ![3D maze screensaver](docs/screenshots/saver-maze.png) |
-| **PC screensaver: code rain** (the playing title shows dimly at the bottom) | |
-| ![Code rain screensaver](docs/screenshots/saver-matrix.png) | |
+| **Playlist: stations, podcasts, browse, SD music** | **Podcasts** |
+| ![Playlist screen](docs/screenshots/playlist.png) | ![Podcast subscriptions](docs/screenshots/podcasts.png) |
+
+The equalizer has ten built-in presets plus your own: PRESETS > Save current... stores the sliders under a name (up to 8,
+the same name replaces), a long press on one of yours deletes it. The Web Console has the same Save / Delete next to the
+preset list.
+
+### Screensavers
+
+| Cover art (what plays, tinted from the cover) | VU meter (the Player's visualizer, full screen) |
+|---|---|
+| ![Cover art screensaver](docs/screenshots/saver-cover.png) | ![VU meter screensaver](docs/screenshots/saver-vu.png) |
+| **NASA Image of the Day slideshow** | **PC screensaver: pipes** |
+| ![NASA slideshow screensaver](docs/screenshots/saver-nasa.png) | ![Pipes screensaver](docs/screenshots/saver-pipes.png) |
+| **PC screensaver: 3D maze** | **PC screensaver: code rain** (the playing title shows dimly at the bottom) |
+| ![3D maze screensaver](docs/screenshots/saver-maze.png) | ![Code rain screensaver](docs/screenshots/saver-matrix.png) |
 
 Captured from a running board with `GET /api/screenshot` (`?page=player|weather|news|clock|pl|eq|pod|cfg|about|saver`,
 optional `&wait=ms`), which returns the screen as a BMP.
