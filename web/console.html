@@ -6,8 +6,9 @@
 <title>WinESP32 Web Console</title>
 <link rel="stylesheet" href="retro.css">
 <style>
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: #101018; display: flex; justify-content: center; }
-  .wa.console { width: 100%; max-width: 760px; min-height: 100vh; font-size: 11px; }
+  .wa.console { width: 100%; max-width: 960px; min-height: 100vh; min-height: 100dvh; font-size: 11px; }
   .console .titlebar { position: sticky; top: 0; z-index: 2; }
   .console section { display: none; padding: 6px; }
   .console section.show { display: block; }
@@ -29,7 +30,8 @@
   .wx { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
   .wx .city { padding: 6px; }
   .wx .t { font: bold 20px var(--mono); color: var(--green); }
-  .tabs { padding: 6px 6px 0; }
+  .tabs { padding: 6px 6px 0; flex-wrap: wrap; }
+  .tabs .btn { flex: 1 0 auto; }
   .muted { color: var(--label); opacity: .7; }
   td input[type=text] { width: 100%; }
   table { width: 100%; border-collapse: collapse; }
@@ -50,10 +52,36 @@
   body[data-role=user] #stTable input { pointer-events: none; }  /* the list is the admin's to edit */
   .login { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: rgba(6, 6, 10, .85); }
   .login[hidden] { display: none; }
-  .login .box { width: 300px; }
+  .login .box { width: 300px; max-width: 92vw; }
   #logout { cursor: pointer; color: var(--amber); }
   #logout[hidden] { display: none; }
   .new { background: var(--green); color: var(--lcd); padding: 0 3px; font: bold 9px var(--mono); }
+  .titlebar .mini { white-space: nowrap; flex: none; }
+  /* phones: bigger text and touch targets (16px inputs, or iOS zooms in on focus) */
+  @media (max-width: 640px) {
+    .wa.console { font-size: 14px; }
+    .wa { font-size: 14px; }
+    .titlebar { height: 30px; }
+    .titlebar .title { font-size: 12px; letter-spacing: 0; }
+    .titlebar .mini { font-size: 10px; height: auto; }
+    .btn { height: 32px; padding: 0 10px; font-size: 13px; }
+    .tabs .btn { height: 32px; padding: 0 6px; }
+    .list .row .btn, .titlebar .btn { height: 26px; font-size: 11px; }
+    input[type=text], input[type=password], input[type=url], select { height: 32px; font-size: 16px; }
+    .rowf { gap: 8px; margin: 6px 0; }
+    .rowf > .k { width: 80px; }
+    .list { font-size: 14px; }
+    .list .row { height: 32px; }
+    .list .row .meta { font-size: 11px; }
+    .pill { height: 22px; font-size: 12px; }
+    .time { font-size: 34px; }
+    .marquee { height: 26px; line-height: 24px; font-size: 14px; }
+    input[type=range].wa-range { height: 16px; }
+    input[type=range].eq-range { width: 14px; height: 150px; }
+    .eqgrid span { font-size: 8px; }
+    .eqgrid .col.pre { margin-right: 3px; }
+    .wx { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  }
 </style>
 </head>
 <body>
