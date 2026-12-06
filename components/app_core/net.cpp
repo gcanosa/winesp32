@@ -7,7 +7,9 @@
 #include "app_config.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -91,12 +93,16 @@ Response get(const std::string &url, size_t max_bytes, const Headers &headers)
         return r;
     }
     for (const auto &[k, v] : headers) esp_http_client_set_header(c, k.c_str(), v.c_str());
+    const int64_t t0 = esp_timer_get_time();
     const esp_err_t err = esp_http_client_perform(c);
     r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
     esp_http_client_cleanup(c);
     if (err != ESP_OK) r.error = esp_err_to_name(err);
     else if (!r.ok()) r.error = "HTTP " + std::to_string(r.status);
-    if (!r.ok()) ESP_LOGW(TAG, "GET %s: %s", url.c_str(), r.error.c_str());
+    if (!r.ok())
+        ESP_LOGW(TAG, "GET %s: %s after %lld ms, %u bytes, internal heap %u (largest %u)", url.c_str(), r.error.c_str(),
+                 (long long)((esp_timer_get_time() - t0) / 1000), unsigned(r.body.size()),
+                 unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
     return r;
 }
 
