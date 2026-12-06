@@ -44,6 +44,12 @@ struct Sink {
 esp_err_t on_event(esp_http_client_event_t *e)
 {
     auto *s = static_cast<Sink *>(e->user_data);
+    if (e->event_id == HTTP_EVENT_ON_DATA && s->body->empty()) {
+        // One exact allocation: std::string doubles as it grows, and a big feed (3 MB, capped at 2 MiB) then asks for a
+        // 4 MiB block that PSRAM can't give (bad_alloc, abort). ponytail: chunked replies (no length) still double.
+        const int64_t len = esp_http_client_get_content_length(e->client);
+        if (len > 0) s->body->reserve(std::min<size_t>(size_t(len), s->max) + 1);
+    }
     if (e->event_id == HTTP_EVENT_ON_DATA && s->body->size() < s->max)
         s->body->append(static_cast<const char *>(e->data), std::min<size_t>(e->data_len, s->max - s->body->size()));
     if (e->event_id == HTTP_EVENT_REDIRECT) s->body->clear();  // drop the redirect page's own body

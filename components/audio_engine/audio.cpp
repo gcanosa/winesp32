@@ -125,7 +125,7 @@ void reset_pipeline()
 struct Headers {
     int metaint = 0;
     int bitrate_kbps = 0;
-    std::string name, content_type;
+    std::string name, content_type, location;
 };
 
 esp_err_t on_http_event(esp_http_client_event_t *e)
@@ -136,6 +136,7 @@ esp_err_t on_http_event(esp_http_client_event_t *e)
     else if (!strcasecmp(e->header_key, "icy-br")) h->bitrate_kbps = atoi(e->header_value);
     else if (!strcasecmp(e->header_key, "icy-name")) h->name = e->header_value;
     else if (!strcasecmp(e->header_key, "content-type")) h->content_type = e->header_value;
+    else if (!strcasecmp(e->header_key, "location")) h->location = e->header_value;
     return ESP_OK;
 }
 
@@ -184,11 +185,23 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
         length = esp_http_client_fetch_headers(c);
         code = esp_http_client_get_status_code(c);
         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-            esp_http_client_set_redirection(c);  // resolves relative Location headers too
-            static char next[2048];  // tracking redirect URLs run to 500+ characters
-            esp_http_client_get_url(c, next, sizeof next);
-            ESP_LOGI(TAG, "redirect %d -> %s", code, next);
-            url = next;
+            // esp_http_client_get_url() drops the ?query, and signed audio links (?secure=...) then answer 403, so use the
+            // Location header itself: absolute as is, "/path" on the current origin.
+            // ponytail: a path-relative Location ("next.mp3") still goes through get_url (no query).
+            std::string next = h.location;
+            if (next.rfind("/", 0) == 0 && next.rfind("//", 0) != 0) {
+                const size_t host = url.find("://");
+                const size_t slash = host == std::string::npos ? host : url.find('/', host + 3);
+                next = slash == std::string::npos ? std::string() : url.substr(0, slash) + next;
+            }
+            if (next.rfind("http", 0) != 0) {
+                esp_http_client_set_redirection(c);
+                static char fallback[2048];  // tracking redirect URLs run to 500+ characters
+                esp_http_client_get_url(c, fallback, sizeof fallback);
+                next = fallback;
+            }
+            ESP_LOGI(TAG, "redirect %d -> %s", code, next.c_str());
+            url = std::move(next);
             close_client(c);
             continue;
         }
