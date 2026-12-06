@@ -141,6 +141,7 @@ void screensaver_now();  // start the configured screensaver without waiting for
 bool screensaver_on();
 lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 lv_obj_t *nasa_saver_open();  // the same screen, a NASA photo slideshow
+lv_obj_t *vu_saver_open();    // the Player's visualizer full screen, with what plays and the time
 void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)
 bool screen_blank();   // the backlight is off: skip redraws nobody sees
 lv_obj_t *cfg_open();

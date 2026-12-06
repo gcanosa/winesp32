@@ -193,7 +193,7 @@ float s_vu[2], s_vu_peak[2], s_vu_pv[2];
 float s_needle[2], s_needle_v[2];  // needle position on the scale (0..1) and its speed
 int8_t s_wave[app::SCOPE_POINTS];
 int s_vis;
-lv_obj_t *s_spectrum;
+std::vector<lv_obj_t *> s_spectra;  // the Player's, and the VU screensaver's while it runs
 
 // Fast rise, slow fall, and a peak marker that hangs and then drops: the same for bars and VU meters.
 bool settle(float target, float &lvl, float &peak, float &pv)
@@ -228,26 +228,42 @@ bool swing(float target, float &x, float &v)
     return x > 0 || v != 0;
 }
 
+constexpr uint32_t VIS_TICK_MS = 33;
+void invalidate_needles(const float from[2]);  // settle() and swing() advance one tick per step
+
 void spectrum_tick(lv_timer_t *)
 {
-    if (!s_spectrum || screen_blank()) return;
+    // Steps by the time gone, not one per call: a big redraw (the VU screensaver) runs this timer late, and one step
+    // per call slowed the needles and falling bars down with the frame rate.
+    static uint32_t last, owed;
+    const uint32_t now = lv_tick_get();
+    owed = std::min<uint32_t>(owed + now - last, 6 * VIS_TICK_MS);  // after a pause or a blank screen: no leap
+    last = now;
+    if (s_spectra.empty() || screen_blank()) return;
     const audio::Status st = audio::status();
     if (st.state == audio::State::Paused) return;  // freeze, like the classic players
+    const int steps = int(owed / VIS_TICK_MS);
+    if (!steps) return;
+    owed %= VIS_TICK_MS;
     const audio::Levels lv = audio::levels();
     const bool live = st.state == audio::State::Playing;
-    bool moving = false, wave = false;
-    for (int i = 0; i < 16; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
-    bool vu = settle(live ? lv.vu_left / 255.0f : 0, s_vu[0], s_vu_peak[0], s_vu_pv[0]);
-    vu |= settle(live ? lv.vu_right / 255.0f : 0, s_vu[1], s_vu_peak[1], s_vu_pv[1]);
-    bool needle = false;
-    for (int ch = 0; ch < 2; ch++) needle |= swing(live ? needle_target(ch ? lv.vu_right : lv.vu_left) : 0, s_needle[ch], s_needle_v[ch]);
+    bool moving = false, wave = false, vu = false, needle = false;
+    const float drawn[2] = {s_needle[0], s_needle[1]};
+    for (int s = 0; s < steps; s++) {
+        for (int i = 0; i < 16; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
+        vu |= settle(live ? lv.vu_left / 255.0f : 0, s_vu[0], s_vu_peak[0], s_vu_pv[0]);
+        vu |= settle(live ? lv.vu_right / 255.0f : 0, s_vu[1], s_vu_peak[1], s_vu_pv[1]);
+        for (int ch = 0; ch < 2; ch++) needle |= swing(live ? needle_target(ch ? lv.vu_right : lv.vu_left) : 0, s_needle[ch], s_needle_v[ch]);
+    }
     for (int i = 0; i < app::SCOPE_POINTS; i++) wave |= (s_wave[i] = live ? lv.wave[i] : 0) != 0;
     if (s_vis == VIS_SCOPE) moving = wave;
     if (s_vis == VIS_VU) moving = vu;
     if (s_vis == VIS_NEEDLE) moving = needle;
     if (s_vis == VIS_OFF) moving = false;
     static bool was_moving = true;
-    if (moving || was_moving) lv_obj_invalidate(s_spectrum);
+    if (s_vis == VIS_NEEDLE) invalidate_needles(drawn);  // a full redraw of both faces held the needles back
+    else if (moving || was_moving)
+        for (lv_obj_t *o : s_spectra) lv_obj_invalidate(o);  // a no-op off the active screen
     was_moving = moving;
 }
 
@@ -349,33 +365,93 @@ void draw_vu(lv_layer_t *L, const lv_area_t &a, int W, int H)
 
 // Two analog VU meters side by side, L and R (a mono stream reads the same on both): backlit cream faces in a black
 // bezel, the scale linear in voltage like the real ones, a red zone above 0 VU and the needle on a pivot housing.
+// Drawn for the Player's 182 x 84 box and scaled by k to any other (the VU screensaver), centered in a taller one.
+// The layout, shared with spectrum_tick, which redraws only around the needles.
+struct NeedleGeom {
+    static constexpr float SWEEP = 0.8f;  // radians either side of straight up
+    lv_area_t a;
+    float k;
+    int gap, r, mw;  // r: scale radius around the pivot; mw: one meter's width
+    int K(float v) const { return std::max(1, int(std::lround(v * k))); }
+    NeedleGeom(const lv_area_t &box)
+        : a(box), k(std::min(lv_area_get_height(&box) / 84.f, lv_area_get_width(&box) / 182.f)), gap(K(4)), r(K(42)),
+          mw((lv_area_get_width(&box) - gap) / 2) {}
+    int x(int ch) const { return a.x1 + ch * (mw + gap); }
+    lv_point_t pivot(int ch) const
+    {
+        const int H = lv_area_get_height(&a);
+        return {x(ch) + mw / 2, a.y1 + H - K(6) - std::max(0, H - K(84)) / 2};
+    }
+    lv_point_t at(int ch, float pos, float radius) const  // scale position -> point at that radius
+    {
+        const lv_point_t c = pivot(ch);
+        const float t = (pos * 2 - 1) * SWEEP;
+        return {int32_t(std::lround(c.x + radius * std::sin(t))), int32_t(std::lround(c.y - radius * std::cos(t)))};
+    }
+    lv_area_t needle(int ch, float pos) const  // what the needle at pos covers, with room for its antialiasing
+    {
+        const lv_point_t p = at(ch, pos, K(4)), q = at(ch, pos, r + K(7));
+        const int m = K(1) + 2;
+        return {std::min(p.x, q.x) - m, std::min(p.y, q.y) - m, std::max(p.x, q.x) + m, std::max(p.y, q.y) + m};
+    }
+};
+
+// Only where each needle was and is now: the rest of the faces stays on screen.
+void invalidate_needles(const float from[2])
+{
+    for (lv_obj_t *o : s_spectra) {
+        lv_area_t box;
+        lv_obj_get_coords(o, &box);
+        const NeedleGeom g(box);
+        for (int ch = 0; ch < 2; ch++) {
+            if (from[ch] == s_needle[ch]) continue;
+            for (const float pos : {from[ch], s_needle[ch]}) {
+                const lv_area_t r = g.needle(ch, pos);
+                lv_obj_invalidate_area(o, &r);  // absolute coordinates, clipped to the object
+            }
+        }
+    }
+}
+
 void draw_needles(lv_layer_t *L, const lv_area_t &a, int W, int H)
 {
-    constexpr uint32_t FACE_TOP = 0xEADFB8, FACE_BOT = 0xC6B27C, INK = 0x1C1A16, RED = 0xC0281C;
-    constexpr int GAP = 4, R = 42;    // R: scale radius around the pivot
-    constexpr float SWEEP = 0.8f;     // radians either side of straight up
-    constexpr struct { int db; const char *text; } MARKS[] = {{-20, "20"}, {-10, nullptr}, {-7, "7"}, {-5, nullptr},
-        {-3, "3"}, {-2, nullptr}, {-1, nullptr}, {0, "0"}, {1, nullptr}, {2, nullptr}, {3, "3"}};
-    const int mw = (W - GAP) / 2;
-    const auto text = [L](int x1, int y1, int x2, int y2, const char *t, uint32_t c, lv_text_align_t align) {
+    constexpr uint32_t FACE_TOP = 0xEADFB8, FACE_BOT = 0xC6B27C, INK = 0x1C1A16, RED = 0xC0281C, HOUSING = 0x24242C;
+    constexpr float SWEEP = NeedleGeom::SWEEP;
+    const NeedleGeom g(a);
+    const auto K = [&g](float v) { return g.K(v); };
+    const int R = g.r, mw = g.mw;
+    // Big (the screensaver): every dB step numbered, the % modulation scale under the arc (linear in voltage like the
+    // needle: 100 % = 0 VU), - and + at the ends, VU in the middle and a wide housing over the pivot, like a deck's
+    // meter. The Player's 89 x 84 faces keep the sparse scale: more would not read.
+    const bool big = g.k >= 2;
+    const lv_font_t *font = big ? FONT_BIG : FONT_SMALL;
+    const int lh = lv_font_get_line_height(font);
+    const lv_font_t *scale_font = big ? FONT_UI : FONT_SMALL, *pct_font = FONT_SMALL;  // plain: 16 px numbers crowded
+    constexpr struct { int db; const char *text, *big; } MARKS[] = {{-20, "20", "20"}, {-10, nullptr, "10"},
+        {-7, "7", "7"}, {-5, nullptr, "5"}, {-3, "3", "3"}, {-2, nullptr, "2"}, {-1, nullptr, "1"}, {0, "0", "0"},
+        {1, nullptr, "1"}, {2, nullptr, "2"}, {3, "3", "3"}};
+    constexpr struct { int pct; const char *text; } PERCENT[] = {{0, "0"}, {30, "30"}, {50, "50"}, {70, "70"}, {100, "100"}};
+    const auto text = [L](int x1, int y1, int x2, int y2, const char *t, uint32_t c, lv_text_align_t align,
+                          const lv_font_t *f) {
         lv_draw_label_dsc_t d;
         lv_draw_label_dsc_init(&d);
         d.color = rgb(c);
-        d.font = FONT_SMALL;
+        d.font = f;
         d.text = t;
         d.align = align;
         const lv_area_t r = {x1, y1, x2, y2};
         lv_draw_label(L, &d, &r);
     };
+    const auto centered = [&](lv_point_t p, const char *t, uint32_t c, const lv_font_t *f) {  // centered on p
+        const int h = lv_font_get_line_height(f);
+        text(p.x - K(12), p.y - h / 2 - 1, p.x + K(12), p.y + h / 2 + 1, t, c, LV_TEXT_ALIGN_CENTER, f);
+    };
     for (int ch = 0; ch < 2; ch++) {
-        const int x = a.x1 + ch * (mw + GAP), cx = x + mw / 2, cy = a.y1 + H - 6;
+        const int x = g.x(ch), cx = g.pivot(ch).x, cy = g.pivot(ch).y;
         fill(L, x, a.y1, mw, H, EDGE);
         grad_rect(L, x + 1, a.y1 + 1, mw - 2, H - 2, FACE_TOP, FACE_BOT);
         fill(L, x + 1, a.y1 + 1, mw - 2, 1, lerp(FACE_TOP, EDGE, 0.5f));  // the face sits recessed under the bezel
-        const auto at = [&](float pos, float r) {  // scale position -> point at radius r
-            const float t = (pos * 2 - 1) * SWEEP;
-            return lv_point_t{int32_t(std::lround(cx + r * std::sin(t))), int32_t(std::lround(cy - r * std::cos(t)))};
-        };
+        const auto at = [&](float pos, float r) { return g.at(ch, pos, r); };
         const auto arc = [&](float from, float to, int r, int w, uint32_t c) {
             lv_draw_arc_dsc_t d;
             lv_draw_arc_dsc_init(&d);
@@ -396,21 +472,46 @@ void draw_needles(lv_layer_t *L, const lv_area_t &a, int W, int H)
             d.color = rgb(c);
             lv_draw_line(L, &d);
         };
-        arc(needle_pos(-20), needle_pos(0), R, 1, INK);
-        arc(needle_pos(0), 1, R + 3, 3, RED);
+        if (big) {
+            arc(0, needle_pos(0), R, K(2), INK);  // thick, from no signal on the left
+            arc(needle_pos(0), 1.04f, R, K(2), RED);
+            for (const auto &m : PERCENT) {
+                const float p = m.pct / 100.f * needle_pos(0);
+                line(at(p, R), at(p, R - K(4)), K(0.8f), INK);
+                centered(at(p, R - K(11)), m.text, INK, pct_font);
+            }
+            centered(at(-0.15f, R - K(11)), "%", INK, pct_font);
+            centered(at(-0.06f, R), "-", INK, scale_font);  // at the ends of the arc, clear of the numbers
+            centered(at(1.09f, R), "+", RED, scale_font);
+        } else {
+            arc(needle_pos(-20), needle_pos(0), R, K(1), INK);
+            arc(needle_pos(0), 1, R + K(3), K(3), RED);
+        }
         for (const auto &m : MARKS) {
             const float p = needle_pos(float(m.db));
             const uint32_t c = m.db > 0 ? RED : INK;
-            line(at(p, R), at(p, R + (m.text ? 6 : 4)), 1, c);
-            if (!m.text) continue;
-            const lv_point_t t = at(p, R + 12);
-            text(t.x - 8, t.y - 6, t.x + 8, t.y + 6, m.text, c, LV_TEXT_ALIGN_CENTER);
+            const char *label = big ? m.big : m.text;
+            line(at(p, R), at(p, R + K(label ? 6 : 4)), K(1), c);
+            if (label) centered(at(p, R + K(big ? 10 : 12)), label, c, scale_font);
         }
-        text(x + 4, a.y1 + 3, x + 30, a.y1 + 15, "VU", INK, LV_TEXT_ALIGN_LEFT);
-        text(x + mw - 20, a.y1 + 3, x + mw - 5, a.y1 + 15, ch ? "R" : "L", INK, LV_TEXT_ALIGN_RIGHT);
-        line(at(s_needle[ch], 4), at(s_needle[ch], R + 7), 1, INK);
-        fill(L, cx - 9, cy - 1, 18, a.y1 + H - cy, EDGE);  // pivot housing, a steel lip on top
-        fill(L, cx - 8, cy - 1, 16, 1, BTN_HI);
+        if (big) {  // bold: twice, a pixel apart
+            for (int dx = 0; dx < 2; dx++)
+                text(cx - K(20) + dx, cy - R * 2 / 5 - lh, cx + K(20) + dx, cy - R * 2 / 5, "VU", INK, LV_TEXT_ALIGN_CENTER, font);
+        } else {
+            text(x + K(4), a.y1 + K(3), x + K(30), a.y1 + K(3) + lh, "VU", INK, LV_TEXT_ALIGN_LEFT, font);
+        }
+        text(x + mw - K(20), a.y1 + K(3), x + mw - K(5), a.y1 + K(3) + lh, ch ? "R" : "L", INK, LV_TEXT_ALIGN_RIGHT, font);
+        line(at(s_needle[ch], K(4)), at(s_needle[ch], R + K(7)), K(1), INK);
+        if (big) {  // a trapezoid over the pivot, row by row, a steel lip on top
+            const int top = cy - K(8), bottom = a.y1 + H - 1;
+            for (int y = top; y < bottom; y++) {
+                const int half = K(15) + (K(25) - K(15)) * (y - top) / std::max(1, bottom - top);
+                fill(L, cx - half, y, 2 * half, 1, y == top ? BTN_HI : HOUSING);
+            }
+        } else {
+            fill(L, cx - K(9), cy - 1, K(18), a.y1 + H - cy, EDGE);  // pivot housing, a steel lip on top
+            fill(L, cx - K(8), cy - 1, K(16), 1, BTN_HI);
+        }
     }
 }
 
@@ -923,24 +1024,27 @@ void sprite_set(lv_obj_t *obj, art::Icon icon)
 
 lv_obj_t *spectrum(lv_obj_t *parent, int x, int y, int w, int h)
 {
-    s_spectrum = canvas_obj(parent, w, h);
-    lv_obj_set_pos(s_spectrum, x, y);
+    lv_obj_t *o = canvas_obj(parent, w, h);
+    s_spectra.push_back(o);
+    lv_obj_set_pos(o, x, y);
     // Opaque: its 30 fps redraws start here instead of repainting the LCD panel underneath first.
-    lv_obj_set_style_bg_opa(s_spectrum, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(s_spectrum, rgb(LCD), 0);
-    lv_obj_add_event_cb(s_spectrum, draw_spectrum, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(o, rgb(LCD), 0);
+    lv_obj_add_event_cb(o, draw_spectrum, LV_EVENT_DRAW_MAIN, nullptr);
     s_vis = settings::get().visualizer % VIS_COUNT;
-    lv_obj_set_clickable(s_spectrum, true);
-    lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) {
+    lv_obj_set_clickable(o, true);
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
         const int at = int(std::find(std::begin(VIS_ORDER), std::end(VIS_ORDER), s_vis) - std::begin(VIS_ORDER));
         s_vis = VIS_ORDER[(at + 1) % VIS_COUNT];
         settings::update([](settings::Settings &st) { st.visualizer = s_vis; });
-        lv_obj_invalidate(s_spectrum);
+        lv_obj_invalidate(lv_event_get_target_obj(e));
     }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(s_spectrum, [](lv_event_t *) { s_spectrum = nullptr; }, LV_EVENT_DELETE, nullptr);
-    static lv_timer_t *timer = lv_timer_create(spectrum_tick, 33, nullptr);
+    lv_obj_add_event_cb(o, [](lv_event_t *e) {
+        std::erase(s_spectra, lv_event_get_target_obj(e));
+    }, LV_EVENT_DELETE, nullptr);
+    static lv_timer_t *timer = lv_timer_create(spectrum_tick, VIS_TICK_MS, nullptr);
     (void)timer;
-    return s_spectrum;
+    return o;
 }
 
 void style_keyboard(lv_obj_t *kb)

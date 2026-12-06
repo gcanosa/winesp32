@@ -7,6 +7,7 @@
 #include <csetjmp>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "nasa_logic.h"
 #include "net.h"
 #include "settings.h"
+#include "timekeep.h"
 #include "ui_internal.h"
 
 namespace ui {
@@ -678,6 +680,74 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
     case K::Stars: stars::start(), s_frame = lv_timer_create([](lv_timer_t *) { stars::frame(); }, 60, nullptr); break;
     default: rain::start(), s_frame = lv_timer_create([](lv_timer_t *) { rain::frame(); }, 70, nullptr); break;
     }
+    return scr;
+}
+
+// ------------------------------------------------------------------------------------------------ VU meter
+// The Player's visualizer, whichever is picked there, over most of the screen (no canvas: it draws itself). Bottom
+// right, what plays: the station on one line, the stream's "artist - song" under it; bottom left, a dim clock.
+namespace {
+
+lv_obj_t *s_vu_name, *s_vu_song, *s_vu_time;
+lv_timer_t *s_vu_timer;
+
+void set_text(lv_obj_t *l, const std::string &t)
+{
+    if (t != lv_label_get_text(l)) lv_label_set_text(l, t.c_str());  // the same text would still redraw it
+}
+
+void vu_update(lv_timer_t *)
+{
+    const audio::Status st = audio::status();
+    using S = audio::State;
+    const bool playing = st.state != S::Stopped && st.state != S::Paused && st.state != S::Error;
+    const media::Now n = media::now();
+    set_text(s_vu_name, n.title);
+    set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
+    char clock[12] = "--:--";
+    if (timekeep::valid()) {
+        const time_t t = time(nullptr);
+        tm now;
+        localtime_r(&t, &now);
+        if (settings::get().clock_24h) snprintf(clock, sizeof clock, "%02d:%02d", now.tm_hour, now.tm_min);
+        else snprintf(clock, sizeof clock, "%d:%02d %s", (now.tm_hour + 11) % 12 + 1, now.tm_min, now.tm_hour < 12 ? "AM" : "PM");
+    }
+    set_text(s_vu_time, clock);
+}
+
+lv_obj_t *vu_label(lv_obj_t *scr, const lv_font_t *font, uint32_t color, int width)
+{
+    lv_obj_t *l = lv_label_create(scr);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_style_text_color(l, rgb(color), 0);
+    lv_label_set_text(l, "");
+    if (width) {  // right-aligned, scrolling round when it doesn't fit: the whole name, never cut
+        lv_obj_set_width(l, width);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    }
+    return l;
+}
+
+}  // namespace
+
+lv_obj_t *vu_saver_open()
+{
+    constexpr int TEXT_W = W - 96;  // what the clock leaves
+    lv_obj_t *scr = lv_obj_create(nullptr);
+    lv_obj_remove_style_all(scr);
+    lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(spectrum(scr, 8, 8, W - 16, 258), false);  // a tap wakes, not cycles
+    s_vu_name = vu_label(scr, FONT_BIG, GREEN, TEXT_W);
+    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_RIGHT, -8, -24);
+    s_vu_song = vu_label(scr, FONT_UI, LABEL, TEXT_W);
+    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    s_vu_time = vu_label(scr, FONT_SMALL, BEV_HI, 0);
+    lv_obj_align(s_vu_time, LV_ALIGN_BOTTOM_LEFT, 8, -6);
+    vu_update(nullptr);
+    s_vu_timer = lv_timer_create(vu_update, 1000, nullptr);
+    lv_obj_add_event_cb(scr, [](lv_event_t *) { lv_timer_delete(s_vu_timer); }, LV_EVENT_DELETE, nullptr);
     return scr;
 }
 

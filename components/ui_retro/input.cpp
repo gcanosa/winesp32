@@ -226,11 +226,17 @@ void idle_tick(lv_timer_t *)
 void screensaver_now()
 {
     if (s_saver || clock_ringing()) return;
-    const settings::Settings conf = settings::get();
+    settings::Settings conf = settings::get();
+    const audio::State st = audio::status().state;
+    if (conf.screensaver_mode == settings::SaverMode::Vu &&
+        (st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error))
+        conf.screensaver_mode = settings::SaverMode::Clock;  // still meters say nothing: the clock instead
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
-    if (conf.screensaver_mode == settings::SaverMode::Computer || conf.screensaver_mode == settings::SaverMode::Nasa) {
+    if (conf.screensaver_mode == settings::SaverMode::Computer || conf.screensaver_mode == settings::SaverMode::Nasa ||
+        conf.screensaver_mode == settings::SaverMode::Vu) {
         nav(Page::Player);  // closes any open submenu; waking lands here
         lv_obj_t *scr = conf.screensaver_mode == settings::SaverMode::Nasa ? nasa_saver_open()
+                        : conf.screensaver_mode == settings::SaverMode::Vu ? vu_saver_open()
                                                                             : computer_saver_open(conf.screensaver_computer);
         if (!scr) return start_saver(true);  // no PSRAM to spare: blank instead
         start_saver(false);
