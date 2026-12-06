@@ -771,7 +771,10 @@ lv_obj_t *vu_saver_open()
 namespace {
 namespace cover {
 
-constexpr int PX = app::ART_COVER_PX, PANEL_W = W - PX, TEXT_X = 12, TEXT_W = PANEL_W - 2 * TEXT_X;
+// The panel starts where the cover ends, but the cover dissolves into it over SCRIM_W pixels (stripes of rising
+// opacity) and the text starts well inside that fade, so it gets about 30% more width than a panel of its own.
+constexpr int PX = app::ART_COVER_PX, PANEL_W = W - PX, SCRIM_X = 224, STRIPE = 3, STRIPES = (PX - SCRIM_X) / STRIPE,
+              TEXT_X = 288, TEXT_W = W - TEXT_X - 14;
 
 struct Cover {
     uint16_t *px = nullptr;  // PSRAM
@@ -793,6 +796,7 @@ struct Lines {
 };
 
 uint32_t s_session;  // changes when the saver opens or closes
+lv_obj_t *s_stripes[STRIPES];
 lv_obj_t *s_scr, *s_panel, *s_img, *s_old, *s_rule, *s_src, *s_artist, *s_song, *s_time, *s_track, *s_fill;
 lv_timer_t *s_timer;
 Cover *s_cur, *s_old_cover, *s_in;  // on screen / fading out / arrived, not shown yet
@@ -827,6 +831,10 @@ void apply(const Palette &p)
 {
     lv_obj_set_style_bg_color(s_panel, rgb(p.top), 0);
     lv_obj_set_style_bg_grad_color(s_panel, rgb(p.bottom), 0);
+    for (lv_obj_t *o : s_stripes) {
+        lv_obj_set_style_bg_color(o, rgb(p.top), 0);
+        lv_obj_set_style_bg_grad_color(o, rgb(p.bottom), 0);
+    }
     lv_obj_set_style_bg_color(s_rule, rgb(p.accent), 0);
     lv_obj_set_style_bg_color(s_fill, rgb(p.accent), 0);
     lv_obj_set_style_bg_color(s_track, rgb(scale(p.accent, 0.22f)), 0);
@@ -982,6 +990,7 @@ void swap_in()
         s_img = lv_image_create(s_scr);  // on top of the old one; the panel is beside it, not under
         lv_image_set_src(s_img, &c->dsc);
         lv_obj_set_pos(s_img, 0, 0);
+        lv_obj_move_to_index(s_img, 1);  // just above the placeholder: the fade and the text stay over it
         lv_obj_set_style_image_opa(s_img, 0, 0);
     }
     if (!s_old && !s_img) return apply(s_to);  // the placeholder, again
@@ -1091,37 +1100,38 @@ lv_obj_t *art_saver_open()
     lv_obj_set_scrollable(s_scr, false);
     placeholder(s_scr);
 
+    for (int i = 0; i < STRIPES; i++) {  // the cover's right edge dissolving into the panel (smoothstep, to nearly opaque)
+        const float t = (i + 0.5f) / STRIPES;
+        lv_obj_t *o = s_stripes[i] = lv_obj_create(s_scr);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_pos(o, SCRIM_X + i * STRIPE, 0);
+        lv_obj_set_size(o, STRIPE, H);
+        lv_obj_set_style_bg_opa(o, lv_opa_t(245 * t * t * (3 - 2 * t)), 0);
+        lv_obj_set_style_bg_grad_dir(o, LV_GRAD_DIR_VER, 0);
+    }
     s_panel = lv_obj_create(s_scr);
     lv_obj_remove_style_all(s_panel);
     lv_obj_set_pos(s_panel, PX, 0);
     lv_obj_set_size(s_panel, PANEL_W, H);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_grad_dir(s_panel, LV_GRAD_DIR_VER, 0);
-    s_src = lv_label_create(s_panel);
+    s_src = lv_label_create(s_scr);
     lv_obj_set_style_text_font(s_src, FONT_SMALL, 0);
     lv_obj_set_width(s_src, TEXT_W);
     lv_label_set_long_mode(s_src, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_pos(s_src, TEXT_X, 12);
-    s_artist = text(s_panel, FONT_BIG);
-    s_rule = lv_obj_create(s_panel);
+    s_artist = text(s_scr, FONT_BIG);
+    s_rule = lv_obj_create(s_scr);
     lv_obj_remove_style_all(s_rule);
     lv_obj_set_size(s_rule, 28, 3);
     lv_obj_set_style_bg_opa(s_rule, LV_OPA_COVER, 0);
-    s_song = text(s_panel, FONT_UI);
-    s_track = bar(s_panel, TEXT_W);
-    s_fill = bar(s_panel, 0);
-    s_time = lv_label_create(s_panel);
+    s_song = text(s_scr, FONT_UI);
+    s_track = bar(s_scr, TEXT_W);
+    s_fill = bar(s_scr, 0);
+    s_time = lv_label_create(s_scr);
     lv_obj_set_style_text_font(s_time, FONT_SMALL, 0);
     lv_obj_set_pos(s_time, TEXT_X, H - 20);
     lv_label_set_text(s_time, "");
-    for (int i = 0; i < 4; i++) {  // a soft shadow where the cover ends
-        lv_obj_t *o = lv_obj_create(s_scr);
-        lv_obj_remove_style_all(o);
-        lv_obj_set_pos(o, PX + i * 2, 0);
-        lv_obj_set_size(o, 2, H);
-        lv_obj_set_style_bg_opa(o, lv_opa_t(110 - i * 28), 0);
-        lv_obj_set_style_bg_color(o, lv_color_black(), 0);
-    }
     apply(palette_for(nullptr));
     lv_obj_set_hidden(s_track, true);
     lv_obj_set_hidden(s_fill, true);
