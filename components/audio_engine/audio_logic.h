@@ -43,6 +43,11 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url);
 // seeking starts counting audio after it: a tag with cover art can hold seconds' worth of bytes.
 size_t id3v2_size(const uint8_t *p, size_t n);
 
+// "Artist - Title" from the TPE1 / TIT2 frames of an ID3v2.3 or 2.4 tag at p (the title alone without an artist, ""
+// without a title or a tag). Reads only what is in p[0..n), so frames after cover art in a big tag are missed. Text
+// may be Latin-1, UTF-16 or UTF-8; the result is UTF-8.
+std::string id3v2_title(const uint8_t *p, size_t n);
+
 // "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song".
 std::string icy_stream_title(std::string_view meta);
 

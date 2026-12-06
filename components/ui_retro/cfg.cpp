@@ -61,6 +61,56 @@ void range(lv_obj_t *parent, int min, int max, int value, void (*changed)(int))
 
 template <typename F> void set(F change) { settings::update(change); }
 
+// The board's own AP, readable from across the desk: a Wi-Fi QR code to join with a phone camera, and the name,
+// password (1.5x the big font) and address to type by hand. A tap anywhere closes it.
+void show_ap_password()
+{
+    const std::string pw = wifi::ap_password();
+    lv_obj_t *bg = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(bg);
+    lv_obj_set_size(bg, 480, 320);
+    lv_obj_set_clickable(bg, true);
+    lv_obj_add_event_cb(bg, [](lv_event_t *e) { lv_obj_delete_async(lv_event_get_target_obj(e)); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *p = panel(bg, 10, 28, 460, 264, Bevel::Raised, 2);
+    lv_obj_set_clickable(p, false);  // taps on the box fall through to the background too
+    lv_obj_align(label(p, "Board Wi-Fi", AMBER), LV_ALIGN_TOP_MID, 0, 8);
+
+    // ponytail: no escaping of ; , : \ " in the code: the SSID is fixed and the password alphabet has none of them
+    const std::string join = std::string("WIFI:T:WPA;S:") + app::FALLBACK_AP_SSID + ";P:" + pw + ";;";
+    lv_obj_t *qr = lv_qrcode_create(p);
+    lv_qrcode_set_size(qr, 132);  // a 29-module code at 4 px a module, with a white edge
+    lv_qrcode_set_dark_color(qr, lv_color_black());
+    lv_qrcode_set_light_color(qr, lv_color_white());
+    lv_qrcode_update(qr, join.data(), uint32_t(join.size()));
+    lv_obj_set_pos(qr, 16, 40);
+    lv_obj_t *scan = label(p, "Scan to join", LABEL, FONT_SMALL);
+    lv_obj_set_width(scan, 132);
+    lv_obj_set_style_text_align(scan, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(scan, 16, 178);
+
+    const auto item = [p](const char *key, const char *value, int y, uint32_t color) {
+        lv_obj_set_pos(label(p, key, LABEL, FONT_SMALL), 168, y);
+        lv_obj_t *v = lv_label_create(p);  // a name, a password and an address: never translated
+        lv_label_set_text(v, value);
+        lv_obj_set_style_text_font(v, FONT_BIG, 0);
+        lv_obj_set_style_text_color(v, rgb(color), 0);
+        lv_obj_set_pos(v, 168, y + 14);
+        return v;
+    };
+    item("NETWORK", app::FALLBACK_AP_SSID, 40, GREEN);
+    lv_obj_t *big = item("PASSWORD", pw.c_str(), 86, WHITE);
+    lv_obj_set_style_transform_scale(big, 384, 0);  // 1.5x: 8 characters, 192 px, growing right and down
+    lv_obj_set_style_transform_pivot_x(big, 0, 0);
+    lv_obj_set_style_transform_pivot_y(big, 0, 0);
+    item("THEN OPEN", app::AP_ADDRESS, 144, GREEN);
+
+    lv_obj_t *note = label(p, "The board opens this network when no Wi-Fi works. Tap to close.", LABEL, FONT_SMALL);
+    lv_obj_set_width(note, 420);
+    lv_label_set_long_mode(note, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(note, LV_ALIGN_BOTTOM_MID, 0, -10);
+}
+
 void tab_wifi(const settings::Settings &)
 {
     lv_obj_t *st = row("STATUS");
@@ -71,6 +121,10 @@ void tab_wifi(const settings::Settings &)
     lv_obj_add_event_cb(button(net, "Scan & connect...", 130, 20, FONT_SMALL), [](lv_event_t *) { open_wifi_setup(); },
                         LV_EVENT_CLICKED, nullptr);
     label(row("NOTE"), "Credentials stay in flash, never on the SD card", LABEL, FONT_SMALL);
+    lv_obj_t *ap = row("BOARD AP");  // its own network: no Wi-Fi saved, or none reachable for 3 min
+    lv_obj_add_event_cb(button(ap, "Show password", 130, 20, FONT_SMALL), [](lv_event_t *) { show_ap_password(); },
+                        LV_EVENT_CLICKED, nullptr);
+    label(ap, app::FALLBACK_AP_SSID, LABEL, FONT_SMALL);
     lv_obj_add_event_cb(button(row("WEB LOGIN"), "Reset passwords", 130, 20, FONT_SMALL), [](lv_event_t *) {
         ask("Reset web login?", tr("The Web Console opens without a password until a new one is set. The device restarts."),
             "Reset", "Cancel", [] {

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <ctime>
+#include <dirent.h>
 #include <mutex>
 #include <set>
 
@@ -35,6 +36,7 @@ std::vector<Podcast> s_podcasts;
 ResumeDb s_db;
 Now s_now;
 std::vector<Episode> s_episodes;  // the list the current episode was started from
+std::vector<std::string> s_tracks;  // the card files the current track was started with (names in s_now.folder)
 std::atomic<uint8_t> s_dirty;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_save_queued;
@@ -124,6 +126,11 @@ void watch_station(const audio::Status &st)
     if (next >= 0) net::post([next] { play_station_at(next, true); });
 }
 
+std::string track_url(const Now &n)
+{
+    return n.track >= 0 && n.track < int(s_tracks.size()) ? "file:" + n.folder + "/" + s_tracks[n.track] : "";
+}
+
 void tick(void *)
 {
     static uint32_t n;
@@ -133,6 +140,10 @@ void tick(void *)
     const bool playing = st.state == audio::State::Playing;
     if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
     watch_station(st);
+    // A track played to its end: the next one in its folder, stopping after the last. Once only: the next track
+    // changes s_now, so the old one's "ended" no longer matches.
+    if (s_now.mode == Mode::Music && st.ended && st.url == track_url(s_now) && s_now.track + 1 < int(s_tracks.size()))
+        play_track(s_now.folder, s_tracks, s_now.track + 1);
 }
 
 void set_now_station(int index)
@@ -449,10 +460,65 @@ void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int in
     audio::play(url, start);
 }
 
+std::vector<DirEntry> list_folder(const std::string &path)
+{
+    std::vector<DirEntry> out;
+    DIR *d = opendir(path.c_str());
+    if (!d) return out;
+    while (const dirent *e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name.empty() || name[0] == '.' || name == "System Volume Information") continue;
+        const bool folder = e->d_type == DT_DIR;
+        if (folder ? path + "/" + name == app::SETTINGS_DIR : !is_music_file(name)) continue;
+        out.push_back({name, folder});
+        if (out.size() >= size_t(app::MUSIC_MAX_ENTRIES)) break;
+    }
+    closedir(d);
+    sort_folder(out);
+    return out;
+}
+
+void play_track(const std::string &folder, const std::vector<std::string> &files, int index)
+{
+    if (index < 0 || index >= int(files.size())) return;
+    std::string url;
+    {
+        std::lock_guard lock(s_mutex);
+        remember_position(audio::status());
+        s_tracks = files;
+        s_now = {};
+        s_now.mode = Mode::Music;
+        s_now.folder = folder;
+        s_now.track = index;
+        s_now.title = track_title(files[index]);
+        s_now.subtitle = folder == app::SD_MOUNT ? "SD" : compose_accents(folder.substr(folder.rfind('/') + 1));
+        s_revision++;
+        url = track_url(s_now);
+    }
+    audio::play(url);
+}
+
+std::string display_name(const std::string &name, bool folder) { return folder ? compose_accents(name) : track_title(name); }
+
+std::string music_path(const std::string &folder, const std::string &name)
+{
+    return music_upload_path(app::SD_MOUNT, folder, name);
+}
+
+std::vector<std::string> tracks()
+{
+    std::lock_guard lock(s_mutex);
+    return s_tracks;
+}
+
 void next()
 {
     Now n = now();
     if (n.mode == Mode::Radio) return play_station(n.station + 1);
+    if (n.mode == Mode::Music) {  // round the folder
+        const std::vector<std::string> list = tracks();
+        return play_track(n.folder, list, list.empty() ? 0 : (n.track + 1) % int(list.size()));
+    }
     play_episode(n.podcast, episodes(), std::min(n.episode_index + 1, int(episodes().size()) - 1));
 }
 
@@ -460,6 +526,10 @@ void prev()
 {
     Now n = now();
     if (n.mode == Mode::Radio) return play_station(n.station - 1);
+    if (n.mode == Mode::Music) {
+        const std::vector<std::string> list = tracks();
+        return play_track(n.folder, list, list.empty() ? 0 : (n.track + int(list.size()) - 1) % int(list.size()));
+    }
     play_episode(n.podcast, episodes(), std::max(n.episode_index - 1, 0));
 }
 
@@ -472,6 +542,7 @@ void play_pause()
     case audio::State::Error: {
         const Now n = now();
         if (n.mode == Mode::Podcast && n.episode_index >= 0) return play_episode(n.podcast, episodes(), n.episode_index);
+        if (n.mode == Mode::Music) return play_track(n.folder, tracks(), n.track);
         return play_station(std::max(0, n.station));
     }
     default: {

@@ -1,6 +1,7 @@
-// PL (playlist: favorites, stations, saved podcasts, Browse the radio-browser.info directory) and POD (podcast search, feeds, episodes) submenus, plus the
+// PL (playlist: favorites, stations, saved podcasts, Browse the radio-browser.info directory, Music on the SD card) and POD (podcast search, feeds, episodes) submenus, plus the
 // Diagnostics screen used for board bring-up. Network work (search, RSS) runs as net jobs; results come back
 // under the LVGL lock and are dropped if the screen was closed or moved on meanwhile (s_gen).
+#include <cctype>
 #include <cstdio>
 #include <functional>
 #include <iterator>
@@ -66,7 +67,7 @@ lv_obj_t *tab_bar(lv_obj_t *parent, std::initializer_list<const char *> names, i
 
 // ----------------------------------------------------------------------------------------------------- PL
 
-enum PlTab { FAVORITES, STATIONS, PODCASTS, BROWSE };
+enum PlTab { FAVORITES, STATIONS, PODCASTS, BROWSE, MUSIC };
 PlTab s_pl_tab = STATIONS;
 lv_obj_t *s_pl_scr, *s_pl_list, *s_pl_count, *s_pl_tabs, *s_pl_entry;
 lv_group_t *s_pl_group;
@@ -83,6 +84,70 @@ std::vector<media::Country> s_countries;     // fetched once per boot
 uint32_t s_qid;
 
 void pl_fill(int tab);
+
+// ---- Music: the SD card's folders and playable files, from its root down. The folder outlives the screen.
+std::string s_music_dir = app::SD_MOUNT;
+std::vector<media::DirEntry> s_music;  // what the tab shows of it
+
+void music_open(const std::string &dir)
+{
+    s_music_dir = dir;
+    if (s_pl_scr && !s_pl_entry) pl_fill(MUSIC);
+}
+
+std::string upper(std::string s)
+{
+    for (char &c : s) c = char(toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+int music_fill(lv_obj_t *&focus)
+{
+    if (!bsp::sd_mounted()) {
+        label(s_pl_list, "  No SD card.", AMBER, FONT_SMALL);
+        return 0;
+    }
+    // ponytail: read on the UI task, fine for a few hundred entries; a net-task job if big folders stall the screen
+    s_music = media::list_folder(s_music_dir);
+    if (s_music_dir != app::SD_MOUNT) {  // up a level
+        const std::string here = media::display_name(s_music_dir.substr(s_music_dir.rfind('/') + 1), true);
+        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + here).c_str(), "", false);
+        lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+        lv_obj_add_event_cb(r, [](lv_event_t *) {
+            later([] { music_open(s_music_dir.substr(0, s_music_dir.rfind('/'))); });
+        }, LV_EVENT_CLICKED, nullptr);
+        focus = r;
+    }
+    const media::Now now = media::now();
+    const std::vector<std::string> tracks = media::tracks();
+    const std::string playing = now.mode == media::Mode::Music && now.folder == s_music_dir && now.track >= 0 &&
+                                now.track < int(tracks.size()) ? tracks[now.track] : "";
+    int number = 0;
+    for (int i = 0; i < int(s_music.size()); i++) {
+        const media::DirEntry &e = s_music[i];
+        const bool current = !e.folder && e.name == playing;
+        lv_obj_t *r = e.folder ? list_row(s_pl_list, 0, (LV_SYMBOL_DIRECTORY "  " + media::display_name(e.name, true)).c_str(), "", false)
+                               : list_row(s_pl_list, ++number, media::display_name(e.name, false).c_str(),
+                                          upper(e.name.substr(e.name.rfind('.') + 1)).c_str(), current);
+        lv_obj_add_event_cb(r, [](lv_event_t *ev) {
+            const int i = int(uintptr_t(lv_event_get_user_data(ev)));
+            if (i >= int(s_music.size())) return;
+            if (s_music[i].folder) return later([name = s_music[i].name] { music_open(s_music_dir + "/" + name); });
+            std::vector<std::string> files;  // the folder's files are its playlist
+            int at = 0;
+            for (int k = 0; k < int(s_music.size()); k++) {
+                if (s_music[k].folder) continue;
+                if (k == i) at = int(files.size());
+                files.push_back(s_music[k].name);
+            }
+            media::play_track(s_music_dir, files, at);
+            later(back);
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (current || (!focus && i == 0)) focus = r;
+    }
+    if (s_music.empty()) label(s_pl_list, "  No music here: MP3, AAC, M4A, OGG and FLAC files show up, with their folders.", LABEL, FONT_SMALL);
+    return int(s_music.size());
+}
 
 void browse_show(BView v)
 {
@@ -343,7 +408,9 @@ void pl_fill(int tab)
     lv_obj_t *focus = nullptr;
     int count = 0;
     const media::Now now = media::now();
-    if (s_pl_tab == BROWSE) {
+    if (s_pl_tab == MUSIC) {
+        count = music_fill(focus);
+    } else if (s_pl_tab == BROWSE) {
         if (s_bview == BView::Home) browse_home(focus);
         else count = s_bview == BView::Countries ? browse_countries(focus) : browse_results(focus);
     } else if (s_pl_tab == PODCASTS) {
@@ -582,7 +649,7 @@ lv_obj_t *pl_open()
     s_pl_group = lv_group_create();
     titlebar(scr, "PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
-    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse"}, s_pl_tab, [](int tab) {
+    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse", LV_SYMBOL_SD_CARD " Music"}, s_pl_tab, [](int tab) {
         if (tab == BROWSE && s_pl_tab == BROWSE) s_bview = BView::Home;  // the lit tab goes back to the top
         pl_fill(tab);
     });
@@ -620,6 +687,14 @@ lv_obj_t *pod_open()
     }
     submenu_opened(scr, s_pod_group);
     return scr;
+}
+
+void pl_show_music()
+{
+    const media::Now now = media::now();
+    if (now.mode == media::Mode::Music) s_music_dir = now.folder;  // the folder playing
+    s_pl_tab = MUSIC;
+    nav(Page::PL);
 }
 
 void pod_show_podcast(int subscription)

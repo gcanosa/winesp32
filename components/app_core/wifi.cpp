@@ -12,9 +12,11 @@
 #include "esp_netif.h"
 #include "timekeep.h"
 #include "esp_timer.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 
 namespace wifi {
@@ -31,6 +33,8 @@ esp_timer_handle_t s_retry_timer;
 int s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
 std::atomic<int> s_last_reason;
 std::atomic<bool> s_scanning;  // a station can't scan while a connect attempt runs, so retries wait for the scan
+int64_t s_down_since;          // esp_timer us of the first failed attempt in a row, 0 while connected
+esp_err_t start_setup_ap();
 
 void set_state(State st, std::string ip = {})
 {
@@ -56,6 +60,10 @@ void on_event(void *, esp_event_base_t base, int32_t id, void *data)
         const auto *ev = static_cast<const wifi_event_sta_disconnected_t *>(data);
         if (ev->reason != WIFI_REASON_ASSOC_LEAVE) s_last_reason = ev->reason;  // ASSOC_LEAVE = our own disconnect()
         ESP_LOGW(TAG, "disconnected (%s), retry in %d ms", reason_text(ev->reason), s_backoff_ms);
+        // Out of reach for a while (moved house, router down): the AP too, so the Web Console and uploads still work.
+        const int64_t now = esp_timer_get_time();
+        if (!s_down_since) s_down_since = now;
+        if (status().state != State::SetupAP && now - s_down_since >= int64_t(app::WIFI_FALLBACK_AP_S) * 1000000) start_setup_ap();
         esp_timer_stop(s_retry_timer);
         if (!s_scanning) esp_timer_start_once(s_retry_timer, uint64_t(s_backoff_ms) * 1000);
         s_backoff_ms = std::min(s_backoff_ms * 2, app::WIFI_RECONNECT_MAX_MS);
@@ -66,6 +74,7 @@ void on_event(void *, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGI(TAG, "connected, IP %s", ip);
         s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
         s_last_reason = 0;
+        s_down_since = 0;
         wifi_mode_t mode;
         if (esp_wifi_get_mode(&mode) == ESP_OK && mode == WIFI_MODE_APSTA) esp_wifi_set_mode(WIFI_MODE_STA);  // setup done
         set_state(State::Connected, ip);
@@ -81,12 +90,14 @@ esp_err_t start_setup_ap()
     memcpy(ap.ap.ssid, app::FALLBACK_AP_SSID, n);
     ap.ap.ssid_len = uint8_t(n);
     ap.ap.channel = 1;
-    ap.ap.authmode = WIFI_AUTH_OPEN;
+    const std::string pw = ap_password();
+    memcpy(ap.ap.password, pw.data(), pw.size());
+    ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap.ap.max_connection = 4;
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_APSTA), TAG, "APSTA mode");  // STA side stays up for scanning
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_AP, &ap), TAG, "AP config");
-    set_state(State::SetupAP, "192.168.4.1");
-    ESP_LOGW(TAG, "no saved network: setup AP \"%s\" at http://192.168.4.1", app::FALLBACK_AP_SSID);
+    set_state(State::SetupAP, app::AP_ADDRESS);
+    ESP_LOGW(TAG, "setup AP \"%s\" at http://%s (password on the device: CFG > Wi-Fi)", app::FALLBACK_AP_SSID, app::AP_ADDRESS);
     return ESP_OK;
 }
 
@@ -119,10 +130,31 @@ esp_err_t init()
         strncpy(reinterpret_cast<char *>(cfg.sta.password), CONFIG_WINESP_WIFI_PASSWORD, sizeof cfg.sta.password);
         ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "default STA config");
     }
+    ap_password();
     if (saved_ssid().empty()) ESP_RETURN_ON_ERROR(start_setup_ap(), TAG, "setup AP");
     ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "start");
     esp_wifi_set_ps(WIFI_PS_NONE);  // modem sleep adds latency spikes that starve the audio stream
     return ESP_OK;
+}
+
+std::string ap_password()
+{
+    static std::string pw;  // made in init(), before any other task can ask: only read after that
+    if (!pw.empty()) return pw;
+    nvs_handle_t h;
+    if (nvs_open(app::NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) return pw = "winesp32";  // NVS broken: still WPA2
+    char buf[32] = {};
+    size_t len = sizeof buf;
+    if (nvs_get_str(h, app::AP_PASSWORD_KEY, buf, &len) == ESP_OK && strlen(buf) >= 8) {
+        pw = buf;
+    } else {
+        constexpr char ALPHABET[] = "abcdefghjkmnpqrstuvwxyz23456789";  // no 0/o, 1/l/i: read off a screen and typed
+        for (int i = 0; i < app::AP_PASSWORD_LEN; i++) pw += ALPHABET[esp_random() % (sizeof ALPHABET - 1)];
+        nvs_set_str(h, app::AP_PASSWORD_KEY, pw.c_str());
+        nvs_commit(h);
+    }
+    nvs_close(h);
+    return pw;
 }
 
 Status status()

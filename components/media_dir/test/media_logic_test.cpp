@@ -95,8 +95,36 @@ void test_search()
     assert(countries[1].name == "Germany" && countries[1].stations == 6618);
 }
 
+static void test_music()
+{
+    assert(is_music_file("a.mp3") && is_music_file("B.FLAC") && is_music_file("x.y.Opus") && is_music_file("t.m4a"));
+    assert(!is_music_file("cover.jpg") && !is_music_file("mp3") && !is_music_file("notes.txt") && !is_music_file("a.mp3.bak"));
+    assert(track_title("01 - Song.mp3") == "01 - Song" && track_title("v1.2 Mix.flac") == "v1.2 Mix" && track_title(".hidden") == ".hidden");
+    std::vector<DirEntry> e = {{"10 Ten.mp3", false}, {"b", true}, {"2 two.mp3", false}, {"A", true},
+                               {"02 Two again.mp3", false}, {"apple.mp3", false}, {"Zed.mp3", false}, {"1.mp3", false}};
+    sort_folder(e);
+    const std::vector<DirEntry> want = {{"A", true}, {"b", true}, {"1.mp3", false}, {"02 Two again.mp3", false},
+                                        {"2 two.mp3", false}, {"10 Ten.mp3", false}, {"apple.mp3", false}, {"Zed.mp3", false}};
+    assert(e == want);
+
+    // macOS file names arrive decomposed: o + U+0301 -> o-acute; other text untouched.
+    assert(compose_accents("Cancio\xCC\x81n") == "Canci\xC3\xB3n");
+    assert(compose_accents("Sen\xCC\x83al, Mu\xCC\x88ller, Franc\xCC\xA7ois") == "Se\xC3\xB1al, M\xC3\xBCller, Fran\xC3\xA7ois");
+    assert(compose_accents("x\xCC\x81 \xC3\xB3 plain") == "x\xCC\x81 \xC3\xB3 plain");  // no x-acute: as it was
+    assert(compose_accents("a\xCC") == "a\xCC" && compose_accents("") == "");                // cut short
+    assert(track_title("02 - Cancio\xCC\x81n de prueba.mp3") == "02 - Canci\xC3\xB3n de prueba");
+
+    assert(music_upload_path("/sdcard", "", "a.mp3") == "/sdcard/a.mp3");
+    assert(music_upload_path("/sdcard", "Music/Rock", "B.flac") == "/sdcard/Music/Rock/B.flac");
+    for (const char *folder : {"..", "a/../b", "/abs", "a//b", "winesp", "c:x", "a\\b"})
+        assert(music_upload_path("/sdcard", folder, "a.mp3").empty());
+    for (const char *name : {"notes.txt", "../a.mp3", "x/a.mp3", ".", ""}) assert(music_upload_path("/sdcard", "M", name).empty());
+    assert(music_upload_path("/sdcard", "Music/winesp", "a.mp3") == "/sdcard/Music/winesp/a.mp3");  // only the top one is ours
+}
+
 int main()
 {
+    test_music();
     test_json();
     test_m3u();
     test_rss();

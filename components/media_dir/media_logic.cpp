@@ -11,6 +11,113 @@
 #include "xml.h"
 
 namespace media::detail {
+
+bool is_music_file(std::string_view name)
+{
+    const size_t dot = name.rfind('.');
+    if (dot == std::string_view::npos) return false;
+    std::string ext(name.substr(dot + 1));
+    for (char &c : ext) c = char(tolower(static_cast<unsigned char>(c)));
+    for (const char *e : {"mp3", "aac", "m4a", "ogg", "opus", "flac"})
+        if (ext == e) return true;
+    return false;
+}
+
+std::string compose_accents(std::string_view text)
+{
+    struct Mark {
+        uint8_t second;      // the mark's UTF-8 second byte (first is 0xCC): U+03xx = CC 80 + xx
+        const char *bases;   // letters it composes with
+        const uint8_t *out;  // their Latin-1 code points, in the same order
+    };
+    static constexpr uint8_t GRAVE[] = {0xC0, 0xC8, 0xCC, 0xD2, 0xD9, 0xE0, 0xE8, 0xEC, 0xF2, 0xF9},
+                             ACUTE[] = {0xC1, 0xC9, 0xCD, 0xD3, 0xDA, 0xDD, 0xE1, 0xE9, 0xED, 0xF3, 0xFA, 0xFD},
+                             CIRC[] = {0xC2, 0xCA, 0xCE, 0xD4, 0xDB, 0xE2, 0xEA, 0xEE, 0xF4, 0xFB},
+                             TILDE[] = {0xC3, 0xD1, 0xD5, 0xE3, 0xF1, 0xF5},
+                             DIAER[] = {0xC4, 0xCB, 0xCF, 0xD6, 0xDC, 0xE4, 0xEB, 0xEF, 0xF6, 0xFC, 0xFF},
+                             RING[] = {0xC5, 0xE5}, CEDIL[] = {0xC7, 0xE7};
+    static constexpr Mark MARKS[] = {{0x80, "AEIOUaeiou", GRAVE}, {0x81, "AEIOUYaeiouy", ACUTE}, {0x82, "AEIOUaeiou", CIRC},
+                                     {0x83, "ANOano", TILDE},     {0x88, "AEIOUaeiouy", DIAER}, {0x8A, "Aa", RING},
+                                     {0xA7, "Cc", CEDIL}};
+    std::string out;
+    out.reserve(text.size());
+    for (size_t i = 0; i < text.size(); i++) {
+        int c = -1;  // the composed Latin-1 letter, if text[i] and the mark after it make one
+        if (i + 2 < text.size() && uint8_t(text[i + 1]) == 0xCC && text[i])
+            for (const Mark &m : MARKS)
+                if (const char *at = uint8_t(text[i + 2]) == m.second ? strchr(m.bases, text[i]) : nullptr) {
+                    c = m.out[at - m.bases];
+                    break;
+                }
+        if (c < 0) {
+            out += text[i];
+            continue;
+        }
+        out += char(0xC3), out += char(0x80 | (c & 0x3F));  // Latin-1 0xC0-0xFF in UTF-8
+        i += 2;
+    }
+    return out;
+}
+
+std::string track_title(std::string_view name)
+{
+    const size_t dot = name.rfind('.');
+    return compose_accents(dot == 0 || dot == std::string_view::npos ? name : name.substr(0, dot));
+}
+
+namespace {
+
+// Natural order without case: digit runs compare by value (leading zeros ignored), the rest byte by byte lowered.
+bool natural_less(std::string_view a, std::string_view b)
+{
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (isdigit(static_cast<unsigned char>(a[i])) && isdigit(static_cast<unsigned char>(b[j]))) {
+            while (i < a.size() && a[i] == '0') i++;
+            while (j < b.size() && b[j] == '0') j++;
+            size_t ei = i, ej = j;
+            while (ei < a.size() && isdigit(static_cast<unsigned char>(a[ei]))) ei++;
+            while (ej < b.size() && isdigit(static_cast<unsigned char>(b[ej]))) ej++;
+            if (ei - i != ej - j) return ei - i < ej - j;  // more digits: a bigger number
+            if (const int c = a.substr(i, ei - i).compare(b.substr(j, ej - j))) return c < 0;
+            i = ei, j = ej;
+            continue;
+        }
+        const int ca = tolower(static_cast<unsigned char>(a[i])), cb = tolower(static_cast<unsigned char>(b[j]));
+        if (ca != cb) return ca < cb;
+        i++, j++;
+    }
+    return a.size() - i < b.size() - j;
+}
+
+}  // namespace
+
+std::string music_upload_path(std::string_view root, std::string_view folder, std::string_view name)
+{
+    const auto bad = [](std::string_view part) {
+        return part.empty() || part == "." || part == ".." || part.find_first_of("/\\:") != std::string_view::npos ||
+               part.find('\0') != std::string_view::npos;
+    };
+    if (bad(name) || !is_music_file(name)) return {};
+    std::string path(root);
+    for (size_t at = 0; at < folder.size();) {
+        const size_t slash = std::min(folder.find('/', at), folder.size());
+        const std::string_view part = folder.substr(at, slash - at);
+        if (bad(part) || (at == 0 && part == "winesp")) return {};  // the app's data folder (app::SETTINGS_DIR)
+        path += '/';
+        path += part;
+        at = slash + 1;
+    }
+    return path + "/" + std::string(name);
+}
+
+void sort_folder(std::vector<DirEntry> &entries)
+{
+    std::stable_sort(entries.begin(), entries.end(), [](const DirEntry &a, const DirEntry &b) {
+        if (a.folder != b.folder) return a.folder;
+        return natural_less(a.name, b.name);
+    });
+}
 namespace {
 
 using Json = std::unique_ptr<cJSON, void (*)(cJSON *)>;

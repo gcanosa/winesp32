@@ -23,13 +23,17 @@ int s_selected = -1;  // highlighted preview row (the station dial moves it); -1
 
 int preview_count()
 {
-    return media::now().mode == media::Mode::Radio ? int(media::stations().size()) : int(media::episodes().size());
+    switch (media::now().mode) {
+    case media::Mode::Radio: return int(media::stations().size());
+    case media::Mode::Music: return int(media::tracks().size());
+    default: return int(media::episodes().size());
+    }
 }
 
 int current_index()
 {
     const media::Now n = media::now();
-    return n.mode == media::Mode::Radio ? n.station : n.episode_index;
+    return n.mode == media::Mode::Radio ? n.station : n.mode == media::Mode::Music ? n.track : n.episode_index;
 }
 
 void play_index(int i)
@@ -37,6 +41,7 @@ void play_index(int i)
     const media::Now n = media::now();
     s_selected = -1;
     if (n.mode == media::Mode::Radio) media::play_station(i);
+    else if (n.mode == media::Mode::Music) media::play_track(n.folder, media::tracks(), i);
     else media::play_episode(n.podcast, media::episodes(), i);
 }
 
@@ -66,6 +71,14 @@ void fill_preview()
                                 LV_EVENT_SHORT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));  // CLICKED follows a long press too
             lv_obj_add_event_cb(row, [](lv_event_t *e) { confirm_remove_station(int(uintptr_t(lv_event_get_user_data(e)))); },
                                 LV_EVENT_LONG_PRESSED, reinterpret_cast<void *>(uintptr_t(i)));
+        }
+    } else if (n.mode == media::Mode::Music) {
+        const std::vector<std::string> list = media::tracks();
+        for (int i = 0; i < int(list.size()); i++) {
+            lv_obj_t *row = list_row(s_preview, i + 1, media::display_name(list[i], false).c_str(), "", i == cur, 27);
+            if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
+            lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
+                                LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
         }
     } else {
         const std::vector<media::Episode> list = media::episodes();
@@ -105,7 +118,8 @@ void set_lit(lv_obj_t *l, bool on, uint32_t off = UNLIT)  // a style set invalid
 
 void refresh(lv_timer_t *)
 {
-    const audio::Status st = audio::status();
+    audio::Status st = audio::status();
+    if (st.url == "mem:") st = {};  // the boot chime or the About jingle: not a track, no time or seek bar for it
     using S = audio::State;
     const bool active = st.state != S::Stopped && st.state != S::Paused && st.state != S::Error;
 
@@ -128,9 +142,13 @@ void refresh(lv_timer_t *)
     const settings::Settings &conf = ui::conf();
     set_text(s_output, tr(conf.audio_output == app::AudioOutput::OnboardCodec ? "ONBOARD" : "EXT I2S").c_str());
 
-    const media::Now n = media::now();
+    // Nothing played yet this boot: station 1 is only preselected (Play starts it), so show no title or mode
+    media::Now n = media::now();
+    if (st.url.empty()) n = {}, n.mode = media::Mode::Music;
     const bool radio = n.mode == media::Mode::Radio;
-    std::string text = radio ? std::to_string(n.station + 1) + ". " + n.title : n.title;
+    // a card track: its ID3 "Artist - Title" when it has one, else the file name
+    std::string text = radio ? std::to_string(n.station + 1) + ". " + n.title
+                       : n.mode == media::Mode::Music && !st.title.empty() ? st.title : n.title;
     if (st.state == S::Error) text += " - ERROR: " + st.error;
     else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
     set_text(s_marquee, text.c_str());
@@ -142,7 +160,7 @@ void refresh(lv_timer_t *)
     lv_obj_set_state(s_fav, LV_STATE_CHECKED, radio && n.favorite);
     const bool eq_on = audio::eq().on;
     lv_obj_set_state(s_eq, LV_STATE_CHECKED, eq_on);
-    const bool lit[] = {radio, !radio, radio && n.favorite, eq_on, conf.audio_output != app::AudioOutput::OnboardCodec};
+    const bool lit[] = {radio, n.mode == media::Mode::Podcast, radio && n.favorite, eq_on, conf.audio_output != app::AudioOutput::OnboardCodec};
     for (int i = 0; i < int(std::size(s_clutter)); i++) set_lit(s_clutter[i], lit[i]);
 
     snprintf(buf, sizeof buf, "%3d", st.bitrate_kbps);
@@ -288,7 +306,9 @@ void player_build(lv_obj_t *tile)
     transport(bar, 120, LV_SYMBOL_STOP, 36, [](lv_event_t *) { media::stop(); });
     transport(bar, 158, LV_SYMBOL_NEXT, 36, [](lv_event_t *) { s_selected = -1, media::next(); });
     transport(bar, 202, LV_SYMBOL_EJECT, 36, [](lv_event_t *) {
-        nav(media::now().mode == media::Mode::Radio ? Page::PL : Page::POD);
+        const media::Mode m = media::now().mode;
+        if (m == media::Mode::Music) return pl_show_music();
+        nav(m == media::Mode::Radio ? Page::PL : Page::POD);
     });
     s_seek[0] = transport(bar, 250, "<<15", 40, [](lv_event_t *) {
         const audio::Status st = audio::status();

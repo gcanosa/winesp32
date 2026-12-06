@@ -19,7 +19,7 @@ struct Status {
     State state = State::Stopped;
     std::string url;
     std::string station;       // icy-name header, if the server sends one
-    std::string title;         // live ICY StreamTitle ("Artist - Song")
+    std::string title;         // live ICY StreamTitle ("Artist - Song"), or a card file's ID3 tag
     std::string error;         // why, in State::Error
     const char *codec = "";    // "MP3", "AAC", "M4A", "OGG"
     int bitrate_kbps = 0;
@@ -40,7 +40,8 @@ struct Levels {
 
 esp_err_t init();  // after bsp::init() (I2C bus) and settings::init() (output, volume, ring size)
 
-// Starts a stream or file. start_ms resumes a podcast; it is honored once the bitrate is known (MP3/AAC files).
+// Starts a stream or file: an http(s) URL, or "file:/sdcard/..." for one on the card (pausable in any format).
+// start_ms resumes a podcast; it is honored once the bitrate is known (MP3/AAC files).
 void play(const std::string &url, uint32_t start_ms = 0);
 // Plays an MP3 already in memory (a short clip); status().url reads "mem:". The data must stay valid until it ends.
 void play_memory(const uint8_t *data, size_t size);

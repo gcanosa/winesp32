@@ -54,3 +54,6 @@ CONFIG_LV_USE_SNAPSHOT=y
 # Core 0 runs LVGL plus Wi-Fi/TLS; during the boot fetches its idle task can starve for 5 s. Not a hang, but the
 # watchdog report printed from the ISR stalled the screen every few seconds. Core 1 (audio) is still checked.
 # CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 is not set
+
+# Card file names as UTF-8 (accented song and folder names), not the DOS code page
+CONFIG_FATFS_API_ENCODING_UTF_8=y

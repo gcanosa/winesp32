@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -13,6 +14,9 @@
 #include <mutex>
 #include <string>
 #include <vector>
+
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "app_config.h"
 #include "audio.h"
@@ -431,7 +435,7 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddBoolToObject(a, "seekable", st.seekable);
     cJSON_AddNumberToObject(a, "volume", audio::volume());
     cJSON *n = cJSON_AddObjectToObject(j.get(), "now");
-    cJSON_AddStringToObject(n, "mode", now.mode == media::Mode::Radio ? "radio" : "podcast");
+    cJSON_AddStringToObject(n, "mode", now.mode == media::Mode::Radio ? "radio" : now.mode == media::Mode::Music ? "music" : "podcast");
     cJSON_AddNumberToObject(n, "station", now.station);
     cJSON_AddNumberToObject(n, "episode_index", now.episode_index);
     cJSON_AddStringToObject(n, "title", now.title.c_str());
@@ -1036,6 +1040,41 @@ esp_err_t post_update(httpd_req_t *req)
 // POST /api/ota: the raw .bin as the body. Playback stops first so the flash writes don't starve audio, and the
 // image is checked by esp_ota_end() before the boot slot changes. The new firmware must then confirm itself
 // (main.cpp validate_ota) or the bootloader rolls back.
+// POST /api/music?path=Folder/Sub&name=Song.mp3, the file as the body: into that card folder (made if missing), through
+// a .part file so an interrupted upload leaves nothing half written. Replaces a file of the same name.
+esp_err_t post_music(httpd_req_t *req)
+{
+    const std::string path = media::music_path(query(req, "path"), query(req, "name"));
+    if (path.empty()) return fail(req, "400 Bad Request", "not a music file name, or a folder outside the card");
+    if (!bsp::sd_mounted()) return fail(req, "409 Conflict", "no SD card");
+    if (req->content_len == 0 || req->content_len > app::MUSIC_UPLOAD_MAX_BYTES) return fail(req, "400 Bad Request", "empty or too big");
+    for (size_t slash = strlen(app::SD_MOUNT) + 1; (slash = path.find('/', slash)) != std::string::npos; slash++)
+        mkdir(path.substr(0, slash).c_str(), 0775);  // each folder on the way; an existing one just fails
+    const std::string part = path + ".part";
+    FILE *f = fopen(part.c_str(), "wb");
+    if (!f) return fail(req, "500 Internal Server Error", "can't create the file");
+    std::unique_ptr<char[]> buf(new char[app::OTA_CHUNK_BYTES]);
+    size_t left = req->content_len;
+    const char *error = nullptr;
+    for (int timeouts = 0; left > 0 && !error;) {
+        const int n = httpd_req_recv(req, buf.get(), std::min(left, app::OTA_CHUNK_BYTES));
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) continue;
+        timeouts = 0;
+        if (n <= 0) error = "upload interrupted";
+        else if (fwrite(buf.get(), 1, size_t(n), f) != size_t(n)) error = "write failed (card full?)";
+        else left -= size_t(n);
+    }
+    if (fclose(f) != 0 && !error) error = "write failed (card full?)";
+    unlink(path.c_str());  // FAT can't rename over a file
+    if (!error && rename(part.c_str(), path.c_str()) != 0) error = "can't rename the file";
+    if (error) {
+        unlink(part.c_str());
+        return fail(req, "500 Internal Server Error", error);
+    }
+    ESP_LOGI(TAG, "music: %s (%u bytes)", path.c_str(), unsigned(req->content_len));
+    return ok(req);
+}
+
 esp_err_t post_ota(httpd_req_t *req)
 {
     const esp_partition_t *slot = esp_ota_get_next_update_partition(nullptr);
@@ -1135,6 +1174,7 @@ esp_err_t start()
         {"/api/reboot", HTTP_POST, post_reboot, ADMIN},
         {"/api/storage", HTTP_POST, post_storage, ADMIN},
         {"/api/ota", HTTP_POST, post_ota, ADMIN},
+        {"/api/music", HTTP_POST, post_music, ADMIN},
         {"/api/update", HTTP_GET, get_update, ADMIN},
         {"/api/update", HTTP_POST, post_update, ADMIN},
         {"/api/login", HTTP_POST, post_login, ANY},

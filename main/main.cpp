@@ -29,6 +29,9 @@
 static const char *TAG = "main";
 
 namespace {
+
+extern const uint8_t boot_chime_start[] asm("_binary_boot_chime_mp3_start");
+extern const uint8_t boot_chime_end[] asm("_binary_boot_chime_mp3_end");
 // After an OTA update the new image boots in PENDING_VERIFY. Keep it only if the core services come up;
 // otherwise roll back to the previous slot. (A crash before this point also rolls back: the bootloader
 // treats a reboot of an unverified image as a failure.)
@@ -119,6 +122,8 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(wifi::init());
     progress(40);
     ESP_ERROR_CHECK(audio::init());
+    // Under the rest of the splash (~3.5 s); a station picked meanwhile simply replaces it
+    if (settings::get().boot_chime) audio::play_memory(boot_chime_start, size_t(boot_chime_end - boot_chime_start));
     progress(55);
     media::init();                  // stations, podcasts, resume positions
     progress(65);

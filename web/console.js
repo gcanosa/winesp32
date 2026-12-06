@@ -38,6 +38,7 @@ const LANG = {
     '%d stations: play tries it (FAV keeps it), + adds it to the list.': '%d emisoras: ▶ la prueba (FAV la guarda), + la agrega a la lista.',
     'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.',
     'INTERNET UPDATE': 'ACTUALIZAR POR INTERNET', 'SD CARD': 'TARJETA SD', 'FLASH': 'FLASH', 'DATA': 'DATOS', 'no card': 'sin tarjeta',
+    'SD MUSIC': 'MÚSICA SD', 'Upload': 'Subir', 'Uploading %d of %d: %s': 'Subiendo %d de %d: %s', '%d files on the card.': '%d archivos en la tarjeta.',
     'Eject SD card': 'Expulsar la SD', 'Use SD card': 'Usar la SD', 'Ejected: you can remove the card.': 'Expulsada: ya puedes quitar la tarjeta.',
     'Moving the data to the card...': 'Pasando los datos a la tarjeta...', 'Check for updates': 'Buscar actualización', 'Install': 'Instalar',
     'Checking...': 'Buscando...', '%s available (this is %s).': '%s disponible (esta es %s).', 'Up to date (%s).': 'Al día (%s).',
@@ -70,7 +71,7 @@ const LANG = {
     'Connecting... the device may get a new IP address.': 'Conectando... el equipo puede cambiar de dirección IP.',
     'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO',
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
-    'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
+    'BOOT SOUND': 'SONIDO AL INICIAR', 'chime while starting': 'melodía al arrancar', 'CHANNELS': 'CANALES', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
     'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SCREEN OFF': 'APAGAR LCD', 'DIM': 'ATENUAR', 'Never': 'Nunca', 'SHOW': 'MOSTRAR', 'Off': 'No',
     'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC', 'NASA photos': 'Fotos de la NASA', 'VU meter': 'Vúmetro',
     '3D maze': 'Laberinto 3D', 'Pipes': 'Tubos', 'Starfield': 'Estrellas', 'Matrix rain': 'Lluvia Matrix', 'Random': 'Al azar', 'API key': 'Clave API', 'API secret': 'Secreto API',
@@ -183,7 +184,7 @@ async function poll() {
   $('state').textContent = t(a.state.toUpperCase());
   $('state').className = a.state === 'playing' ? 'green' : a.state === 'error' ? 'red' : active ? 'amber' : 'label';
   const radio = n.mode === 'radio';
-  let text = radio ? `${n.station + 1}. ${n.title}` : n.title;
+  let text = radio ? `${n.station + 1}. ${n.title}` : n.mode === 'music' && a.title ? a.title : n.title;
   if (a.state === 'error') text += ' - ERROR: ' + a.error;
   else if (radio && a.title) text += ' - ' + a.title;
   if ($('marquee').textContent !== text) $('marquee').textContent = text;
@@ -194,7 +195,7 @@ async function poll() {
   $('chan').textContent = !a.channels ? '-----' : a.channels === 1 ? 'MONO' : t('STEREO');
   $('codec').textContent = a.codec || '---';
   $('buf').style.width = a.buffer_percent + '%';
-  $('mode').textContent = radio ? 'RADIO' : 'PODCAST';
+  $('mode').textContent = radio ? 'RADIO' : n.mode === 'music' ? 'SD MUSIC' : 'PODCAST';
   $('fav').classList.toggle('on', radio && n.favorite);
   $('fav').classList.toggle('dis', !radio);
   document.querySelectorAll('.seek').forEach(b => b.classList.toggle('dis', !a.seekable));
@@ -229,6 +230,8 @@ async function loadQuick() {
     const list = (await api('/api/stations')).stations || [];
     $('quick').innerHTML = list.map((s, i) => row(i + 1, s.name, (s.favorite ? '&#9733; ' : '') + esc(s.genre), '', i === n.station ? 'sel' : '')).join('');
     $('quick').onclick = e => { const r = e.target.closest('.row'); r && player({ cmd: 'station', value: [...r.parentNode.children].indexOf(r) }); };
+  } else if (n.mode === 'music') {  // the card's folders are browsed on the device
+    $('quick').innerHTML = ''; $('quick').onclick = null;
   } else {
     const p = await api('/api/podcasts');
     quickEpisodes = p.playing_episodes || []; quickPodcast = p.playing_podcast;
@@ -480,6 +483,26 @@ $('otaGo').onclick = () => {
   x.onerror = () => { $('otaMsg').textContent = t('Upload failed'); };
   $('otaMsg').textContent = t('Uploading (playback stopped)...');
   x.send(f);
+};
+
+// SD music: the files picked, one at a time, into the folder typed (made if missing; empty = the card's root).
+$('muGo').onclick = async () => {
+  const files = [...$('muFiles').files], dir = $('muDir').value.trim().replace(/^\/+|\/+$/g, '');
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    $('muMsg').textContent = tf('Uploading %d of %d: %s', i + 1, files.length, f.name);
+    const error = await new Promise(done => {
+      const x = new XMLHttpRequest();
+      // NFC: a Mac hands names over decomposed (o + combining accent), which the device fonts can't draw
+      x.open('POST', `/api/music?path=${encodeURIComponent(dir.normalize('NFC'))}&name=${encodeURIComponent(f.name.normalize('NFC'))}`);
+      x.upload.onprogress = e => { $('muProg').value = e.loaded * 100 / e.total; };
+      x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} done(j.error || (x.status >= 300 ? 'HTTP ' + x.status : '')); };
+      x.onerror = () => done(t('Upload failed'));
+      x.send(f);
+    });
+    if (error) { $('muMsg').textContent = f.name + ': ' + error; return; }
+  }
+  if (files.length) $('muMsg').textContent = tf('%d files on the card.', files.length);
 };
 
 // ------------------------------------------------------------------------------------------------ clock

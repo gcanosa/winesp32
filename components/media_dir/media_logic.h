@@ -11,6 +11,19 @@
 
 namespace media::detail {
 
+// Card music: a playable file by its extension (any case), the name shown for it (no extension), and folder order
+// (folders first, then names without case, runs of digits by value: "2 Song" before "10 Song").
+bool is_music_file(std::string_view name);
+std::string track_title(std::string_view name);  // accents composed, see compose_accents()
+// A letter followed by a combining accent (U+0300 grave, 0301 acute, 0302 circumflex, 0303 tilde, 0308 diaeresis,
+// 030A ring, 0327 cedilla) -> the one precomposed Latin-1 letter: names written on a Mac arrive decomposed, and the
+// fonts have no glyphs for lone combining marks. Anything else is left as it is.
+std::string compose_accents(std::string_view text);
+void sort_folder(std::vector<DirEntry> &entries);
+// Where an uploaded file goes: root + "/" + folder + "/" + name, or "" when that would leave the card or isn't music.
+// folder: "" (the root) or names joined by '/', none empty, "." or "..", and not the app's data folder.
+std::string music_upload_path(std::string_view root, std::string_view folder, std::string_view name);
+
 std::string stations_to_json(const std::vector<Station> &list);
 std::vector<Station> stations_from_json(const char *json);  // [..] or {"stations":[..]}; skips entries without a URL
 std::string podcasts_to_json(const std::vector<Podcast> &list);

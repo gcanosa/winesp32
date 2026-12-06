@@ -1,7 +1,8 @@
 #pragma once
 // Stations, favorites, podcast subscriptions, resume positions and history (persisted as JSON on SD, LittleFS
 // when there is no card), free podcast directories (iTunes, Podcast Index, Fyyd), radio-browser.info station search, RSS feeds, and "now playing":
-// what next/prev/play act on in RADIO and PODCAST mode. Thread-safe; network calls block (run them as net jobs).
+// what next/prev/play act on in RADIO, PODCAST and MUSIC (files on the SD card) mode. Thread-safe; network calls
+// block (run them as net jobs).
 
 #include <cstdint>
 #include <string>
@@ -39,6 +40,12 @@ struct HistoryItem {
 };
 
 enum class Directory : uint8_t { ITunes, PodcastIndex, Fyyd };
+
+struct DirEntry {  // in a card folder
+    std::string name;
+    bool folder = false;
+    bool operator==(const DirEntry &) const = default;
+};
 
 void init();  // after storage::init() and settings::init()
 uint32_t revision();  // changes whenever a list or "now playing" changes (cheap UI refresh check)
@@ -84,14 +91,16 @@ uint32_t resume_ms(const std::string &url);  // 0 = start from the beginning
 std::vector<HistoryItem> history();          // newest first
 
 // ---- now playing
-enum class Mode : uint8_t { Radio, Podcast };
+enum class Mode : uint8_t { Radio, Podcast, Music };
 struct Now {
     Mode mode = Mode::Radio;
     int station = -1;            // radio: index into stations()
     Podcast podcast;             // podcast mode
     Episode episode;
     int episode_index = -1;      // into the episode list it was started from
-    std::string title, subtitle; // what the UI shows: station name + genre, or episode + podcast title
+    std::string folder;          // music: the card folder the track was started from
+    int track = -1;              // music: into tracks()
+    std::string title, subtitle; // what the UI shows: station name + genre, episode + podcast title, or track + folder
     bool favorite = false;
 };
 Now now();
@@ -104,5 +113,18 @@ void prev();
 void play_pause();    // starts the current item if nothing is playing
 void stop();          // saves the resume position first
 void toggle_favorite();  // current station
+
+// ---- music on the SD card (app::SD_MOUNT and below)
+// A folder's subfolders, then its playable files (MP3, AAC, M4A, OGG / Opus, FLAC), each in name order with numbers
+// by value; hidden and system entries and the app's own data folder left out, at most app::MUSIC_MAX_ENTRIES. Empty
+// when it can't be read (no card).
+std::vector<DirEntry> list_folder(const std::string &path);
+// Plays files[index] of folder (names, as list_folder gives them); next/prev and the end of a track move through files.
+void play_track(const std::string &folder, const std::vector<std::string> &files, int index);
+std::vector<std::string> tracks();  // the files the current track was started with
+// How a card entry is shown: accents composed (Mac names are decomposed) and, for a file, no extension.
+std::string display_name(const std::string &name, bool folder);
+// Card path for an uploaded music file (folder "" = the root, "A/B" below it), "" if unsafe or not music.
+std::string music_path(const std::string &folder, const std::string &name);
 
 }  // namespace media

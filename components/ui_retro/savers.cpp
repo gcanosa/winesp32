@@ -592,8 +592,8 @@ void update_title(lv_timer_t *)
     std::string text;
     if (st.state != S::Stopped && st.state != S::Paused && st.state != S::Error) {
         const media::Now n = media::now();
-        const bool radio = n.mode == media::Mode::Radio;
-        text = LV_SYMBOL_AUDIO "  " + n.title;
+        const bool radio = n.mode == media::Mode::Radio, music = n.mode == media::Mode::Music;
+        text = LV_SYMBOL_AUDIO "  " + (music && !st.title.empty() ? st.title : n.title);  // a track's ID3 title
         const std::string &more = radio ? st.title : n.subtitle;
         if (!more.empty()) text += "  -  " + more;
     }
@@ -702,7 +702,8 @@ void vu_update(lv_timer_t *)
     using S = audio::State;
     const bool playing = st.state != S::Stopped && st.state != S::Paused && st.state != S::Error;
     const media::Now n = media::now();
-    set_text(s_vu_name, n.title);
+    const bool music = n.mode == media::Mode::Music;
+    set_text(s_vu_name, music && !st.title.empty() ? st.title : n.title);  // a card track: its ID3 title, then the folder
     set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
     char clock[12] = "--:--";
     if (timekeep::valid()) {

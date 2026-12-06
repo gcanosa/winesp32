@@ -37,6 +37,7 @@ int main()
     s.news_refresh_min = 60;
     s.news_mark_new = false;
     s.news_slides = true;
+    s.boot_chime = false;
     s.eq = {true, -3, {5, 3, -2, -4, -1, 2, 5, 6, 6, -12}};
     assert(from_json(to_json(s).c_str()) == s);
 

@@ -61,6 +61,36 @@ static void test_id3()
     assert(id3v2_size(footer, 10) == 25);
     const uint8_t mp3[10] = {0xFF, 0xFB, 0x90, 0x64, 0, 0, 0, 0, 0, 0};
     assert(id3v2_size(mp3, 10) == 0 && id3v2_size(tag, 5) == 0);
+
+    // Titles: a tag of frames (id, body) with 2.3 (plain) or 2.4 (syncsafe) sizes, and some padding.
+    const auto make = [](int version, std::vector<std::pair<std::string, std::string>> frames) {
+        std::string body;
+        for (const auto &[id, text] : frames) {
+            const size_t n = text.size();
+            body += id;
+            body += version == 4 ? std::string{char(n >> 21 & 0x7F), char(n >> 14 & 0x7F), char(n >> 7 & 0x7F), char(n & 0x7F)}
+                                 : std::string{char(n >> 24), char(n >> 16), char(n >> 8), char(n)};
+            body += std::string(2, '\0') + text;
+        }
+        body += std::string(16, '\0');
+        const size_t n = body.size();
+        return std::string("ID3") + char(version) + '\0' + '\0' + char(n >> 21 & 0x7F) + char(n >> 14 & 0x7F) +
+               char(n >> 7 & 0x7F) + char(n & 0x7F) + body;
+    };
+    const auto title = [](const std::string &tag) { return id3v2_title(reinterpret_cast<const uint8_t *>(tag.data()), tag.size()); };
+    // 2.3: Latin-1 artist (e-acute), UTF-16 title with a little-endian BOM, an unrelated frame first.
+    const std::string t23 = make(3, {{"TALB", std::string("\0Album", 6)}, {"TPE1", std::string("\0Beyonc\xE9", 8)},
+                                     {"TIT2", std::string("\x01\xFF\xFEH\0a\0l\0o\0", 11)}});
+    assert(title(t23) == "Beyonc\xC3\xA9 - Halo");
+    // 2.4: UTF-8, the title alone, padded spaces and a second NUL-separated value dropped.
+    assert(title(make(4, {{"TIT2", std::string("\x03  Song \0Other", 14)}})) == "Song");
+    // UTF-16BE with a surrogate pair (U+1F3B5) -> 4-byte UTF-8.
+    assert(title(make(4, {{"TIT2", std::string("\x02\xD8\x3C\xDF\xB5\0A", 7)}})) == "\xF0\x9F\x8E\xB5" "A");
+    // No title, no tag, a frame running past the data read: nothing, and no reading past the end.
+    assert(title(make(3, {{"TPE1", std::string("\0Band", 5)}})).empty());
+    assert(id3v2_title(mp3, 10).empty());
+    const std::string cut = t23.substr(0, 30);
+    assert(title(cut).empty());
 }
 
 static void test_demux()

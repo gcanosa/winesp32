@@ -9,7 +9,11 @@ namespace app {
 
 // ---------------------------------------------------------------- identity
 inline constexpr char DEVICE_NAME[] = "winesp";            // DHCP hostname (no mDNS)
-inline constexpr char FALLBACK_AP_SSID[] = "WINESP-SETUP";  // open AP when no Wi-Fi is configured
+inline constexpr char FALLBACK_AP_SSID[] = "WINESP-SETUP";  // the board's own AP: no Wi-Fi configured, or none reachable
+inline constexpr char AP_PASSWORD_KEY[] = "ap_pw";      // NVS: the AP's WPA2 password, made once per board
+inline constexpr int AP_PASSWORD_LEN = 8;
+inline constexpr int WIFI_FALLBACK_AP_S = 180;          // a saved network failing this long opens the AP too
+inline constexpr char AP_ADDRESS[] = "192.168.4.1";
 inline constexpr int WIFI_RECONNECT_MIN_MS = 1000;     // backoff doubles up to the max
 inline constexpr int WIFI_RECONNECT_MAX_MS = 30000;
 inline constexpr char NTP_SERVER[] = "pool.ntp.org";  // default; settings.ntp_server overrides it
@@ -201,6 +205,8 @@ inline constexpr char LFS_MOUNT[] = "/storage";        // LittleFS "storage" par
 inline constexpr char LFS_PARTITION[] = "storage";
 inline constexpr char NVS_NAMESPACE[] = "winesp";      // settings when no SD card
 inline constexpr char SETTINGS_DIR[] = "/sdcard/winesp";
+inline constexpr size_t MUSIC_UPLOAD_MAX_BYTES = 1u << 30;  // one file over POST /api/music (FAT32 tops out at 4 GB)
+inline constexpr int MUSIC_MAX_ENTRIES = 500;           // per card folder in the Music browser (LVGL rows are not free)
 inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (volume knob) into one flash write
 // Data files (storage::write): on the SD card while it is in use, else in LittleFS. The internal copy is refreshed
 // from RAM while nothing plays (an internal flash write pauses both cores: an audible gap), and at eject.

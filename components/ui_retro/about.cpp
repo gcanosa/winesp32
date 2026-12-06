@@ -89,7 +89,7 @@ void tick(lv_timer_t *)
 // A row of LED segments, green / amber / red like a VU meter; the percentage is the object's user data.
 constexpr int METER_W = 48, METER_H = 8, SEG = 3, NAME_W = 42, VALUE_W = 46;  // + 2 gaps of 3: 142 px
 enum Meter { CPU0, CPU1, RAM, PSRAM, SD, WIFI, METERS };
-lv_obj_t *s_meter[METERS], *s_value[METERS], *s_uptime;
+lv_obj_t *s_meter[METERS], *s_value[METERS], *s_uptime, *s_ip;
 uint32_t s_idle[2], s_idle_at;  // idle-task run time per core (us) at s_idle_at (esp_timer, us)
 uint64_t s_sd_total, s_sd_free;
 
@@ -156,6 +156,11 @@ void update_meters()
     snprintf(dbm, sizeof dbm, "%d dBm", w.rssi);
     if (w.rssi) set_meter(WIFI, (w.rssi + 90) * 100 / 60, dbm);  // -90 dBm (unusable) .. -30 dBm (next to the router)
     else set_meter(WIFI, 0, "OFF");
+    // Where the Web Console is: the address on the home network, or the board's own AP
+    std::string where = w.state == wifi::State::Connected ? std::string("http://") + w.ip
+                        : w.state == wifi::State::SetupAP ? std::string(app::FALLBACK_AP_SSID) + "  http://" + w.ip
+                                                          : tr("OFFLINE");
+    if (where != lv_label_get_text(s_ip)) lv_label_set_text(s_ip, where.c_str());
     const unsigned up = unsigned(esp_timer_get_time() / 1000000);
     lv_label_set_text(s_uptime, trf("UPTIME %ud %02u:%02u:%02u", up / 86400, up / 3600 % 24, up / 60 % 60, up % 60).c_str());
 }
@@ -219,6 +224,7 @@ void start_jingle()
         s_jingle = false;
         if (!resume) return audio::stop();
         if (was.mode == media::Mode::Podcast && was.episode_index >= 0) media::play_episode(was.podcast, media::episodes(), was.episode_index);
+        else if (was.mode == media::Mode::Music) media::play_track(was.folder, media::tracks(), was.track);
         else if (was.station >= 0) media::play_station(was.station);
     }, 100, nullptr);
 }
@@ -333,6 +339,8 @@ lv_obj_t *about_open()
     lv_group_set_default(nullptr);
     s_uptime = label(scr, "", 0x6A6A80, FONT_SMALL);
     lv_obj_align(s_uptime, LV_ALIGN_BOTTOM_RIGHT, -8, -11);
+    s_ip = label(scr, "", GREEN, FONT_MONO);  // the Web Console's address
+    lv_obj_align(s_ip, LV_ALIGN_BOTTOM_MID, -10, -13);
     s_idle_at = 0;
     update_meters();
 

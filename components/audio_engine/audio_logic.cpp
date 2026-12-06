@@ -167,6 +167,81 @@ size_t id3v2_size(const uint8_t *p, size_t n)
     return 10 + body + ((p[5] & 0x10) ? 10 : 0);
 }
 
+namespace {
+
+void put_utf8(std::string &out, uint32_t c)
+{
+    if (c < 0x80) {
+        out += char(c);
+    } else if (c < 0x800) {
+        out += char(0xC0 | c >> 6), out += char(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+        out += char(0xE0 | c >> 12), out += char(0x80 | (c >> 6 & 0x3F)), out += char(0x80 | (c & 0x3F));
+    } else {
+        out += char(0xF0 | c >> 18), out += char(0x80 | (c >> 12 & 0x3F)), out += char(0x80 | (c >> 6 & 0x3F)),
+            out += char(0x80 | (c & 0x3F));
+    }
+}
+
+// One text frame's body: an encoding byte, then the text. Ends at the first NUL (2.4 separates values with them).
+std::string id3_text(const uint8_t *p, size_t n)
+{
+    if (!n) return {};
+    const uint8_t enc = *p++;
+    n--;
+    std::string s;
+    if (enc == 1 || enc == 2) {  // UTF-16 with a BOM / UTF-16BE
+        bool big = true;
+        if (enc == 1 && n >= 2 && ((p[0] == 0xFF && p[1] == 0xFE) || (p[0] == 0xFE && p[1] == 0xFF))) big = p[0] == 0xFE, p += 2, n -= 2;
+        for (size_t i = 0; i + 1 < n; i += 2) {
+            uint32_t c = big ? p[i] << 8 | p[i + 1] : p[i + 1] << 8 | p[i];
+            if (!c) break;
+            if (c >= 0xD800 && c < 0xDC00 && i + 3 < n) {  // a surrogate pair
+                const uint32_t lo = big ? p[i + 2] << 8 | p[i + 3] : p[i + 3] << 8 | p[i + 2];
+                c = 0x10000 + ((c - 0xD800) << 10) + (lo - 0xDC00);
+                i += 2;
+            }
+            put_utf8(s, c);
+        }
+    } else {
+        for (size_t i = 0; i < n && p[i]; i++) {
+            if (enc == 0) put_utf8(s, p[i]);  // Latin-1
+            else s += char(p[i]);             // UTF-8
+        }
+    }
+    const size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' ');
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+size_t be32(const uint8_t *p) { return size_t(p[0]) << 24 | size_t(p[1]) << 16 | size_t(p[2]) << 8 | p[3]; }
+size_t syncsafe(const uint8_t *p) { return size_t(p[0] & 0x7F) << 21 | size_t(p[1] & 0x7F) << 14 | size_t(p[2] & 0x7F) << 7 | (p[3] & 0x7F); }
+
+}  // namespace
+
+std::string id3v2_title(const uint8_t *p, size_t n)
+{
+    const size_t size = id3v2_size(p, n);
+    const int version = size ? p[3] : 0;
+    if (version != 3 && version != 4) return {};  // 2.2 (3-letter frames) is rare enough
+    if (p[5] & 0x80) return {};                   // whole-tag unsynchronisation: rarer still
+    size_t at = 10;
+    const size_t end = std::min(n, size - ((p[5] & 0x10) ? 10 : 0));
+    if (p[5] & 0x40) {  // an extended header: 2.4 counts its own size field, 2.3 doesn't
+        if (at + 4 > end) return {};
+        at += version == 4 ? syncsafe(p + at) : be32(p + at) + 4;
+    }
+    std::string artist, title;
+    while (at + 10 <= end && p[at]) {  // zeros: the padding after the last frame
+        const size_t len = version == 4 ? syncsafe(p + at + 4) : be32(p + at + 4);
+        if (len > end - at - 10) break;  // runs past what was read
+        if (!memcmp(p + at, "TIT2", 4)) title = id3_text(p + at + 10, len);
+        else if (!memcmp(p + at, "TPE1", 4)) artist = id3_text(p + at + 10, len);
+        at += 10 + len;
+    }
+    if (title.empty()) return {};
+    return artist.empty() ? title : artist + " - " + title;
+}
+
 std::string icy_stream_title(std::string_view meta)
 {
     constexpr std::string_view key = "StreamTitle='";

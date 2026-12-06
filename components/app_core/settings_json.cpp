@@ -123,6 +123,7 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "news_max_items", s.news_max_items);
     cJSON_AddBoolToObject(r, "news_mark_new", s.news_mark_new);
     cJSON_AddBoolToObject(r, "news_slides", s.news_slides);
+    cJSON_AddBoolToObject(r, "boot_chime", s.boot_chime);
     cJSON_AddStringToObject(r, "podcast_index_key", s.podcast_index_key.c_str());
     cJSON_AddStringToObject(r, "podcast_index_secret", s.podcast_index_secret.c_str());
 
@@ -207,6 +208,7 @@ Settings from_json(const char *json)
     s.news_max_items = get_int(r, "news_max_items", d.news_max_items, 10, 50);
     s.news_mark_new = get_bool(r, "news_mark_new", d.news_mark_new);
     s.news_slides = get_bool(r, "news_slides", d.news_slides);
+    s.boot_chime = get_bool(r, "boot_chime", d.boot_chime);
     s.podcast_index_key = get_str(r, "podcast_index_key", d.podcast_index_key);
     s.podcast_index_secret = get_str(r, "podcast_index_secret", d.podcast_index_secret);
     return s;

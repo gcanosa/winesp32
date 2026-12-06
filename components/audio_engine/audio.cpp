@@ -3,6 +3,8 @@
 // resets the pipeline (new URL, seek, stop) and waits until the audio task has let go of the old session.
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <optional>
@@ -362,6 +364,52 @@ void run_hls(std::string url, std::string body)
 const uint8_t *s_mem_data;  // play_memory()
 size_t s_mem_size;
 
+// "file:/sdcard/...": a file on the card, through the same pipeline as an HTTP file (byte-offset seeks, the end
+// reported once drained). The ID3 tag's artist and title, if it has them, stand in for the ICY title.
+void run_file(const std::string &path, uint32_t offset)
+{
+    FILE *f = fopen(path.c_str(), "rb");
+    long size = -1;
+    if (f && fseek(f, 0, SEEK_END) == 0) size = ftell(f);
+    if (!f || size <= 0 || fseek(f, offset, SEEK_SET) != 0) {
+        if (f) fclose(f);
+        ESP_LOGE(TAG, "can't open %s", path.c_str());
+        edit_status([](Status &s) {
+            s.state = State::Error;
+            s.error = "can't open the file";
+        });
+        return;
+    }
+    std::string lower = path;  // FAT names are often upper case: .MP3
+    for (char &c : lower) c = char(tolower(static_cast<unsigned char>(c)));
+    begin_feeding(detect_format("", lower), {}, 0, uint32_t(size));
+    bool failed = false;
+    for (bool first = offset == 0;; first = false) {
+        const size_t n = fread(s_net_buf, 1, sizeof s_net_buf, f);
+        if (s_has_request) break;
+        if (n == 0) {
+            failed = ferror(f);
+            if (!failed) s_eos = true;  // the audio task drains the buffer and reports the end
+            break;
+        }
+        if (first) {
+            s_audio_start = id3v2_size(s_net_buf, n);
+            if (std::string title = id3v2_title(s_net_buf, n); !title.empty())
+                edit_status([&](Status &s) { s.title = std::move(title); });
+        }
+        for (size_t sent = 0; sent < n && !s_has_request;)
+            sent += xStreamBufferSend(s_ring, s_net_buf + sent, n - sent, pdMS_TO_TICKS(100));
+    }
+    fclose(f);
+    if (failed) {  // the card was pulled out, most likely
+        ESP_LOGE(TAG, "read error in %s", path.c_str());
+        edit_status([](Status &s) {
+            s.state = State::Error;
+            s.error = "SD card read error";
+        });
+    }
+}
+
 void run_session(std::string url, uint32_t offset, uint32_t base_ms)
 {
     reset_pipeline();
@@ -377,6 +425,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         s.ended = false;
         s.position_ms = base_ms;
     });
+    if (url.rfind("file:", 0) == 0) return run_file(url.substr(5), offset);
     if (url == "mem:") {  // no network: the whole clip into the ring, then the end
         begin_feeding(Format::MP3, {}, 0, uint32_t(s_mem_size));
         for (size_t sent = 0; sent < s_mem_size && !s_has_request;)
@@ -829,7 +878,7 @@ void pause()
 {
     const Status st = status();
     if (st.state != State::Playing && st.state != State::Buffering) return;
-    if (!st.seekable) return stop();
+    if (!st.seekable && st.url.rfind("file:", 0) != 0) return stop();  // a card file just waits, in any format
     s_paused = true;
     set_state(State::Paused);
 }

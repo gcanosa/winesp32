@@ -86,6 +86,7 @@ struct Settings {
     int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;
     int news_max_items = app::DEFAULT_NEWS_MAX_ITEMS;
     bool news_mark_new = app::DEFAULT_NEWS_MARK_NEW;
+    bool boot_chime = true;    // the arpeggio under the boot splash
     bool news_slides = false;  // News card: one headline at a time, rotating, instead of the list
     // podcasts (Podcast Index API is free but needs a key pair)
     std::string podcast_index_key;

@@ -208,6 +208,7 @@
       <div class="rowf"><span class="k">LANGUAGE</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></div>
       <div class="rowf"><span class="k">BRIGHTNESS</span><input type="range" class="wa-range grow" min="5" max="100" data-set="brightness"></div>
       <div class="rowf"><span class="k">AUDIO OUTPUT</span><select data-set="audio_output"><option value="onboard">Onboard speaker</option><option value="external">External I2S</option></select></div>
+      <div class="rowf"><span class="k">BOOT SOUND</span><label><input type="checkbox" data-set="boot_chime"> chime while starting</label></div>
       <div class="rowf"><span class="k">CHANNELS</span><select data-set="channel_mode"><option value="stereo">Stereo</option><option value="mono">Mono downmix</option></select></div>
       <div class="rowf"><span class="k">RING BUFFER</span><select data-set="ring_buffer_kb" data-num><option>256</option><option>512</option><option>1024</option></select> KB (after reboot)</div>
       <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
@@ -231,6 +232,9 @@
         <progress id="otaProg" max="100" value="0"></progress><span class="msg green" id="otaMsg"></span></div>
       <div class="rowf"><span class="k">SD CARD</span><button class="btn" id="sdEject" hidden>Eject SD card</button>
         <button class="btn" id="sdUse" hidden>Use SD card</button><span class="msg green" id="sdMsg"></span></div>
+      <div class="rowf"><span class="k">SD MUSIC</span><input type="text" id="muDir" value="Music" style="width:110px" title="Card folder (made if missing, empty = the root)">
+        <input type="file" id="muFiles" multiple accept=".mp3,.aac,.m4a,.ogg,.opus,.flac"><button class="btn" id="muGo">Upload</button>
+        <progress id="muProg" max="100" value="0"></progress><span class="msg green" id="muMsg"></span></div>
       <div class="rowf"><span class="k">INTERNET UPDATE</span><button class="btn" id="updCheck">Check for updates</button>
         <button class="btn" id="updGo" hidden>Install</button><span class="msg green" id="updMsg"></span></div>
       <pre class="msg" id="updNotes" hidden style="white-space:pre-wrap;max-height:160px;overflow:auto;margin:4px 0"></pre>

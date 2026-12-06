@@ -148,6 +148,7 @@ lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();
 lv_obj_t *pod_open();
+void pl_show_music();  // PL on the Music tab, in the folder playing
 void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that show
 lv_obj_t *diag_open();
 lv_obj_t *about_open();  // CFG > ABOUT
