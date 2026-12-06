@@ -357,6 +357,7 @@ cJSON *episode_json(const media::Episode &e)
     cJSON_AddStringToObject(o, "guid", e.guid.c_str());
     cJSON_AddNumberToObject(o, "duration_s", e.duration_s);
     cJSON_AddNumberToObject(o, "resume_ms", media::resume_ms(e.url));
+    if (media::finished(e.url)) cJSON_AddBoolToObject(o, "done", true);
     return o;
 }
 

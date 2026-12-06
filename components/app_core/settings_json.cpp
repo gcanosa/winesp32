@@ -51,7 +51,7 @@ constexpr const char *OUTPUT_NAMES[] = {"onboard", "external"};  // order = app:
 constexpr const char *CHANNEL_NAMES[] = {"stereo", "mono"};      // order = app::ChannelMode
 constexpr const char *DIAL_NAMES[] = {"volume", "station"};      // order = EncoderDial
 constexpr const char *SKIN_NAMES[] = {"led", "lcd", "flip", "nixie", "weather", "analog", "ticker"};  // order = ClockSkin
-constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour", "blank", "computer", "nasa", "vu"}; // order = SaverMode
+constexpr const char *SAVER_NAMES[] = {"weather", "clock", "tour", "blank", "computer", "nasa", "vu", "art"}; // order = SaverMode
 constexpr const char *PLAY_NAMES[] = {"once", "folder", "track"};  // order = PlayMode
 constexpr const char *COMPUTER_NAMES[] = {"maze", "pipes", "stars", "matrix", "random"};  // order = ComputerSaver
 constexpr const char *TONE_NAMES[] = {"classic", "chime", "buzzer", "none"};  // order = app::AlarmTone

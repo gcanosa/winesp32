@@ -12,6 +12,7 @@
 #include "bsp.h"
 #include "esp_system.h"
 #include "net.h"
+#include "news.h"
 #include "settings.h"
 #include "storage.h"
 #include "ui_internal.h"
@@ -145,7 +146,7 @@ void filter(int &steps, bool &pressed)
 void tour_next()
 {
     const int cities = std::max(1, weather_city_count());
-    const bool news = !settings::get().news_feeds.empty();
+    const bool news = !settings::get().news_feeds.empty() || !::news::items().empty();  // feeds, or podcast alerts
     s_tour_step = (s_tour_step + 1) % (cities + news + 1);
     if (s_tour_step < cities) {
         if (weather_city_count() > 1) weather_show_city(s_tour_step, page() == Page::Weather);  // slide only when visible
@@ -228,15 +229,16 @@ void screensaver_now()
     if (s_saver || clock_ringing()) return;
     settings::Settings conf = settings::get();
     const audio::State st = audio::status().state;
-    if (conf.screensaver_mode == settings::SaverMode::Vu &&
+    if ((conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art) &&
         (st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error))
-        conf.screensaver_mode = settings::SaverMode::Clock;  // still meters say nothing: the clock instead
+        conf.screensaver_mode = settings::SaverMode::Clock;  // still meters / no cover say nothing: the clock instead
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
     if (conf.screensaver_mode == settings::SaverMode::Computer || conf.screensaver_mode == settings::SaverMode::Nasa ||
-        conf.screensaver_mode == settings::SaverMode::Vu) {
+        conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art) {
         nav(Page::Player);  // closes any open submenu; waking lands here
         lv_obj_t *scr = conf.screensaver_mode == settings::SaverMode::Nasa ? nasa_saver_open()
                         : conf.screensaver_mode == settings::SaverMode::Vu ? vu_saver_open()
+                        : conf.screensaver_mode == settings::SaverMode::Art ? art_saver_open()
                                                                             : computer_saver_open(conf.screensaver_computer);
         if (!scr) return start_saver(true);  // no PSRAM to spare: blank instead
         start_saver(false);

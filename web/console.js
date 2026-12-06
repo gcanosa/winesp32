@@ -87,7 +87,7 @@ const LANG = {
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
     'BOOT SOUND': 'SONIDO AL INICIAR', 'chime while starting': 'melodía al arrancar', 'CHANNELS': 'CANALES', 'REPEAT': 'REPETIR', 'Off (stop after the last)': 'No (parar tras la última)', 'SHUFFLE': 'ALEATORIO', 'random order (SD music)': 'orden aleatorio (música SD)', 'Repeat folder': 'Repetir carpeta', 'Repeat track': 'Repetir pista', '(SD music)': '(música SD)', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
     'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SCREEN OFF': 'APAGAR LCD', 'DIM': 'ATENUAR', 'Never': 'Nunca', 'SHOW': 'MOSTRAR', 'Off': 'No',
-    'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC', 'NASA photos': 'Fotos de la NASA', 'VU meter': 'Vúmetro',
+    'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC', 'NASA photos': 'Fotos de la NASA', 'VU meter': 'Vúmetro', 'Cover art': 'Carátula',
     '3D maze': 'Laberinto 3D', 'Pipes': 'Tubos', 'Starfield': 'Estrellas', 'Matrix rain': 'Lluvia Matrix', 'Random': 'Al azar', 'API key': 'Clave API', 'API secret': 'Secreto API',
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
     'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
@@ -137,6 +137,7 @@ let tab = 'player';
 $('tabs').onclick = e => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;
+  if (tab === 'news' && b.dataset.tab !== 'news') api('/api/news', { cmd: 'viewed' });  // leaving the headlines counts as read, as on the device
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
@@ -253,7 +254,7 @@ async function loadQuick() {
   } else {
     const p = await api('/api/podcasts');
     quickEpisodes = p.playing_episodes || []; quickPodcast = p.playing_podcast;
-    $('quick').innerHTML = quickEpisodes.map((e, i) => row(i + 1, e.title, e.resume_ms ? '&#9654; ' + clock(e.resume_ms) : esc(e.date), '', i === n.episode_index ? 'sel' : '')).join('');
+    $('quick').innerHTML = quickEpisodes.map((e, i) => row(i + 1, e.title, e.resume_ms ? '&#9654; ' + clock(e.resume_ms) : esc(e.date), '', i === n.episode_index ? 'sel' : e.done ? 'done' : '')).join('');
     $('quick').onclick = e => {
       const r = e.target.closest('.row');
       r && api('/api/podcasts', { cmd: 'play', podcast: quickPodcast, episodes: quickEpisodes, index: [...r.parentNode.children].indexOf(r) }).then(poll);
@@ -432,7 +433,7 @@ async function openFeed(p) {
   $('epSub').classList.toggle('admin', podSubscribed);  // users subscribe, only the admin removes
   $('epList').innerHTML = podEpisodes.map((e, i) => row(i + 1, e.title,
     (e.resume_ms ? `<span class="res"><i style="width:${e.duration_s ? Math.min(100, e.resume_ms / 10 / e.duration_s) : 50}%"></i></span> ` : '') +
-    esc(e.date) + (e.duration_s ? ' ' + Math.round(e.duration_s / 60) + 'm' : ''))).join('');
+    esc(e.date) + (e.duration_s ? ' ' + Math.round(e.duration_s / 60) + 'm' : ''), '', e.done ? 'done' : '')).join('');
   $('epBox').scrollIntoView({ behavior: 'smooth' });
 }
 $('histList').onclick = e => {

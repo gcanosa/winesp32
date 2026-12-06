@@ -11,6 +11,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "media.h"
 #include "net.h"
 #include "news.h"
 #include "news_logic.h"
@@ -71,9 +72,31 @@ bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &e
     return true;
 }
 
+// A feed whose items stay in the list: a news feed, or a subscribed podcast (its new episodes are listed like headlines).
 bool configured(const settings::Settings &conf, const std::string &url)
 {
-    return std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [&](const settings::NewsFeed &f) { return f.url == url; });
+    return std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [&](const settings::NewsFeed &f) { return f.url == url; }) ||
+           media::subscribed(url);
+}
+
+// New episodes of the subscribed podcasts, as headlines (source = the show). Twice a day, not with every news refresh.
+std::vector<Item> new_episode_items()
+{
+    static int64_t last_us = -1;
+    if (last_us >= 0 && esp_timer_get_time() - last_us < app::PODCAST_CHECK_S * 1000000) return {};
+    last_us = esp_timer_get_time();
+    std::vector<Item> out;
+    for (media::NewEpisode &n : media::new_episodes()) {
+        Item it;
+        it.title = std::move(n.episode.title);
+        it.link = n.episode.url;
+        it.guid = n.episode.guid.empty() ? n.episode.url : std::move(n.episode.guid);
+        it.feed = n.show.feed_url;
+        it.source = n.show.title;
+        it.time = n.episode.published;
+        out.push_back(std::move(it));
+    }
+    return out;
 }
 
 void fetch_feeds()
@@ -109,6 +132,11 @@ void fetch_feeds()
         std::lock_guard lock(s_mutex);
         s_state[f.url] = std::move(st);
     }
+    std::vector<Item> episodes = new_episode_items();
+    if (!episodes.empty()) {
+        for (const Item &it : episodes) known.insert(it.feed), good.push_back(it.feed);  // only newer episodes get here: NEW, not a first import
+        next = merge(next, std::move(episodes), known, now, size_t(conf.news_max_items));
+    }
     {
         const settings::Settings latest = settings::get();  // a feed removed meanwhile stays removed
         std::erase_if(next, [&](const Item &it) { return !configured(latest, it.feed); });
@@ -137,7 +165,7 @@ void queue_fetch()
 void tick(void *)
 {
     const settings::Settings conf = settings::get();
-    if (conf.news_feeds.empty() || wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
+    if ((conf.news_feeds.empty() && media::subscriptions().empty()) || wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
     const int64_t period_us = int64_t(conf.news_refresh_min) * 60 * 1000000;
     if (s_last_fetch_us < 0 || esp_timer_get_time() - s_last_fetch_us >= period_us) queue_fetch();
 }

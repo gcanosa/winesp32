@@ -314,6 +314,8 @@ std::vector<Item> merge(const std::vector<Item> &previous, std::vector<Item> fet
         add(std::move(it));
     }
     for (const Item &p : previous) add(p);  // older items still worth showing, and feeds that failed this time
+    for (Item &it : out)
+        if (now - it.time > app::NEWS_NEW_MAX_AGE_S) it.fresh = false;  // else a headline nobody opens stays NEW for ever
     std::stable_sort(out.begin(), out.end(), [](const Item &a, const Item &b) { return a.time > b.time; });
     if (out.size() > max_items) out.resize(max_items);
     return out;

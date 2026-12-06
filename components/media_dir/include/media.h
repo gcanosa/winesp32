@@ -6,9 +6,14 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace media {
+namespace detail {
+std::pair<std::string, std::string> split_title(std::string_view text);  // "Artist - Song"; media_logic.h
+}
 
 struct Station {
     std::string name, url, genre, country;
@@ -19,12 +24,14 @@ struct Station {
 
 struct Podcast {
     std::string title, author, feed_url, image;
+    int since = 0;  // date key (20261204) of the day it was subscribed, 0 = not known yet: only newer episodes are "new"
     bool operator==(const Podcast &) const = default;
 };
 
 struct Episode {
     std::string title, url, date, guid;
     uint32_t duration_s = 0;
+    int64_t published = 0;  // Unix seconds UTC, 0 if the feed gave no usable date
     bool operator==(const Episode &) const = default;
 };
 
@@ -84,6 +91,10 @@ void unsubscribe(const std::string &feed_url);
 bool subscribed(const std::string &feed_url);
 // Blocking (TLS): call from a net job.
 std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error);
+
+// Blocking, from a net job: the cover of a song ("Artist Song") or, podcast=true, of a show, as a JPEG URL of px x px
+// (iTunes). A show subscribed from iTunes already has its artwork in `hint`. "" when nothing matches.
+std::string cover_url(const std::string &term, bool podcast, int px, const std::string &hint = {});
 bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error);
 
 // ---- resume positions and history
@@ -108,7 +119,17 @@ std::vector<Episode> episodes();  // the episode list the current episode was st
 void play_station(int index);
 bool station_offline(const std::string &url);  // failed to start this boot: lists show it red
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
-void play_history(const std::string &url);  // a history entry: a station, or an episode (resumed) on its own
+void play_history(const std::string &url);
+
+bool finished(const std::string &episode_url);  // played to the end (and not listened to again since)
+
+struct NewEpisode {
+    Podcast show;
+    Episode episode;
+};
+// Blocking, from a net job: peeks at the first 64 KB of every subscribed feed and returns the newest episodes published
+// after the day each show was subscribed that have not been played. A show seen for the first time only gets its start day.
+std::vector<NewEpisode> new_episodes();
 void next();          // next station (radio) or next older episode (podcast)
 void prev();
 void play_pause();    // starts the current item if nothing is playing

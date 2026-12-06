@@ -19,12 +19,27 @@ void test_json()
     assert(next_working(0, 1, odd) == -1 && next_working(1, 2, odd) == 0 && next_working(0, 2, odd) == -1);
     assert(stations_from_json("[{\"url\":\"http://x\"},{\"name\":\"no url\"}]").size() == 1);
     assert(stations_from_json("garbage").empty() && stations_from_json(nullptr).empty());
-    const std::vector<Podcast> pods = {{"Show", "Me", "https://f/rss", "https://i.jpg"}};
+    const std::vector<Podcast> pods = {{"Show", "Me", "https://f/rss", "https://i.jpg", 20261104}};  // since: the day it was subscribed
     assert(podcasts_from_json(podcasts_to_json(pods).c_str()) == pods);
     ResumeDb db;
+    db.finished = {url_hash("https://e/0.mp3"), 7};
+    assert(url_hash("a") != url_hash("b") && resume_from_json(resume_to_json(db).c_str()).finished == db.finished);
     db.positions["https://e/1.mp3"] = 123456;
     db.history.push_back({"Ep 1", "https://e/1.mp3", "Show", 1790000000});
     assert(resume_from_json(resume_to_json(db).c_str()) == db);
+}
+
+void test_cover()
+{
+    const char *json = R"({"results":[{"artistName":"Stranger","artworkUrl100":"https://x.mzstatic.com/a/100x100bb.jpg"},
+        {"artistName":"Daft Punk","collectionName":"Discovery","artworkUrl100":"https://x.mzstatic.com/b/100x100bb.jpg"}]})";
+    assert(parse_cover(json, "daft punk around the world") == "https://x.mzstatic.com/b/100x100bb.jpg");  // the stranger is skipped
+    assert(parse_cover(json, "Some Jingle").empty() && parse_cover("garbage", "x").empty());
+    assert(cover_sized("https://x.mzstatic.com/b/100x100bb.jpg", 320) == "https://x.mzstatic.com/b/320x320bb.jpg");
+    assert(cover_sized("https://other.com/cover.jpg", 320) == "https://other.com/cover.jpg");
+    assert(cover_search_url("a b", true).find("entity=podcast&limit=5&term=a%20b") != std::string::npos);
+    assert(split_title("Artist - Song - Live") == std::make_pair(std::string("Artist"), std::string("Song - Live")));
+    assert(split_title("Just a name") == std::make_pair(std::string(), std::string("Just a name")));
 }
 
 void test_m3u()
@@ -42,6 +57,8 @@ void test_rss()
     assert(parse_duration("") == 0 && parse_duration("abc") == 0);
     assert(short_date("Tue, 03 Nov 2026 10:00:00 GMT") == "3 Nov 2026" && date_key("Tue, 03 Nov 2026 10:00:00 +0000") == 20261103);
     assert(date_key("3 Nov 2026") == 20261103 && date_key("") == 0);
+    assert(unix_time("Tue, 03 Nov 2026 10:00:00 +0100") == 1793696400 && unix_time("Tue, 03 Nov 2026 09:00:00 GMT") == 1793696400);
+    assert(unix_time("3 Nov 2026") == 1793664000 && unix_time("Tue, 03 Nov 2026 04:00 -0500") == 1793696400 && unix_time("nope") == 0);
     assert(xml::unescape(" <![CDATA[A & B]]> ") == "A & B" && xml::unescape("Rock &amp; Roll &#8211; &#x41;") == "Rock & Roll \xE2\x80\x93 A");
     assert(xml::unescape("AT&T") == "AT&T");
 
@@ -224,6 +241,7 @@ int main()
     test_playlists();
     test_json();
     test_m3u();
+    test_cover();
     test_rss();
     test_search();
     puts("media_logic: OK");

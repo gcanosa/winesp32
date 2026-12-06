@@ -269,6 +269,7 @@ std::string podcasts_to_json(const std::vector<Podcast> &list)
         cJSON_AddStringToObject(o, "author", p.author.c_str());
         cJSON_AddStringToObject(o, "feed_url", p.feed_url.c_str());
         cJSON_AddStringToObject(o, "image", p.image.c_str());
+        if (p.since) cJSON_AddNumberToObject(o, "since", p.since);
         cJSON_AddItemToArray(arr, o);
     }
     return print(root);
@@ -282,9 +283,17 @@ std::vector<Podcast> podcasts_from_json(const char *json)
     cJSON_ArrayForEach(o, array_in(root.get(), "podcasts"))
     {
         Podcast p{str(o, "title"), str(o, "author"), str(o, "feed_url"), str(o, "image")};
+        if (const cJSON *since = cJSON_GetObjectItemCaseSensitive(o, "since"); cJSON_IsNumber(since)) p.since = int(since->valuedouble);
         if (!p.feed_url.empty()) out.push_back(std::move(p));
     }
     return out;
+}
+
+uint32_t url_hash(std::string_view url)
+{
+    uint32_t h = 2166136261u;
+    for (unsigned char c : url) h = (h ^ c) * 16777619u;
+    return h;
 }
 
 std::string resume_to_json(const ResumeDb &db)
@@ -292,6 +301,8 @@ std::string resume_to_json(const ResumeDb &db)
     cJSON *root = cJSON_CreateObject();
     cJSON *pos = cJSON_AddObjectToObject(root, "positions");
     for (const auto &[url, ms] : db.positions) cJSON_AddNumberToObject(pos, url.c_str(), ms);
+    cJSON *done = cJSON_AddArrayToObject(root, "finished");
+    for (const uint32_t h : db.finished) cJSON_AddItemToArray(done, cJSON_CreateNumber(h));
     cJSON *hist = cJSON_AddArrayToObject(root, "history");
     for (const HistoryItem &h : db.history) {
         cJSON *o = cJSON_CreateObject();
@@ -312,6 +323,10 @@ ResumeDb resume_from_json(const char *json)
     cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(root.get(), "positions"))
     {
         if (cJSON_IsNumber(v) && v->valuedouble > 0) db.positions[v->string] = uint32_t(v->valuedouble);
+    }
+    cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(root.get(), "finished"))
+    {
+        if (cJSON_IsNumber(v)) db.finished.push_back(uint32_t(v->valuedouble));
     }
     cJSON_ArrayForEach(v, cJSON_GetObjectItemCaseSensitive(root.get(), "history"))
     {
@@ -506,6 +521,36 @@ int date_key(std::string_view rfc822)
     return split_date(rfc822, day, month, year) ? year * 10000 + month * 100 + day : 0;
 }
 
+int64_t unix_time(std::string_view rfc822)
+{
+    int day, month, year;
+    if (!split_date(rfc822, day, month, year)) return 0;
+    const auto digits = [&](size_t at, size_t n) {  // n digits at `at`, -1 when there are not that many
+        if (at + n > rfc822.size()) return -1;
+        int v = 0;
+        for (size_t i = at; i < at + n; i++) {
+            if (rfc822[i] < '0' || rfc822[i] > '9') return -1;
+            v = v * 10 + (rfc822[i] - '0');
+        }
+        return v;
+    };
+    const int y = year - (month <= 2);  // days from the civil calendar (Howard Hinnant's algorithm)
+    const int era = y / 400, yoe = y - era * 400;
+    const int doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1;
+    const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    int64_t t = (int64_t(era) * 146097 + doe - 719468) * 86400;
+    const size_t colon = rfc822.find(':');  // "hh:mm[:ss]" and a "+0100" zone when there; "GMT" and the rest count as UTC
+    if (colon != std::string_view::npos && colon >= 2 && digits(colon - 2, 2) >= 0 && digits(colon + 1, 2) >= 0) {
+        t += digits(colon - 2, 2) * 3600 + digits(colon + 1, 2) * 60;
+        if (colon + 3 < rfc822.size() && rfc822[colon + 3] == ':' && digits(colon + 4, 2) >= 0) t += digits(colon + 4, 2);
+        if (const size_t z = rfc822.find_first_of("+-", colon); z != std::string_view::npos && digits(z + 1, 4) >= 0) {
+            const int off = digits(z + 1, 4);
+            t -= (rfc822[z] == '-' ? -1 : 1) * (off / 100 * 3600 + off % 100 * 60);
+        }
+    }
+    return t;
+}
+
 // items_ stays the newest max_ episodes, newest first (ties keep feed order). An item older than all of them is dropped
 // before any string is built: the small strings land in internal RAM, and a 1300-episode feed once filled it.
 void RssReader::add_item(std::string_view item)
@@ -520,6 +565,7 @@ void RssReader::add_item(std::string_view item)
     e.url = std::move(url);
     e.title = xml::unescape(tag_text(item, "title"));
     e.date = short_date(date);
+    e.published = unix_time(date);
     e.guid = xml::unescape(tag_text(item, "guid"));
     e.duration_s = parse_duration(xml::unescape(tag_text(item, "itunes:duration")));
     const auto at = std::partition_point(items_.begin(), items_.end(), [&](const auto &it) { return it.first >= key; });
@@ -622,6 +668,54 @@ std::string search_url(Directory dir, const std::string &query)
     case Directory::Fyyd: return std::string(app::FYYD_URL) + "/search/podcast?count=25&title=" + q;
     default: return std::string(app::ITUNES_SEARCH_URL) + "?media=podcast&entity=podcast&limit=25&term=" + q;
     }
+}
+
+std::string cover_search_url(const std::string &term, bool podcast)
+{
+    return std::string(app::ITUNES_SEARCH_URL) + (podcast ? "?media=podcast&entity=podcast" : "?media=music&entity=song") +
+           "&limit=5&term=" + encode(term);
+}
+
+namespace {
+std::string lower(std::string_view s)
+{
+    std::string out(s);
+    for (char &c : out) c = char(std::tolower((unsigned char)c));
+    return out;
+}
+}  // namespace
+
+std::string parse_cover(const char *json, std::string_view term)
+{
+    const Json root = parse(json);
+    const std::string t = lower(term);
+    const cJSON *o;
+    cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(root.get(), "results"))
+    {
+        const std::string art = str(o, "artworkUrl100");
+        for (const char *key : {"artistName", "collectionName"}) {
+            const std::string name = lower(str(o, key));
+            if (!art.empty() && name.size() >= 2 && (t.find(name) != std::string::npos || name.find(t) != std::string::npos)) return art;
+        }
+    }
+    return "";
+}
+
+std::string cover_sized(std::string_view url, int px)
+{
+    const size_t slash = url.rfind('/');  // ".../100x100bb.jpg": the last segment starts with the size
+    if (slash == std::string_view::npos || url.find("mzstatic.com") == std::string_view::npos) return std::string(url);
+    size_t i = slash + 1;
+    const auto digits = [&] { const size_t from = i; while (i < url.size() && std::isdigit((unsigned char)url[i])) i++; return i > from; };
+    if (!digits() || i >= url.size() || url[i++] != 'x' || !digits()) return std::string(url);
+    return std::string(url.substr(0, slash + 1)) + std::to_string(px) + "x" + std::to_string(px) + std::string(url.substr(i));
+}
+
+std::pair<std::string, std::string> split_title(std::string_view text)
+{
+    const size_t at = text.find(" - ");
+    if (at == std::string_view::npos) return {"", std::string(text)};
+    return {std::string(text.substr(0, at)), std::string(text.substr(at + 3))};
 }
 
 std::string radio_search_url(const StationQuery &q)

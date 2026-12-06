@@ -81,12 +81,12 @@ int main()
 
     // merge: dedupe across feeds by link and within a feed by guid/title, sort by date, NEW only for known feeds
     const int64_t now = 2000000000;
-    std::vector<Item> prev = {item("A", "Old story", "https://a.test/1", 100)};
+    std::vector<Item> prev = {item("A", "Old story", "https://a.test/1", now - 7200)};
     prev[0].fresh = true;
     std::vector<Item> fetched = {
-        item("A", "Old story (updated title)", "https://a.test/1?utm_source=x", 100),  // same link -> same story
-        item("A", "Brand new", "https://a.test/2", 300),
-        item("B", "Same story, other feed", "https://A.test/2", 250),  // same link as above -> dropped
+        item("A", "Old story (updated title)", "https://a.test/1?utm_source=x", now - 7200),  // same link -> same story
+        item("A", "Brand new", "https://a.test/2", now - 3600),
+        item("B", "Same story, other feed", "https://A.test/2", now - 3500),  // same link as above -> dropped
         item("B", "Undated", "https://b.test/u", 0),
         item("B", "From the future", "https://b.test/f", now + 3600),
     };
@@ -96,7 +96,12 @@ int main()
     assert(next[0].title == "Undated" && next[0].time == now && !next[0].fresh);
     assert(next[1].title == "From the future" && next[1].time == now && !next[1].fresh);
     assert(next[2].title == "Brand new" && next[2].fresh);  // A was known: NEW
-    assert(next[3].title == "Old story (updated title)" && next[3].fresh && next[3].time == 100);
+    assert(next[3].title == "Old story (updated title)" && next[3].fresh && next[3].time == now - 7200);
+    // NEW lapses a day after publication, whether it was opened or not
+    std::vector<Item> stale = {item("A", "Day old", "https://a.test/d", now - 90000)};
+    stale[0].fresh = true;
+    assert(!merge(stale, {item("A", "Another day old", "https://a.test/e", now - 86500)}, {"A"}, now, 10)[0].fresh);
+    assert(!merge(stale, {}, {"A"}, now, 10)[0].fresh);
 
     // next cycle: undated item keeps its first-seen time, a failed feed's items stay, max_items cuts the oldest
     std::vector<Item> again = merge(next, {item("B", "Undated", "https://b.test/u", 0)}, {"A", "B"}, now + 600, 3);

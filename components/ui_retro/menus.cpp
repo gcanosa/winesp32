@@ -781,6 +781,7 @@ void pod_episodes()
         else if (ep.duration_s) snprintf(meta, sizeof meta, "%lum", (unsigned long)((ep.duration_s + 59) / 60));
         else snprintf(meta, sizeof meta, "%s", ep.date.c_str());
         lv_obj_t *r = list_row(l, i + 1, ep.title.c_str(), meta, now.mode == media::Mode::Podcast && now.episode.url == ep.url);
+        if (media::finished(ep.url) && !(now.mode == media::Mode::Podcast && now.episode.url == ep.url)) lv_obj_set_style_text_color(r, rgb(0x5E8068), 0);  // played to the end
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             media::play_episode(s_show, s_episodes, int(uintptr_t(lv_event_get_user_data(e))));
             later(back);

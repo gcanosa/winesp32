@@ -37,6 +37,7 @@
   table { width: 100%; border-collapse: collapse; }
   td { padding: 1px 2px; }
   progress { width: 200px; height: 10px; }
+  .list .row.done { color: #5E8068; }  /* an episode played to the end */
   .list.news { max-height: 560px; }
   .list.news .row { height: auto; display: block; padding: 4px 6px; white-space: normal; cursor: default; border-bottom: 1px solid #14141F; }
   .list.news .row .meta { display: block; font: 9px var(--mono); }
@@ -269,7 +270,7 @@
         every <select data-set="screensaver_cycle_s" data-num><option value="20">20 s</option><option value="60">1 min</option><option value="300">5 min</option></select></div>
       <div class="rowf"><span class="k">SCREEN OFF</span><select data-set="display_off_min" data-num><option value="0">Never</option><option>15</option><option>30</option><option>60</option><option>120</option></select> min
         <span class="k" style="width:auto">DIM</span><select data-set="dim_min" data-num><option value="0">Off</option><option>1</option><option>2</option><option>5</option><option>10</option></select> min</div>
-      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option></select>
+      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option><option value="art">Cover art</option></select>
         <select data-set="screensaver_computer"><option value="maze">3D maze</option><option value="pipes">Pipes</option><option value="stars">Starfield</option><option value="matrix">Matrix rain</option><option value="random">Random</option></select></div>
       <div class="rowf"><span class="k">PODCAST INDEX</span><input type="text" data-set="podcast_index_key" placeholder="API key" class="grow">
         <input type="password" data-set="podcast_index_secret" placeholder="API secret" class="grow"></div>

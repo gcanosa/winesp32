@@ -14,7 +14,7 @@ namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
-enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer, Nasa, Vu };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off; Nasa: photo slideshow; Vu: the Player visualizer full screen
+enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer, Nasa, Vu, Art };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off; Nasa: photo slideshow; Vu: the Player visualizer full screen; Art: the cover of what plays
 enum class PlayMode : uint8_t { Once, Folder, Track };  // SD music repeat: stop after the last track, repeat the folder, repeat the track
 enum class ComputerSaver : uint8_t { Maze, Pipes, Stars, Matrix, Random };  // SaverMode::Computer; Random picks one each time
 

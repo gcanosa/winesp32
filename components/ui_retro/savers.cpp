@@ -422,13 +422,13 @@ struct JpegError {
     jmp_buf jump;
 };
 
-// A W x H RGB565 frame in PSRAM (centered, black around a smaller photo), or nullptr. libjpeg-turbo, because the
-// resized photos are progressive JPEGs.
-uint16_t *decode(const std::string &jpg)
+// A fw x fh RGB565 frame in PSRAM (centered, black around a smaller picture), or nullptr. libjpeg-turbo, because the
+// resized photos are progressive JPEGs. avg (optional): the picture's average color, 0xRRGGBB, sampled every 4th pixel.
+uint16_t *decode(const std::string &jpg, int fw = W, int fh = H, uint32_t *avg = nullptr)
 {
-    auto *out = static_cast<uint16_t *>(psram(W * H * 2));
+    auto *out = static_cast<uint16_t *>(psram(size_t(fw) * fh * 2));
     if (!out) return nullptr;
-    std::fill(out, out + W * H, 0);
+    std::fill(out, out + fw * fh, 0);
     jpeg_decompress_struct ci;
     JpegError err;
     ci.err = jpeg_std_error(&err.mgr);
@@ -446,21 +446,25 @@ uint16_t *decode(const std::string &jpg)
     jpeg_read_header(&ci, TRUE);
     ci.out_color_space = JCS_RGB565;
     ci.dither_mode = JDITHER_ORDERED;  // smooth skies in 16 bits
-    while (ci.scale_denom < 8 && ci.image_width / (ci.scale_denom * 2) >= unsigned(W) &&
-           ci.image_height / (ci.scale_denom * 2) >= unsigned(H))
+    while (ci.scale_denom < 8 && ci.image_width / (ci.scale_denom * 2) >= unsigned(fw) &&
+           ci.image_height / (ci.scale_denom * 2) >= unsigned(fh))
         ci.scale_denom *= 2;  // only if the server sent a big one anyway
     jpeg_start_decompress(&ci);
-    const int w = int(ci.output_width), ox = (W - w) / 2, oy = (H - int(ci.output_height)) / 2;
+    const int w = int(ci.output_width), ox = (fw - w) / 2, oy = (fh - int(ci.output_height)) / 2;
+    uint32_t sum_r = 0, sum_g = 0, sum_b = 0, n = 0;
     row = static_cast<uint16_t *>(psram(size_t(w) * 2));
     if (!row) longjmp(err.jump, 1);
     while (ci.output_scanline < ci.output_height) {
         const int y = int(ci.output_scanline) + oy;
         JSAMPROW r = reinterpret_cast<JSAMPROW>(row);
         jpeg_read_scanlines(&ci, &r, 1);
-        if (y < 0 || y >= H) continue;
-        const int x0 = std::max(0, -ox), x1 = std::min(w, W - ox);
-        if (x0 < x1) std::copy(row + x0, row + x1, out + y * W + x0 + ox);
+        if (avg && (ci.output_scanline & 3) == 0)
+            for (int x = 0; x < w; x += 4, n++) sum_r += row[x] >> 11, sum_g += row[x] >> 5 & 63, sum_b += row[x] & 31;
+        if (y < 0 || y >= fh) continue;
+        const int x0 = std::max(0, -ox), x1 = std::min(w, fw - ox);
+        if (x0 < x1) std::copy(row + x0, row + x1, out + y * fw + x0 + ox);
     }
+    if (avg && n) *avg = (sum_r * 255 / 31 / n) << 16 | (sum_g * 255 / 63 / n) << 8 | (sum_b * 255 / 31 / n);
     jpeg_finish_decompress(&ci);
     jpeg_destroy_decompress(&ci);
     heap_caps_free(row);
@@ -698,6 +702,19 @@ void set_text(lv_obj_t *l, const std::string &t)
     if (t != lv_label_get_text(l)) lv_label_set_text(l, t.c_str());  // the same text would still redraw it
 }
 
+std::string clock_text()
+{
+    char clock[12] = "--:--";
+    if (timekeep::valid()) {
+        const time_t t = time(nullptr);
+        tm now;
+        localtime_r(&t, &now);
+        if (settings::get().clock_24h) snprintf(clock, sizeof clock, "%02d:%02d", now.tm_hour, now.tm_min);
+        else snprintf(clock, sizeof clock, "%d:%02d %s", (now.tm_hour + 11) % 12 + 1, now.tm_min, now.tm_hour < 12 ? "AM" : "PM");
+    }
+    return clock;
+}
+
 void vu_update(lv_timer_t *)
 {
     const audio::Status st = audio::status();
@@ -707,15 +724,7 @@ void vu_update(lv_timer_t *)
     const bool music = n.mode == media::Mode::Music;
     set_text(s_vu_name, music && !st.title.empty() ? st.title : n.title);  // a card track: its ID3 title, then the folder
     set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
-    char clock[12] = "--:--";
-    if (timekeep::valid()) {
-        const time_t t = time(nullptr);
-        tm now;
-        localtime_r(&t, &now);
-        if (settings::get().clock_24h) snprintf(clock, sizeof clock, "%02d:%02d", now.tm_hour, now.tm_min);
-        else snprintf(clock, sizeof clock, "%d:%02d %s", (now.tm_hour + 11) % 12 + 1, now.tm_min, now.tm_hour < 12 ? "AM" : "PM");
-    }
-    set_text(s_vu_time, clock);
+    set_text(s_vu_time, clock_text());
 }
 
 lv_obj_t *vu_label(lv_obj_t *scr, const lv_font_t *font, uint32_t color, int width)
@@ -752,6 +761,374 @@ lv_obj_t *vu_saver_open()
     s_vu_timer = lv_timer_create(vu_update, 1000, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) { lv_timer_delete(s_vu_timer); }, LV_EVENT_DELETE, nullptr);
     return scr;
+}
+
+// ------------------------------------------------------------------------------------------------- cover art
+// The cover of what plays (iTunes artwork, asked at the screen height) on the left, the artist and the song beside it
+// on a panel tinted with the cover's own colors; both crossfade when the song changes. A net job finds, downloads and
+// decodes the cover; the screen only sees the finished frame, handed over under the UI lock (as in the NASA saver).
+// No cover (a jingle, no network, nothing found): a dim note, and the panel in phosphor green.
+namespace {
+namespace cover {
+
+constexpr int PX = app::ART_COVER_PX, PANEL_W = W - PX, TEXT_X = 12, TEXT_W = PANEL_W - 2 * TEXT_X;
+
+struct Cover {
+    uint16_t *px = nullptr;  // PSRAM
+    lv_image_dsc_t dsc{};
+    uint32_t color = 0;  // average
+};
+struct Want {  // what a cover is for
+    std::string term, hint;
+    bool podcast = false;
+    bool operator==(const Want &) const = default;
+};
+struct Palette {
+    uint32_t top, bottom, accent, artist, song;
+};
+struct Lines {
+    bool playing = false;
+    std::string top, artist, song;
+    Want want;
+};
+
+uint32_t s_session;  // changes when the saver opens or closes
+lv_obj_t *s_scr, *s_panel, *s_img, *s_old, *s_rule, *s_src, *s_artist, *s_song, *s_time, *s_track, *s_fill;
+lv_timer_t *s_timer;
+Cover *s_cur, *s_old_cover, *s_in;  // on screen / fading out / arrived, not shown yet
+bool s_in_ready, s_busy, s_fading;
+Want s_asked;
+uint32_t s_asked_at;
+std::string s_key;
+Palette s_pal, s_from, s_to;
+
+void drop(Cover *c)
+{
+    if (c) heap_caps_free(c->px);
+    delete c;
+}
+
+Palette palette_for(const Cover *c)
+{
+    if (!c) return {0x1E1E2E, 0x0A0A12, GREEN, 0xE8FFE8, 0x7FBF8F};
+    const uint32_t r = c->color >> 16, g = c->color >> 8 & 255, b = c->color & 255, top = std::max({r, g, b, uint32_t(1)});
+    const uint32_t full = (r * 255 / top) << 16 | (g * 255 / top) << 8 | (b * 255 / top);  // the hue at full brightness
+    const uint32_t accent = lerp(full, WHITE, 0.2f);
+    return {scale(c->color, 0.38f), scale(c->color, 0.12f), accent, lerp(accent, WHITE, 0.8f), lerp(accent, WHITE, 0.4f)};
+}
+
+Palette mix(const Palette &a, const Palette &b, float t)
+{
+    return {lerp(a.top, b.top, t), lerp(a.bottom, b.bottom, t), lerp(a.accent, b.accent, t), lerp(a.artist, b.artist, t),
+            lerp(a.song, b.song, t)};
+}
+
+void apply(const Palette &p)
+{
+    lv_obj_set_style_bg_color(s_panel, rgb(p.top), 0);
+    lv_obj_set_style_bg_grad_color(s_panel, rgb(p.bottom), 0);
+    lv_obj_set_style_bg_color(s_rule, rgb(p.accent), 0);
+    lv_obj_set_style_bg_color(s_fill, rgb(p.accent), 0);
+    lv_obj_set_style_bg_color(s_track, rgb(scale(p.accent, 0.22f)), 0);
+    lv_obj_set_style_text_color(s_src, rgb(p.accent), 0);
+    lv_obj_set_style_text_color(s_time, rgb(scale(p.accent, 0.6f)), 0);
+    lv_obj_set_style_text_color(s_artist, rgb(p.artist), 0);
+    lv_obj_set_style_text_color(s_song, rgb(p.song), 0);
+    s_pal = p;
+}
+
+// Wrapped to the panel, then cut with "..." at max_h: returns the height it takes.
+int fit(lv_obj_t *l, const std::string &text, int max_h)
+{
+    lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_WRAP);
+    lv_obj_set_height(l, LV_SIZE_CONTENT);
+    lv_label_set_text(l, text.c_str());
+    lv_obj_update_layout(l);
+    if (lv_obj_get_height(l) > max_h) {
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(l, max_h);
+    }
+    return lv_obj_get_height(l);
+}
+
+// Artist, a short rule, the song: the block centered between the source line and the progress bar.
+void show_text(const Lines &L)
+{
+    constexpr int TOP = 34, BOTTOM = H - 42, GAP = 12, RULE = 3;
+    lv_label_set_text(s_src, L.top.c_str());
+    const int ah = fit(s_artist, L.artist, 72), sh = L.song.empty() ? 0 : fit(s_song, L.song, 104);
+    if (!sh) lv_label_set_text(s_song, "");
+    const int block = ah + (sh ? GAP + RULE + GAP + sh : 0);
+    const int y = TOP + std::max(0, (BOTTOM - TOP - block) / 2);
+    lv_obj_set_pos(s_artist, TEXT_X, y);
+    lv_obj_set_hidden(s_rule, sh == 0);
+    lv_obj_set_pos(s_rule, TEXT_X, y + ah + GAP);
+    lv_obj_set_pos(s_song, TEXT_X, y + ah + GAP + RULE + GAP);
+}
+
+// What plays, as the three lines the panel shows and what to look a cover up with.
+Lines now_lines()
+{
+    const audio::Status st = audio::status();
+    using S = audio::State;
+    Lines L;
+    L.playing = st.state != S::Stopped && st.state != S::Paused && st.state != S::Error;
+    if (!L.playing) return L;
+    const media::Now n = media::now();
+    const auto [artist, song] = media::detail::split_title(st.title);  // the stream's "Artist - Song", or a card file's ID3 tag
+    switch (n.mode) {
+    case media::Mode::Podcast:
+        L.top = "PODCAST";
+        L.artist = n.podcast.title.empty() ? n.subtitle : n.podcast.title;
+        L.song = n.title;
+        L.want = {L.artist, n.podcast.image, true};
+        break;
+    case media::Mode::Music:
+        L.top = "SD CARD";
+        L.artist = artist.empty() ? n.subtitle : artist;  // the folder
+        L.song = song.empty() ? n.title : song;
+        L.want.term = L.artist + " " + L.song;
+        break;
+    default:
+        L.top = artist.empty() ? "RADIO" : n.title;
+        L.artist = artist.empty() ? n.title : artist;
+        L.song = song;
+        if (!artist.empty()) L.want.term = artist + " " + song;
+        break;
+    }
+    return L;
+}
+
+// Net task: find the cover, download it, decode it.
+void job(uint32_t session, Want w)
+{
+    Cover *c = nullptr;
+    if (const std::string url = media::cover_url(w.term, w.podcast, PX, w.hint); !url.empty()) {
+        const net::Response r = net::get(url, app::ART_COVER_MAX_BYTES);
+        uint32_t avg = 0;
+        if (uint16_t *px = r.ok() ? nasa::decode(r.body, PX, PX, &avg) : nullptr) {
+            c = new (std::nothrow) Cover;
+            if (!c) {
+                heap_caps_free(px);
+            } else {
+                c->px = px;
+                c->color = avg;
+                c->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+                c->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+                c->dsc.header.w = c->dsc.header.h = PX;
+                c->dsc.header.stride = PX * 2;
+                c->dsc.data = reinterpret_cast<const uint8_t *>(px);
+                c->dsc.data_size = PX * PX * 2;
+            }
+        }
+    }
+    ESP_LOGI("art", "%s: %s", w.term.c_str(), c ? "cover" : "no cover");
+    if (!bsp::lock()) return drop(c);
+    if (session == s_session) {
+        drop(s_in);
+        s_in = c;
+        c = nullptr;
+        s_in_ready = true;
+        s_busy = false;
+        s_asked_at = lv_tick_get();
+    }
+    bsp::unlock();
+    drop(c);  // the saver closed meanwhile
+}
+
+void request(const Want &w)
+{
+    s_asked = w;
+    s_asked_at = lv_tick_get();
+    if (w.term.empty() && w.hint.empty()) {  // nothing to look up: the placeholder
+        drop(s_in);
+        s_in = nullptr;
+        s_in_ready = true;
+        return;
+    }
+    s_busy = true;
+    net::post([session = s_session, w] { job(session, w); });
+}
+
+void fade_step(void *, int32_t v)
+{
+    if (s_img) lv_obj_set_style_image_opa(s_img, lv_opa_t(v), 0);       // the new cover over the old one
+    else if (s_old) lv_obj_set_style_image_opa(s_old, lv_opa_t(255 - v), 0);  // no new cover: the old one away
+    apply(mix(s_from, s_to, float(v) / 255));
+}
+
+void fade_done(lv_anim_t *)
+{
+    if (s_old) lv_obj_delete(s_old);
+    s_old = nullptr;
+    drop(s_old_cover);
+    s_old_cover = nullptr;
+    s_fading = false;
+}
+
+// The arrived cover (or none) takes over from the one on screen.
+void swap_in()
+{
+    Cover *c = s_in;
+    s_in = nullptr;
+    s_in_ready = false;
+    s_from = s_pal;
+    s_to = palette_for(c);
+    s_old = s_img;
+    s_old_cover = s_cur;
+    s_cur = c;
+    s_img = nullptr;
+    if (c) {
+        s_img = lv_image_create(s_scr);  // on top of the old one; the panel is beside it, not under
+        lv_image_set_src(s_img, &c->dsc);
+        lv_obj_set_pos(s_img, 0, 0);
+        lv_obj_set_style_image_opa(s_img, 0, 0);
+    }
+    if (!s_old && !s_img) return apply(s_to);  // the placeholder, again
+    s_fading = true;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_scr);
+    lv_anim_set_exec_cb(&a, fade_step);
+    lv_anim_set_values(&a, 0, 255);
+    lv_anim_set_duration(&a, app::ART_FADE_MS);
+    lv_anim_set_completed_cb(&a, fade_done);
+    lv_anim_start(&a);
+}
+
+void tick(lv_timer_t *)
+{
+    const Lines L = now_lines();
+    set_text(s_time, clock_text());
+    if (!L.playing) return;  // the last song stays, dim, until the next
+    const std::string key = L.top + '\n' + L.artist + '\n' + L.song;
+    if (key != s_key) {
+        s_key = key;
+        show_text(L);
+    }
+    const audio::Status st = audio::status();
+    lv_obj_set_width(s_fill, st.duration_ms ? int(int64_t(TEXT_W) * std::min(st.position_ms, st.duration_ms) / st.duration_ms) : 0);
+    lv_obj_set_hidden(s_track, st.duration_ms == 0);
+    lv_obj_set_hidden(s_fill, st.duration_ms == 0);
+    if (s_in_ready && !s_fading) swap_in();
+    // no cover came: ask again now and then (the network may be back); a song that has its cover keeps it
+    if (!s_busy && !s_in_ready && !s_cur && !s_asked.term.empty() && lv_tick_elaps(s_asked_at) > uint32_t(app::ART_RETRY_S) * 1000)
+        s_asked = {};
+    if (!s_busy && !s_in_ready && !(L.want == s_asked)) request(L.want);
+}
+
+lv_obj_t *placeholder(lv_obj_t *scr)
+{
+    constexpr uint32_t NOTE = 0x30304A;
+    lv_obj_t *ph = lv_obj_create(scr);
+    lv_obj_remove_style_all(ph);
+    lv_obj_set_size(ph, PX, PX);
+    lv_obj_set_style_bg_opa(ph, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(ph, rgb(CHASSIS), 0);
+    lv_obj_set_style_bg_grad_color(ph, rgb(LCD), 0);
+    lv_obj_set_style_bg_grad_dir(ph, LV_GRAD_DIR_VER, 0);
+    const auto shape = [&](int x, int y, int w, int h, int radius) {  // a beamed pair of notes, from rectangles
+        lv_obj_t *o = lv_obj_create(ph);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_pos(o, x, y);
+        lv_obj_set_size(o, w, h);
+        lv_obj_set_style_radius(o, radius, 0);
+        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(o, rgb(NOTE), 0);
+    };
+    shape(96, 190, 44, 34, LV_RADIUS_CIRCLE);
+    shape(188, 168, 44, 34, LV_RADIUS_CIRCLE);
+    shape(130, 82, 8, 124, 0);
+    shape(222, 60, 8, 124, 0);
+    shape(130, 66, 100, 26, 0);
+    return ph;
+}
+
+lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, font, 0);
+    lv_obj_set_width(l, TEXT_W);
+    lv_label_set_text(l, "");
+    return l;
+}
+
+lv_obj_t *bar(lv_obj_t *parent, int w)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, w, 3);
+    lv_obj_set_pos(o, TEXT_X, H - 30);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    return o;
+}
+
+void closed(lv_event_t *)
+{
+    s_session++;  // a job still out frees its own cover
+    lv_timer_delete(s_timer);
+    lv_anim_delete(s_scr, fade_step);
+    for (Cover **c : {&s_cur, &s_old_cover, &s_in}) drop(*c), *c = nullptr;
+    s_scr = s_img = s_old = nullptr;
+}
+
+}  // namespace cover
+}  // namespace
+
+lv_obj_t *art_saver_open()
+{
+    using namespace cover;
+    s_session++;
+    s_cur = s_old_cover = s_in = nullptr;
+    s_in_ready = s_busy = s_fading = false;
+    s_asked = {};
+    s_key.clear();
+    s_img = s_old = nullptr;
+    s_scr = lv_obj_create(nullptr);
+    lv_obj_remove_style_all(s_scr);
+    lv_obj_set_style_bg_color(s_scr, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_scr, LV_OPA_COVER, 0);
+    lv_obj_set_scrollable(s_scr, false);
+    placeholder(s_scr);
+
+    s_panel = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(s_panel);
+    lv_obj_set_pos(s_panel, PX, 0);
+    lv_obj_set_size(s_panel, PANEL_W, H);
+    lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_grad_dir(s_panel, LV_GRAD_DIR_VER, 0);
+    s_src = lv_label_create(s_panel);
+    lv_obj_set_style_text_font(s_src, FONT_SMALL, 0);
+    lv_obj_set_width(s_src, TEXT_W);
+    lv_label_set_long_mode(s_src, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_pos(s_src, TEXT_X, 12);
+    s_artist = text(s_panel, FONT_BIG);
+    s_rule = lv_obj_create(s_panel);
+    lv_obj_remove_style_all(s_rule);
+    lv_obj_set_size(s_rule, 28, 3);
+    lv_obj_set_style_bg_opa(s_rule, LV_OPA_COVER, 0);
+    s_song = text(s_panel, FONT_UI);
+    s_track = bar(s_panel, TEXT_W);
+    s_fill = bar(s_panel, 0);
+    s_time = lv_label_create(s_panel);
+    lv_obj_set_style_text_font(s_time, FONT_SMALL, 0);
+    lv_obj_set_pos(s_time, TEXT_X, H - 20);
+    lv_label_set_text(s_time, "");
+    for (int i = 0; i < 4; i++) {  // a soft shadow where the cover ends
+        lv_obj_t *o = lv_obj_create(s_scr);
+        lv_obj_remove_style_all(o);
+        lv_obj_set_pos(o, PX + i * 2, 0);
+        lv_obj_set_size(o, 2, H);
+        lv_obj_set_style_bg_opa(o, lv_opa_t(110 - i * 28), 0);
+        lv_obj_set_style_bg_color(o, lv_color_black(), 0);
+    }
+    apply(palette_for(nullptr));
+    lv_obj_set_hidden(s_track, true);
+    lv_obj_set_hidden(s_fill, true);
+    s_timer = lv_timer_create(tick, 1000, nullptr);
+    lv_obj_add_event_cb(s_scr, closed, LV_EVENT_DELETE, nullptr);
+    tick(nullptr);  // the first song straight away, its cover when it arrives
+    return s_scr;
 }
 
 lv_obj_t *nasa_saver_open()

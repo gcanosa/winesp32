@@ -26,7 +26,7 @@ namespace {
 using namespace detail;
 const char *TAG = "media";
 using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE, app::PLAYLISTS_FILE;
-constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200;
+constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200, MAX_FINISHED = 300;
 constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
 
 enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8, PLAYLISTS = 16 };
@@ -92,13 +92,20 @@ void remember_position(const audio::Status &st)
     if (s_now.mode != Mode::Podcast || st.url != s_now.episode.url || st.url.empty()) return;
     const bool finished = st.ended || (st.duration_ms > FINISHED_TAIL_MS && st.position_ms + FINISHED_TAIL_MS >= st.duration_ms);
     auto it = s_db.positions.find(st.url);
-    if (finished) {
-        if (it == s_db.positions.end()) return;
-        s_db.positions.erase(it);
+    const uint32_t hash = url_hash(st.url);
+    const auto done = std::find(s_db.finished.begin(), s_db.finished.end(), hash);
+    if (finished) {  // forget the position, remember that it is done (called every tick while it stays stopped: only a change saves)
+        if (it == s_db.positions.end() && done != s_db.finished.end()) return;
+        if (it != s_db.positions.end()) s_db.positions.erase(it);
+        if (done == s_db.finished.end()) {
+            if (s_db.finished.size() >= MAX_FINISHED) s_db.finished.erase(s_db.finished.begin());
+            s_db.finished.push_back(hash);
+        }
     } else {
         if (st.position_ms < 5000 || (it != s_db.positions.end() && it->second == st.position_ms)) return;
         if (it == s_db.positions.end() && s_db.positions.size() >= MAX_POSITIONS) s_db.positions.erase(s_db.positions.begin());
         s_db.positions[st.url] = st.position_ms;
+        if (done != s_db.finished.end()) s_db.finished.erase(done);  // listened to again: no longer done
     }
     // While it plays only the saved copy needs it: shown on pause / stop / end, not by rebuilding the lists every 15 s.
     mark(RESUME, finished || st.state != audio::State::Playing);
@@ -352,10 +359,23 @@ std::vector<Podcast> subscriptions()
     return s_podcasts;
 }
 
+namespace {
+int today_key()  // 20261204 (UTC), 0 until the clock is set
+{
+    const time_t now = time(nullptr);
+    if (now < 1700000000) return 0;
+    tm t;
+    gmtime_r(&now, &t);
+    return (t.tm_year + 1900) * 10000 + (t.tm_mon + 1) * 100 + t.tm_mday;
+}
+}  // namespace
+
 void subscribe(const Podcast &p)
 {
     std::lock_guard lock(s_mutex);
-    if (append_new(s_podcasts, {p}, [](const Podcast &x) { return x.feed_url; })) mark(PODCASTS);
+    Podcast saved = p;
+    if (saved.since == 0) saved.since = today_key();  // only episodes after today are "new"
+    if (append_new(s_podcasts, {saved}, [](const Podcast &x) { return x.feed_url; })) mark(PODCASTS);
 }
 
 void unsubscribe(const std::string &feed_url)
@@ -368,6 +388,40 @@ bool subscribed(const std::string &feed_url)
 {
     std::lock_guard lock(s_mutex);
     return std::any_of(s_podcasts.begin(), s_podcasts.end(), [&](const Podcast &p) { return p.feed_url == feed_url; });
+}
+
+bool finished(const std::string &url)
+{
+    std::lock_guard lock(s_mutex);
+    return std::find(s_db.finished.begin(), s_db.finished.end(), url_hash(url)) != s_db.finished.end();
+}
+
+std::vector<NewEpisode> new_episodes()
+{
+    std::vector<Podcast> shows = subscriptions();
+    if (shows.size() > app::PODCAST_MAX_CHECKED) shows.resize(app::PODCAST_MAX_CHECKED);
+    std::vector<NewEpisode> out;
+    for (const Podcast &show : shows) {
+        RssReader reader(app::PODCAST_NEW_PER_SHOW);  // newest first, just the top few
+        const net::Response r = net::get_chunks(
+            show.feed_url, [&](std::string_view piece) { piece.empty() ? reader.reset() : reader.push(piece); }, app::PODCAST_PEEK_BYTES,
+            {{"Range", "bytes=0-" + std::to_string(app::PODCAST_PEEK_BYTES - 1)}});
+        Feed feed;
+        const bool read = r.ok() && reader.finish(feed);
+        ESP_LOGI(TAG, "new episodes: %s: %s, %u read, subscribed since %d", show.title.c_str(), read ? "ok" : r.error.c_str(),
+                 unsigned(feed.episodes.size()), show.since);
+        if (!read) continue;  // a show that is down now is looked at again at the next check
+        if (show.since == 0) {  // subscribed before this existed: from today on
+            const int today = today_key();
+            std::lock_guard lock(s_mutex);
+            for (Podcast &p : s_podcasts)
+                if (p.feed_url == show.feed_url && p.since == 0 && today) p.since = today, mark(PODCASTS);
+            continue;
+        }
+        for (Episode &e : feed.episodes)
+            if (date_key(e.date) > show.since && !finished(e.url) && resume_ms(e.url) == 0) out.push_back({show, std::move(e)});
+    }
+    return out;
 }
 
 std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error)
@@ -392,6 +446,15 @@ std::vector<Podcast> search(const std::string &query, Directory dir, std::string
     std::vector<Podcast> out = parse_search(dir, r.body.c_str());
     if (out.empty()) *error = "no podcasts found";
     return out;
+}
+
+std::string cover_url(const std::string &term, bool podcast, int px, const std::string &hint)
+{
+    if (hint.find("mzstatic.com") != std::string::npos) return detail::cover_sized(hint, px);
+    if (term.empty()) return "";
+    const net::Response r = net::get(detail::cover_search_url(term, podcast), 64 * 1024);
+    const std::string art = r.ok() ? detail::parse_cover(r.body.c_str(), term) : "";
+    return art.empty() ? art : detail::cover_sized(art, px);
 }
 
 bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error)

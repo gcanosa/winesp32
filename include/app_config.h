@@ -29,6 +29,11 @@ inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
 inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...or this much when the bitrate is unknown
+// New-episode alerts for subscribed podcasts: checked once at boot (when Wi-Fi is up) and then this often, with the news feeds.
+inline constexpr int64_t PODCAST_CHECK_S = 12 * 3600;
+inline constexpr size_t PODCAST_PEEK_BYTES = 64 * 1024;  // read from each feed: the newest episodes come first (a Range request, where the server takes one)
+inline constexpr size_t PODCAST_NEW_PER_SHOW = 3;        // at most this many alerts per show
+inline constexpr size_t PODCAST_MAX_CHECKED = 12;        // subscriptions looked at per check
 inline constexpr int NET_RETRIES = 2;  // net::get asks again this many times after a gateway error or a dropped connection
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
 inline constexpr int STREAM_STARVED_RECONNECT_MS = 5000; // rebuffering this long: the server sends slower than real
@@ -101,6 +106,10 @@ inline constexpr int NASA_MAX_PHOTOS = 60;
 inline constexpr int NASA_FEED_MAX_AGE_S = 6 * 3600;
 inline constexpr int NASA_FADE_STEPS = 32;       // crossfade: 32 alpha steps (RGB565 blend resolution)
 inline constexpr int NASA_FADE_FRAME_MS = 100;   // x 32 = a 3.2 s fade (the SPI link redraws ~15 full frames a second)
+inline constexpr int ART_COVER_PX = 320;             // the cover saver: iTunes artwork asked at the screen height
+inline constexpr size_t ART_COVER_MAX_BYTES = 256 * 1024;
+inline constexpr int ART_FADE_MS = 700;              // cover and panel colors crossfade
+inline constexpr int ART_RETRY_S = 60;               // no cover came (offline, or the search found none): ask again
 inline constexpr int NASA_RETRY_S = 30;          // after a failed photo download
 // UI languages (device and Web Console). [0] is the default and the fallback for missing text. Adding one: a table
 // in ui_retro/i18n.cpp, the code in tools/gen_flags.py LANGS (country names), and a dictionary in web/console.js.
@@ -188,6 +197,7 @@ inline constexpr bool DEFAULT_NEWS_MARK_NEW = true;    // NEW badge on headlines
 inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download; a cut-off feed still yields its first items
 inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
+inline constexpr int64_t NEWS_NEW_MAX_AGE_S = 24 * 3600;  // a headline stops being NEW this long after it was published, viewed or not
 // CFG > ABOUT credits.
 inline constexpr uint32_t BOOT_CHIME_MS = 5900;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
 inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at least this long, its bar filling over it

@@ -44,8 +44,10 @@ std::vector<Podcast> podcasts_from_json(const char *json);
 struct ResumeDb {
     std::map<std::string, uint32_t> positions;  // episode URL -> ms
     std::vector<HistoryItem> history;            // newest first
+    std::vector<uint32_t> finished;              // url_hash() of episodes played to the end, oldest first (a few bytes each)
     bool operator==(const ResumeDb &) const = default;
 };
+uint32_t url_hash(std::string_view url);  // FNV-1a
 std::string resume_to_json(const ResumeDb &db);
 ResumeDb resume_from_json(const char *json);
 
@@ -89,9 +91,19 @@ private:
 uint32_t parse_duration(std::string_view s);         // "1:02:03", "62:03" or "3723" -> seconds
 std::string short_date(std::string_view rfc822);     // "Tue, 12 Nov 2026 10:00:00 GMT" -> "12 Nov 2026"
 int date_key(std::string_view rfc822);               // 20261112, 0 if unparseable (for ordering)
+int64_t unix_time(std::string_view rfc822);          // "Tue, 12 Nov 2026 10:00:00 +0100" -> Unix seconds UTC (no time: midnight), 0 if unparseable
 
 std::vector<Podcast> parse_search(Directory dir, const char *json);
 std::string search_url(Directory dir, const std::string &query);  // without auth headers
+
+// Cover art from the iTunes Search API (no key). cover_search_url: a song (or, podcast=true, a show) search for a free-text
+// term. parse_cover: the first result's 100 px artwork URL whose artist/show name appears in the term ("" if none, so a
+// jingle never gets a stranger's cover). cover_sized: that URL asked for px x px. split_title: "Artist - Song" -> both
+// parts ("", whole) when there is no " - ".
+std::string cover_search_url(const std::string &term, bool podcast);
+std::string parse_cover(const char *json, std::string_view term);
+std::string cover_sized(std::string_view url, int px);
+std::pair<std::string, std::string> split_title(std::string_view text);
 
 // radio-browser.info: station query URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by
 // stream URL, in the order given. Countries come with the number of working stations in each.
