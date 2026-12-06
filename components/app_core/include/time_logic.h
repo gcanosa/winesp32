@@ -46,4 +46,12 @@ inline int minutes_to_next(const std::vector<settings::Alarm> &alarms, int wday,
     return best;
 }
 
+// Seconds from now (local hour:minute:second) to the next hh:mm; a time that is this very minute (or past) means tomorrow.
+inline int seconds_until(int hh, int mm, int hour, int minute, int second)
+{
+    int m = hh * 60 + mm - (hour * 60 + minute);
+    if (m <= 0) m += 1440;
+    return m * 60 - second;
+}
+
 }  // namespace timekeep

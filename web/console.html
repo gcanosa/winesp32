@@ -20,6 +20,10 @@
     height: 20px; padding: 0 4px; color: var(--green); background: var(--lcd); font: 11px var(--font);
     border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); outline: none;
   }
+  /* iOS Safari draws these as rounded native controls: square them off */
+  input[type=text], input[type=password], input[type=url], select { -webkit-appearance: none; appearance: none; border-radius: 0; }
+  select { padding-right: 18px; background: var(--lcd) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%2300FF41'/%3E%3C/svg%3E") no-repeat right 6px center; }
+  input[type=file]::file-selector-button, input[type=file]::-webkit-file-upload-button { font: inherit; color: var(--label); background: linear-gradient(var(--btn-top), var(--btn-bot)); border: 1px solid var(--edge); border-radius: 0; box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo); margin-right: 6px; padding: 0 8px; height: 100%; }
   .list { max-height: 340px; }
   .list .row .btn { height: 16px; font-size: 9px; padding: 0 4px; }
   .lcd { padding: 6px 8px; }
@@ -27,6 +31,7 @@
   .gauge { width: 100%; height: 8px; }
   .gauge i { display: block; height: 100%; background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid)); }
   .msg { min-height: 14px; }
+  .sub { margin: 10px 0 2px; padding-bottom: 2px; color: var(--amber); font-weight: bold; letter-spacing: 1px; border-bottom: 1px solid var(--bev-lo); box-shadow: 0 1px 0 var(--bev-hi); }
   .wx { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
   .wx .city { padding: 6px; }
   .wx .t { font: bold 20px var(--mono); color: var(--green); }
@@ -70,7 +75,14 @@
     .list .row .btn, .titlebar .btn { height: 26px; font-size: 11px; }
     input[type=text], input[type=password], input[type=url], select { height: 32px; font-size: 16px; }
     .rowf { gap: 8px; margin: 6px 0; }
-    .rowf > .k { width: 80px; }
+    .rowf > .k { width: 100%; }  /* label above its controls: no more ragged wrapping */
+    .rowf > select, .rowf > input[type=text], .rowf > input[type=password], .rowf > input[type=url] { flex: 1 1 120px; min-width: 0; width: auto !important; }
+    .rowf > input[type=file] { flex: 1 1 100%; min-width: 0; max-width: 100%; font-size: 14px; }
+    .rowf > progress { flex: 1 1 80px; width: auto; min-width: 0; }
+    .rowf > .btn { flex: 0 0 auto; }
+    .rowf > label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; }
+    input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+    .sub { margin-top: 14px; font-size: 12px; }
     .list { font-size: 14px; }
     .list .row { height: 32px; }
     .list .row .meta { font-size: 11px; }
@@ -229,6 +241,14 @@
       <div class="rowf admin"><span class="k">NTP SERVER</span><input type="text" data-set="ntp_server" class="grow" placeholder="pool.ntp.org"></div>
     </div>
     <div class="raised box">
+      <div class="label">SLEEP TIMER</div>
+      <div class="rowf"><span class="pill"><b>POWER OFF IN</b><span id="slLeft">--</span></span><button class="btn" id="slCancel" hidden>Cancel</button></div>
+      <div class="rowf"><span class="k">IN (MIN)</span><span class="seg" id="slPre"><button class="btn" data-m="15">15</button><button class="btn" data-m="30">30</button><button class="btn" data-m="45">45</button><button class="btn" data-m="60">60</button><button class="btn" data-m="90">90</button><button class="btn" data-m="120">120</button></span></div>
+      <div class="rowf"><span class="k">AT</span><input type="time" id="slTime" value="23:00"><button class="btn" id="slAt">Start</button>
+        <span class="grow"></span><button class="btn admin" id="slNow">Power off now</button></div>
+      <div class="msg green" id="slMsg">At the end the music fades out over 30 seconds, stops, and the board sleeps with the screen dark, using almost no power. Tap the screen or press the knob to wake it (it starts again, a few seconds).</div>
+    </div>
+    <div class="raised box">
       <div class="label">ALARMS</div>
       <div class="sunken list" id="alList"></div>
       <div class="rowf"><input type="time" id="alTime" value="07:00"><span id="alDays"></span></div>
@@ -255,23 +275,28 @@
     </div>
     <div class="raised box" id="settingsBox">
       <div class="label">SETTINGS (saved on change)</div>
+      <div class="sub">GENERAL</div>
       <div class="rowf"><span class="k">LANGUAGE</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></div>
       <div class="rowf"><span class="k">BRIGHTNESS</span><input type="range" class="wa-range grow" min="5" max="100" data-set="brightness"></div>
+      <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
+      <div class="sub">AUDIO</div>
       <div class="rowf"><span class="k">AUDIO OUTPUT</span><select data-set="audio_output"><option value="onboard">Onboard speaker</option><option value="external">External I2S</option></select></div>
-      <div class="rowf"><span class="k">BOOT SOUND</span><label><input type="checkbox" data-set="boot_chime"> chime while starting</label></div>
       <div class="rowf"><span class="k">CHANNELS</span><select data-set="channel_mode"><option value="stereo">Stereo</option><option value="mono">Mono downmix</option></select></div>
+      <div class="rowf"><span class="k">BOOT SOUND</span><label><input type="checkbox" data-set="boot_chime"> chime while starting</label></div>
+      <div class="rowf"><span class="k">RING BUFFER</span><select data-set="ring_buffer_kb" data-num><option>256</option><option>512</option><option>1024</option></select> KB (after reboot)</div>
+      <div class="sub">PLAYBACK</div>
       <div class="rowf"><span class="k">REPEAT</span><select data-set="play_mode"><option value="once">Off (stop after the last)</option><option value="folder">Repeat folder</option><option value="track">Repeat track</option></select> (SD music)</div>
       <div class="rowf"><span class="k">SHUFFLE</span><label><input type="checkbox" data-set="shuffle"> random order (SD music)</label></div>
-      <div class="rowf"><span class="k">RING BUFFER</span><select data-set="ring_buffer_kb" data-num><option>256</option><option>512</option><option>1024</option></select> KB (after reboot)</div>
-      <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
+      <div class="sub">SCREEN</div>
+      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option><option value="art">Cover art</option></select>
+        <select data-set="screensaver_computer"><option value="maze">3D maze</option><option value="pipes">Pipes</option><option value="stars">Starfield</option><option value="matrix">Matrix rain</option><option value="random">Random</option></select></div>
       <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_min" data-num><option value="0">Off</option><option>1</option><option>5</option><option>10</option><option>30</option></select> min
         <label><input type="checkbox" data-set="screensaver_during_playback"> during playback</label>
         <label><input type="checkbox" data-set="screensaver_cycle"> cycle cities</label>
         every <select data-set="screensaver_cycle_s" data-num><option value="20">20 s</option><option value="60">1 min</option><option value="300">5 min</option></select></div>
       <div class="rowf"><span class="k">SCREEN OFF</span><select data-set="display_off_min" data-num><option value="0">Never</option><option>15</option><option>30</option><option>60</option><option>120</option></select> min
         <span class="k" style="width:auto">DIM</span><select data-set="dim_min" data-num><option value="0">Off</option><option>1</option><option>2</option><option>5</option><option>10</option></select> min</div>
-      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option><option value="art">Cover art</option></select>
-        <select data-set="screensaver_computer"><option value="maze">3D maze</option><option value="pipes">Pipes</option><option value="stars">Starfield</option><option value="matrix">Matrix rain</option><option value="random">Random</option></select></div>
+      <div class="sub">SERVICES</div>
       <div class="rowf"><span class="k">PODCAST INDEX</span><input type="text" data-set="podcast_index_key" placeholder="API key" class="grow">
         <input type="password" data-set="podcast_index_secret" placeholder="API secret" class="grow"></div>
     </div>
@@ -280,8 +305,10 @@
       <div class="rowf"><span class="pill"><b>VER</b><span id="sVer"></span></span><span class="pill"><b>SLOT</b><span id="sSlot"></span></span>
         <span class="pill"><b>HEAP</b><span id="sHeap"></span></span><span class="pill"><b>PSRAM</b><span id="sPsram"></span></span>
         <span class="pill"><b>UP</b><span id="sUp"></span></span><span class="pill"><b>DATA</b><span id="sSd"></span></span><span class="pill"><b>PWR</b><span id="sPwr"></span></span></div>
+      <div class="sub">UPDATE</div>
       <div class="rowf"><span class="k">FIRMWARE (.bin)</span><input type="file" id="otaFile" accept=".bin"><button class="btn" id="otaGo">Upload &amp; reboot</button>
         <progress id="otaProg" max="100" value="0"></progress><span class="msg green" id="otaMsg"></span></div>
+      <div class="sub">STORAGE</div>
       <div class="rowf"><span class="k">SD CARD</span><button class="btn" id="sdEject" hidden>Eject SD card</button>
         <button class="btn" id="sdUse" hidden>Use SD card</button><button class="btn" id="sdFormat" hidden>Format...</button>
         <span class="msg green" id="sdMsg"></span><span class="msg" id="sdFmStat"></span></div>
@@ -299,6 +326,7 @@
       <div class="rowf"><span class="k">INTERNET UPDATE</span><button class="btn" id="updCheck">Check for updates</button>
         <button class="btn" id="updGo" hidden>Install</button><span class="msg green" id="updMsg"></span></div>
       <pre class="msg" id="updNotes" hidden style="white-space:pre-wrap;max-height:160px;overflow:auto;margin:4px 0"></pre>
+      <div class="sub">DEVICE</div>
       <div class="rowf"><button class="btn" id="reboot">Reboot</button></div>
     </div>
   </section>

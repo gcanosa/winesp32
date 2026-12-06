@@ -10,6 +10,7 @@
 #include "bsp.h"
 #include "settings.h"
 #include "storage.h"
+#include "ui.h"
 #include "ui_internal.h"
 #include "wifi.h"
 
@@ -67,6 +68,7 @@ struct IconCache {
     bool battery = false, charging = false;
     int percent = -1;
     int sd = 0;        // 0 no card, 1 a card not used for data, 2 data on the card
+    bool sleep = false;  // the sleep timer is armed
     bool operator==(const IconCache &) const = default;
 };
 IconCache s_icons;
@@ -86,6 +88,9 @@ void refresh_icons(lv_timer_t *)
         s_icons.percent = p.battery_percent;
     }
     s_icons.sd = storage::on_sd() ? 2 : bsp::sd_mounted() ? 1 : 0;
+    s_icons.sleep = sleep_left() >= 0;
+    for (lv_obj_t *o : s_icon_objs)  // the moon's box only takes room while the timer runs
+        if (lv_obj_get_user_data(o)) lv_obj_set_hidden(lv_obj_get_parent(o), !s_icons.sleep);
     // Redraw only on a change, or while the Wi-Fi bars animate (connecting).
     if (s_icons == was && s_icons.wifi != -2) return;
     for (lv_obj_t *o : s_icon_objs) lv_obj_invalidate(o);
@@ -168,6 +173,15 @@ void draw_sd(lv_event_t *e)
     for (int i = 0; i < 3; i++) fill(L, x0 + 3 + i * 2, y0 + 2, 1, 3, pins);
 }
 
+// Crescent moon (amber): the sleep timer is armed, whatever page is up.
+void draw_sleep(lv_event_t *e)
+{
+    lv_layer_t *L = lv_event_get_layer(e);
+    const lv_area_t a = coords(e);
+    static constexpr int8_t ROWS[12][2] = {{3, 4}, {2, 3}, {1, 3}, {1, 2}, {0, 2}, {0, 2}, {0, 2}, {0, 2}, {1, 2}, {1, 3}, {2, 3}, {3, 4}};
+    for (int y = 0; y < 12; y++) fill(L, a.x1 + 2 + ROWS[y][0], a.y1 + 2 + y, ROWS[y][1], 1, AMBER);
+}
+
 lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
 {
     lv_obj_t *box = canvas_obj(parent, LV_SIZE_CONTENT, 16);
@@ -179,6 +193,7 @@ lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
     bevel(box, Bevel::Sunken);
     lv_obj_t *g = canvas_obj(box, glyph_w, 16);
     lv_obj_add_event_cb(g, draw, LV_EVENT_DRAW_MAIN, nullptr);
+    if (draw == draw_sleep) lv_obj_set_user_data(g, g), lv_obj_set_hidden(box, !s_icons.sleep);
     track_icon(g);
     return box;
 }
@@ -1200,6 +1215,7 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     mini(bar, 22, draw_wifi);
     mini(bar, s_icons.battery ? 22 : 9, draw_power);
     mini(bar, 12, draw_sd);
+    mini(bar, 8, draw_sleep);
     const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);

@@ -27,5 +27,7 @@ int main()
     assert(minutes_to_next({{6, 0, 0, true, "", "", ""}}, 3, 7, 0) == 23 * 60);  // one-off: tomorrow 06:00
     assert(minutes_to_next({once}, 3, 7, 0) == -1);
     assert(minutes_to_next({{6, 0, 0b0000001, true, "", "", ""}}, 0, 5, 0) == 60);  // Sunday only, later today
+    assert(seconds_until(23, 0, 22, 30, 0) == 1800 && seconds_until(23, 0, 22, 30, 15) == 1785);
+    assert(seconds_until(7, 0, 23, 0, 0) == 8 * 3600 && seconds_until(22, 30, 22, 30, 10) == 86400 - 10);
     puts("time_logic: OK");
 }

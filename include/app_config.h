@@ -119,6 +119,7 @@ inline constexpr Language LANGUAGES[] = {{"en", "English"}, {"es", "Espa\xC3\xB1
 // ---------------------------------------------------------------- clock and alarms
 inline constexpr int MAX_ALARMS = 8;
 inline constexpr int ALARM_SNOOZE_MIN = 9;             // the classic clock-radio snooze
+inline constexpr int SLEEP_FADE_S = 30;                // the music fades out over the last seconds before the sleep timer powers off
 inline constexpr int ALARM_RING_MAX_MIN = 10;          // an unanswered alarm stops by itself
 inline constexpr int ALARM_STREAM_TIMEOUT_S = 15;      // a radio alarm that isn't playing by then rings its tone instead
 inline constexpr int ALARM_MIN_VOLUME = 40;            // an alarm is never quieter than this (percent)

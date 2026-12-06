@@ -5,10 +5,18 @@
 // With music already playing, the alarm doesn't take it over: its tone rings over it, ducked, and it plays on after.
 // An alarm or timer with text is a reminder: the window shows the text instead of the clock face, stays up after the
 // sound gives out (or has none: tone None), until OK / Stop.
+#include <atomic>
 #include <ctime>
 
 #include "audio.h"
+#include "bsp.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "media.h"
 #include "settings.h"
+#include "storage.h"
+#include "ui.h"
 #include "timekeep.h"
 #include "ui_internal.h"
 #include "wifi.h"
@@ -27,6 +35,7 @@ settings::Alarm s_snoozed;
 uint32_t s_timer_end;          // lv_tick of the countdown's end
 bool s_timer_on;
 settings::Alarm s_timer_alarm; // the countdown's reminder text and tone
+std::atomic<int64_t> s_sleep_at;  // esp_timer time (us) the sleep timer powers the board off; 0 = none (web: any task)
 
 struct Ring {
     bool on = false, timer = false, radio = false, sounding = false;
@@ -144,6 +153,10 @@ void engine_tick(lv_timer_t *)
         s_timer_on = false;
         ring(s_timer_alarm, true);
     }
+    const int sleep = sleep_left();
+    // The music fades out over the last SLEEP_FADE_S seconds (an alarm that rings meanwhile isn't faded).
+    audio::set_fade(sleep >= 0 && sleep < app::SLEEP_FADE_S && !s_ring.on ? float(sleep) / app::SLEEP_FADE_S : 1.f);
+    if (sleep == 0 && !s_ring.on) clock_sleep_now();
     refresh_card();
     if (!timekeep::valid()) return;
     const time_t t = time(nullptr);
@@ -250,6 +263,27 @@ void clock_start_timer(int seconds, const std::string &text, app::AlarmTone tone
     s_timer_alarm.tone = tone;
     s_timer_end = lv_tick_get() + uint32_t(seconds) * 1000;
     refresh_card();
+}
+
+void sleep_in(int seconds) { s_sleep_at = seconds > 0 ? esp_timer_get_time() + int64_t(seconds) * 1000000 : 0; }
+
+int sleep_left()
+{
+    const int64_t at = s_sleep_at;
+    if (!at) return -1;
+    const int64_t us = at - esp_timer_get_time();
+    return us > 0 ? int((us + 999999) / 1000000) : 0;
+}
+
+// Power off: what plays stops (a podcast remembers its place), settings and data reach the card or flash, then the
+// board sleeps with the screen and amp off, until a tap or the knob (bsp::deep_sleep).
+void clock_sleep_now()
+{
+    media::stop();
+    vTaskDelay(pdMS_TO_TICKS(400));  // the audio task closes the stream and the amp
+    settings::flush();
+    storage::flush();
+    bsp::deep_sleep();
 }
 
 int clock_timer_left()

@@ -102,6 +102,8 @@ const LANG = {
     'Once': 'Una vez', 'Every day': 'Todos los días', 'Weekdays': 'Lun a vie', 'Weekends': 'Fines de semana',
     'No day ticked: the alarm rings once. Without Wi-Fi or a station it rings its tone; over music already playing, the tone rings and the music ducks.': 'Sin días marcados suena una vez. Sin Wi-Fi o sin emisora suena su tono; si ya hay música, suena el tono y la música baja.',
     'Upload failed': 'Falló la subida',
+    'SLEEP TIMER': 'TEMPORIZADOR DE SUEÑO', 'POWER OFF IN': 'SE APAGA EN', 'IN (MIN)': 'EN (MIN)', 'AT': 'A LAS', 'Start': 'Iniciar', 'Power off now': 'Apagar ya', 'Power off now?': '¿Apagar ahora?',
+    'At the end the music fades out over 30 seconds, stops, and the board sleeps with the screen dark, using almost no power. Tap the screen or press the knob to wake it (it starts again, a few seconds).': 'Al final la música baja durante 30 segundos, se detiene y la placa duerme con la pantalla apagada, casi sin consumo. Toca la pantalla o pulsa la perilla para despertar (arranca de nuevo, unos segundos).',
     'WEB CONSOLE LOGIN': 'INGRESO A LA CONSOLA', 'Log in': 'Entrar', 'LOG OUT': 'SALIR', 'Wrong password.': 'Clave incorrecta.',
     'WEB LOGIN': 'ACCESO WEB', 'ADMIN PASSWORD': 'CLAVE ADMIN', 'USER PASSWORD': 'CLAVE USUARIO', 'Set': 'Poner',
     'empty = no user login': 'vacía = sin usuario', 'Saved. This browser stays logged in (LOG OUT, top right, to try it); other browsers have to log in again.': 'Guardada. Este navegador sigue adentro (SALIR, arriba a la derecha, para probarla); los demás deben volver a entrar.',
@@ -238,6 +240,9 @@ async function poll() {
     $('ckNow').textContent = c.valid ? c.local : t('not set yet');
     $('ckSync').textContent = c.last_sync ? new Date(c.last_sync * 1000).toLocaleTimeString() : t('waiting');
     $('ckZone').textContent = c.zone + (c.auto_zone ? ' ' + t('(auto)') : '');
+    const l = c.sleep_left;
+    $('slLeft').textContent = l >= 0 ? `${Math.floor(l / 3600)}:${pad2(Math.floor(l / 60) % 60)}:${pad2(l % 60)}` : '--';
+    $('slCancel').hidden = !(l >= 0);
   }
   if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); }
 }
@@ -626,6 +631,11 @@ let alarms = [], alEdit = -1, alStations = [];
 const pad2 = n => String(n).padStart(2, '0');
 const daysText = d => d === 0 ? t('Once') : d === 127 ? t('Every day') : d === 62 ? t('Weekdays') : d === 65 ? t('Weekends')
   : [1, 2, 3, 4, 5, 6, 0].filter(i => d >> i & 1).map(i => t(DAYS[i])).join(' ');
+const sleep = body => api('/api/sleep', body).then(r => { $('slMsg').textContent = r.error || ''; poll(); });
+document.querySelectorAll('#slPre [data-m]').forEach(b => b.onclick = () => sleep({ minutes: +b.dataset.m }));
+$('slAt').onclick = () => sleep({ at: $('slTime').value });
+$('slCancel').onclick = () => sleep({ cmd: 'cancel' });
+$('slNow').onclick = () => confirm(t('Power off now?')) && sleep({ cmd: 'now' });
 $('alDays').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(i => `<label><input type="checkbox" data-day="${i}"> ${t(DAYS[i])}</label>`).join(' ');
 async function loadClock() {
   await loadSettings();

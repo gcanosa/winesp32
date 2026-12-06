@@ -1,10 +1,12 @@
 #include "bsp.h"
 
 #include <atomic>
+#include <initializer_list>
 
 #include "app_config.h"
 #include "board_config.h"
 #include "driver/ledc.h"
+#include "driver/rtc_io.h"
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_lcd_panel_io.h"
@@ -13,7 +15,10 @@
 #include "esp_lcd_touch_ft5x06.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "esp_sleep.h"
+#include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "internal.h"
 
 namespace bsp {
@@ -27,6 +32,7 @@ lv_indev_t *s_encoder;
 int s_brightness;
 
 constexpr ledc_mode_t BL_MODE = LEDC_LOW_SPEED_MODE;
+esp_lcd_panel_handle_t s_panel;
 constexpr ledc_channel_t BL_CHANNEL = LEDC_CHANNEL_0;
 constexpr int BL_MAX_DUTY = (1 << 10) - 1;
 
@@ -115,7 +121,7 @@ esp_err_t display_init()
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_spi(static_cast<esp_lcd_spi_bus_handle_t>(board::LCD_SPI_HOST), &io_cfg, &io),
                         TAG, "LCD panel IO");
 
-    esp_lcd_panel_handle_t panel;
+    esp_lcd_panel_handle_t &panel = s_panel;
     esp_lcd_panel_dev_config_t panel_cfg = {};
     panel_cfg.reset_gpio_num = board::LCD_RST_PIN;  // NC: driver falls back to a software reset command
     panel_cfg.rgb_ele_order = board::LCD_BGR_ORDER ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB;
@@ -184,8 +190,58 @@ esp_err_t touch_init()
 
 }  // namespace
 
+// Pins held through deep sleep (dark backlight, amp off) keep that until released; a wake is a fresh boot.
+static void release_sleep_holds()
+{
+    const struct { gpio_num_t pin; int level; } held[] = {
+        {board::LCD_BL_PIN, board::LCD_BL_ACTIVE_HIGH ? 0 : 1},
+        {board::AMP_ENABLE_PIN, board::AMP_ENABLE_ACTIVE_LOW ? 1 : 0},
+    };
+    for (const auto &h : held) {
+        gpio_set_direction(h.pin, GPIO_MODE_OUTPUT);
+        gpio_set_level(h.pin, h.level);  // same level the hold kept, so releasing it doesn't glitch
+        gpio_hold_dis(h.pin);
+    }
+    gpio_deep_sleep_hold_dis();
+    for (gpio_num_t pin : {board::ENCODER_SW_PIN, board::BOOT_KEY_PIN, board::TOUCH_WAKE_PIN}) rtc_gpio_deinit(pin);
+}
+
+bool woke_from_sleep() { return esp_sleep_get_wakeup_causes() != 0; }
+
+void deep_sleep()
+{
+    lvgl_port_lock(0);  // never released: nothing draws from here on
+    gpio_reset_pin(board::LCD_BL_PIN);  // off the PWM, then held dark
+    gpio_set_direction(board::LCD_BL_PIN, GPIO_MODE_OUTPUT);
+    gpio_set_level(board::LCD_BL_PIN, board::LCD_BL_ACTIVE_HIGH ? 0 : 1);
+    gpio_hold_en(board::LCD_BL_PIN);
+    if (s_panel) {
+        esp_lcd_panel_disp_on_off(s_panel, false);
+        esp_lcd_panel_disp_sleep(s_panel, true);  // ST7796 SLPIN; ignored by drivers without it
+    }
+    gpio_set_direction(board::AMP_ENABLE_PIN, GPIO_MODE_OUTPUT);
+    gpio_set_level(board::AMP_ENABLE_PIN, board::AMP_ENABLE_ACTIVE_LOW ? 1 : 0);
+    gpio_hold_en(board::AMP_ENABLE_PIN);
+    gpio_deep_sleep_hold_en();
+
+    // Wake lines (RTC pull-ups, low = wake). One still low (a finger on the glass, the knob pressed) would wake it at once:
+    // wait for it to come up, and leave a line that never does (stuck, or not driven) out.
+    uint64_t mask = 0;
+    for (gpio_num_t pin : {board::ENCODER_SW_PIN, board::BOOT_KEY_PIN, board::TOUCH_WAKE_PIN}) {
+        rtc_gpio_init(pin);
+        rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+        rtc_gpio_pulldown_dis(pin);
+        rtc_gpio_pullup_en(pin);
+        for (int i = 0; i < 150 && !rtc_gpio_get_level(pin); i++) vTaskDelay(pdMS_TO_TICKS(10));
+        if (rtc_gpio_get_level(pin)) mask |= 1ULL << pin;
+    }
+    esp_sleep_enable_ext1_wakeup_io(mask, ESP_EXT1_WAKEUP_ANY_LOW);
+    esp_deep_sleep_start();
+}
+
 esp_err_t init()
 {
+    if (woke_from_sleep()) release_sleep_holds();
     ESP_RETURN_ON_ERROR(i2c_init(), TAG, "I2C bus");
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
     ESP_RETURN_ON_ERROR(display_init(), TAG, "display");

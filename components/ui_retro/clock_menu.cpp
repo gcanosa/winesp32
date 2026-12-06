@@ -1,4 +1,4 @@
-// Clock submenu: Alarms (list + editor), Timer (countdown), Setup (skin, 12/24 h, time zone, NTP).
+// Clock submenu: Alarms (list + editor), Timer (countdown), Sleep (power off after a while or at a time), Setup (skin, 12/24 h, time zone, NTP).
 // Every change is written to settings at once, like CFG.
 #include <cstdio>
 #include <ctime>
@@ -7,14 +7,16 @@
 #include "media.h"
 #include "settings.h"
 #include "timekeep.h"
+#include "ui.h"
 #include "ui_internal.h"
 
 namespace ui {
 namespace {
 
-enum Tab { ALARMS, TIMER, SETUP };
+enum Tab { ALARMS, TIMER, SLEEP, SETUP };
+constexpr int TABS = 4;
 Tab s_tab = ALARMS;
-lv_obj_t *s_body, *s_tabs[3], *s_live, *s_tz;
+lv_obj_t *s_body, *s_tabs[TABS], *s_live, *s_tz;
 lv_group_t *s_group;
 int s_edit = -1;  // alarm being edited; MAX_ALARMS = a new one
 settings::Alarm s_draft;
@@ -303,6 +305,54 @@ void tab_timer()
     lv_group_focus_obj(m);
 }
 
+// ------------------------------------------------------------------------------------------------- sleep
+// Power off (clock_sleep_now): stops what plays and puts the board to deep sleep, screen dark. Runs without Wi-Fi; "at"
+// needs the clock to have been set once.
+int s_sleep_h = 23, s_sleep_m;
+
+void tab_sleep()
+{
+    const int left = sleep_left();
+    if (left >= 0) {
+        lv_obj_t *r = hbox(s_body, 12);
+        s_live = seg7(r, 60, "");
+        lv_obj_add_event_cb(button(r, LV_SYMBOL_STOP " Cancel", 100, 28, FONT_SMALL), [](lv_event_t *) {
+            sleep_in(0);
+            defer([] { show(SLEEP); });
+        }, LV_EVENT_CLICKED, nullptr);
+        label(s_body, "Then it stops the music and sleeps with the screen dark. Tap the screen or press the knob to wake it.",
+              LABEL, FONT_SMALL);
+        return;
+    }
+    static const int PRESETS[] = {15, 30, 45, 60, 90, 120};
+    segmented(form_row(s_body, "IN (MIN)"), {"15", "30", "45", "60", "90", "120"}, -1, [](int i) {
+        sleep_in(PRESETS[i] * 60);
+        defer([] { show(SLEEP); });
+    });
+    lv_obj_t *r = hbox(s_body, 8);
+    label(r, "AT", LABEL, FONT_SMALL);
+    lv_obj_t *h = roller(r, 24, 1, s_sleep_h);
+    lv_obj_add_event_cb(h, [](lv_event_t *e) { s_sleep_h = int(lv_roller_get_selected(lv_event_get_target_obj(e))); },
+                        LV_EVENT_VALUE_CHANGED, nullptr);
+    label(r, ":", LABEL, FONT_BIG);
+    lv_obj_t *m = roller(r, 60, 1, s_sleep_m);
+    lv_obj_add_event_cb(m, [](lv_event_t *e) { s_sleep_m = int(lv_roller_get_selected(lv_event_get_target_obj(e))); },
+                        LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_add_event_cb(button(r, LV_SYMBOL_PLAY " Start", 90, 28, FONT_SMALL), [](lv_event_t *) {
+        if (!timekeep::valid()) return;
+        const time_t t = time(nullptr);
+        tm now;
+        localtime_r(&t, &now);
+        sleep_in(timekeep::seconds_until(s_sleep_h, s_sleep_m, now.tm_hour, now.tm_min, now.tm_sec));
+        defer([] { show(SLEEP); });
+    }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(button(r, LV_SYMBOL_POWER " Off now", 100, 28, FONT_SMALL), [](lv_event_t *) { clock_sleep_now(); },
+                        LV_EVENT_CLICKED, nullptr);
+    label(s_body, "Power off: stops the music and sleeps with the screen dark, using almost no power. Tap the screen or press the knob to wake it (it starts again, a few seconds).",
+          LABEL, FONT_SMALL);
+    lv_group_focus_obj(h);
+}
+
 // ------------------------------------------------------------------------------------------------- setup
 void tab_setup()
 {
@@ -366,6 +416,12 @@ void live_tick()
         char b[24];
         snprintf(b, sizeof b, "%02d:%02d", left / 60 % 100, left % 60);
         seg7_set(s_live, b);
+    } else if (s_tab == SLEEP) {
+        const int left = sleep_left();
+        if (left < 0) return show(SLEEP);  // cancelled elsewhere
+        char b[24];
+        snprintf(b, sizeof b, "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60);
+        seg7_set(s_live, b);
     } else if (s_tab == SETUP) {
         const int64_t at = timekeep::last_sync();
         if (at) {
@@ -383,13 +439,14 @@ void live_tick()
 void show(Tab t)
 {
     s_tab = t;
-    for (int i = 0; i < 3; i++) lv_obj_set_state(s_tabs[i], LV_STATE_CHECKED, i == t);
+    for (int i = 0; i < TABS; i++) lv_obj_set_state(s_tabs[i], LV_STATE_CHECKED, i == t);
     lv_obj_clean(s_body);
     s_live = nullptr;
     lv_group_set_default(s_group);
     if (t == ALARMS && s_edit >= 0) editor();
     else if (t == ALARMS) tab_alarms();
     else if (t == TIMER) tab_timer();
+    else if (t == SLEEP) tab_sleep();
     else tab_setup();
     lv_group_set_default(nullptr);
     live_tick();
@@ -405,8 +462,8 @@ lv_obj_t *clock_menu_open()
     lv_group_set_default(s_group);
     lv_obj_t *tabs = hbox(scr, 2);
     lv_obj_set_pos(tabs, 5, 29);
-    static const char *const NAMES[] = {LV_SYMBOL_BELL " Alarms", LV_SYMBOL_LOOP " Timer", LV_SYMBOL_SETTINGS " Setup"};
-    for (int i = 0; i < 3; i++) {
+    static const char *const NAMES[] = {LV_SYMBOL_BELL " Alarms", LV_SYMBOL_LOOP " Timer", LV_SYMBOL_POWER " Sleep", LV_SYMBOL_SETTINGS " Setup"};
+    for (int i = 0; i < TABS; i++) {
         s_tabs[i] = button(tabs, NAMES[i], 110, 20, FONT_SMALL);
         lv_obj_add_event_cb(s_tabs[i], [](lv_event_t *e) {
             s_edit = -1;

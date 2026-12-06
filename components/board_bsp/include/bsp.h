@@ -31,6 +31,11 @@ void set_encoder_filter(EncoderFilter filter);
 void set_brightness(int percent);    // 0..100
 int brightness();
 
+// "Power off": panel, backlight and amp off (held), then deep sleep (a few tens of uA for the chip) until the knob is
+// pressed, the BOOT key is pressed or the screen is tapped. Wake = a normal boot. Callers stop audio and save first.
+[[noreturn]] void deep_sleep();
+bool woke_from_sleep();              // this boot is a wake from deep_sleep()
+
 bool sd_mounted();
 // Card size and free space in bytes; false without a card. Can take a moment on a big FAT32 card: call it rarely.
 bool sd_usage(uint64_t &total, uint64_t &free);

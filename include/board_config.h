@@ -47,6 +47,9 @@ inline constexpr gpio_num_t TOUCH_RST_PIN = GPIO_NUM_18;  // active low
 // the ISR -> event group -> timer task path took ~60% of a core and every edge woke LVGL for an I2C touch read on the
 // bus the codec shares (measured 2026-12-05). NC = LVGL polls the touch on its 33 ms input timer instead (~1%).
 inline constexpr gpio_num_t TOUCH_INT_PIN = GPIO_NUM_NC;  // IO17 per the wiki, low while touched
+// Deep sleep ("power off", bsp::deep_sleep) wakes on this line going low (RTC pull-up on): a tap, if the FT6336 drives it
+// while idle in monitor mode. VERIFY on the board; the knob press (ENCODER_SW_PIN) and the BOOT key wake it too.
+inline constexpr gpio_num_t TOUCH_WAKE_PIN = GPIO_NUM_17;
 inline constexpr uint8_t TOUCH_I2C_ADDR   = 0x38;         // FT6336 default
 // Touch reports in the panel's native portrait frame: screen x = 480 - raw y, screen y = raw x (corner test 2026-12-05).
 inline constexpr bool TOUCH_SWAP_XY  = true;

@@ -56,6 +56,7 @@ void resume();
 void seek(uint32_t position_ms);  // ignored unless Status::seekable
 void set_volume(int percent);     // 0..app::MAX_VOLUME, saved to settings
 int volume();
+void set_fade(float gain);        // 0..1 on top of the volume, glides over ~1 s; not saved (the sleep timer's fade-out)
 void set_eq(const settings::Eq &eq);  // applies within one decoded chunk, saved to settings
 settings::Eq eq();
 

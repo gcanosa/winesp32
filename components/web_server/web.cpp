@@ -478,7 +478,34 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(c, "last_sync", double(timekeep::last_sync()));
     cJSON_AddStringToObject(c, "zone", timekeep::zone().c_str());
     cJSON_AddBoolToObject(c, "auto_zone", timekeep::auto_zone());
+    cJSON_AddNumberToObject(c, "sleep_left", ui::sleep_left());  // seconds to power off, -1 = no sleep timer
     return send(req, j);
+}
+
+// POST /api/sleep {"minutes": n} | {"at": "HH:MM"} | {"cmd": "cancel" | "now"}: the sleep timer (power off); "now" is the admin's.
+esp_err_t post_sleep(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd"), at = str(j.get(), "at");
+    const int minutes = num(j.get(), "minutes");
+    if (cmd == "cancel") ui::sleep_in(0);
+    else if (cmd == "now") {
+        if (!is_admin(req)) return admin_only(req);
+        ui::sleep_in(1);
+    }
+    else if (minutes > 0) ui::sleep_in(std::min(minutes, 24 * 60) * 60);
+    else if (!at.empty()) {
+        int h = 0, m = 0;
+        if (sscanf(at.c_str(), "%d:%d", &h, &m) != 2 || h < 0 || h > 23 || m < 0 || m > 59) return fail(req, "400 Bad Request", "at: HH:MM");
+        if (!timekeep::valid()) return fail(req, "409 Conflict", "the clock is not set yet");
+        const time_t t = time(nullptr);
+        tm now;
+        localtime_r(&t, &now);
+        ui::sleep_in(timekeep::seconds_until(h, m, now.tm_hour, now.tm_min, now.tm_sec));
+    }
+    else return fail(req, "400 Bad Request", "minutes, at or cmd missing");
+    return ok(req);
 }
 
 // POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" | "history" |
@@ -1220,6 +1247,7 @@ esp_err_t start()
         {"/api/status", HTTP_GET, get_status, USER},
         {"/api/screenshot", HTTP_GET, get_screenshot, USER},
         {"/api/player", HTTP_POST, post_player, USER},
+        {"/api/sleep", HTTP_POST, post_sleep, USER},
         {"/api/stations", HTTP_GET, get_stations, USER},
         {"/api/stations", HTTP_PUT, put_stations, ADMIN},
         {"/api/stations/import", HTTP_POST, post_import, ADMIN},

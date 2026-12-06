@@ -68,6 +68,7 @@ std::atomic<uint32_t> s_bitrate;          // bits/s from the decoder, for byte-o
 std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitrate (0 = none)
 std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
+std::atomic<float> s_fade{1.f};
 settings::Eq s_eq;                 // under s_mutex
 std::atomic<uint32_t> s_eq_rev;    // bumped by set_eq(); the audio task reconfigures when it changes
 constexpr int ALARM_OFF = -1, ALARM_STREAM = -2;
@@ -80,6 +81,7 @@ struct {
     ToneGen tone;          // the ringing alarm's sound
     uint32_t started = 0;  // s_alarm_at it was started for
     float duck = 1;        // music gain under the tone, gliding
+    float fade = 1;        // set_fade(), gliding
 } s_mix;
 
 template <typename F> void edit_status(F f)
@@ -597,11 +599,13 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
         s_mix.tone.start(app::AlarmTone(alarm), rate);
         s_mix.started = at;
     }
+    const float fade_to = s_fade, fade_step = 1.f / rate;  // a full swing takes a second: no steps in a slow fade
     const float tone_gain = loud * 32767;
     for (size_t i = 0; i < frames; i++) {
         s_mix.duck += std::clamp(duck_to - s_mix.duck, -step, step);
+        s_mix.fade += std::clamp(fade_to - s_mix.fade, -fade_step, fade_step);
         const float add = tone ? s_mix.tone.next() * tone_gain : 0;
-        const float g = music * s_mix.duck;
+        const float g = music * s_mix.duck * s_mix.fade;
         for (int c = 0; c < 2; c++) stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g + add, -32768.f, 32767.f));
     }
 }
@@ -915,6 +919,7 @@ void set_volume(int percent)
 }
 
 int volume() { return s_volume; }
+void set_fade(float gain) { s_fade = std::clamp(gain, 0.f, 1.f); }
 
 void set_eq(const settings::Eq &e)
 {
