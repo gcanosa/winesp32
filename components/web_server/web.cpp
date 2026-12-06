@@ -53,6 +53,10 @@ extern const uint8_t console_js_start[] asm("_binary_console_js_start");
 extern const uint8_t console_js_end[] asm("_binary_console_js_end");
 extern const uint8_t retro_css_start[] asm("_binary_retro_css_start");
 extern const uint8_t retro_css_end[] asm("_binary_retro_css_end");
+extern const uint8_t manifest_start[] asm("_binary_manifest_webmanifest_start");
+extern const uint8_t manifest_end[] asm("_binary_manifest_webmanifest_end");
+extern const uint8_t icon_start[] asm("_binary_icon_192_png_start");
+extern const uint8_t icon_end[] asm("_binary_icon_192_png_end");
 
 namespace web {
 namespace {
@@ -378,6 +382,8 @@ esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, cons
 esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8"); }
 esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript"); }
 esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css"); }
+esp_err_t get_manifest(httpd_req_t *req) { return asset(req, manifest_start, manifest_end, "application/manifest+json"); }
+esp_err_t get_icon(httpd_req_t *req) { return asset(req, icon_start, icon_end, "image/png"); }
 
 // ------------------------------------------------------------------------------------------------- status
 
@@ -1244,6 +1250,8 @@ esp_err_t start()
         {"/", HTTP_GET, get_index, ANY},
         {"/console.js", HTTP_GET, get_js, ANY},
         {"/retro.css", HTTP_GET, get_css, ANY},
+        {"/manifest.webmanifest", HTTP_GET, get_manifest, ANY},
+        {"/icon-192.png", HTTP_GET, get_icon, ANY},
         {"/api/status", HTTP_GET, get_status, USER},
         {"/api/screenshot", HTTP_GET, get_screenshot, USER},
         {"/api/player", HTTP_POST, post_player, USER},
