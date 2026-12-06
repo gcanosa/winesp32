@@ -672,8 +672,10 @@ std::string search_url(Directory dir, const std::string &query)
 
 std::string cover_search_url(const std::string &term, bool podcast)
 {
-    return std::string(app::ITUNES_SEARCH_URL) + (podcast ? "?media=podcast&entity=podcast" : "?media=music&entity=song") +
-           "&limit=5&term=" + encode(term);
+    // A show's own name can rank below five look-alikes ("Historia en Podcast"), so podcasts ask for 25 (about 40 KB;
+    // parse_cover only takes a result whose name matches).
+    return std::string(app::ITUNES_SEARCH_URL) + (podcast ? "?media=podcast&entity=podcast&limit=25" : "?media=music&entity=song&limit=5") +
+           "&term=" + encode(term);
 }
 
 namespace {
@@ -685,16 +687,33 @@ std::string lower(std::string_view s)
 }
 }  // namespace
 
+// One result at a time: cJSON allocates a node per field from internal RAM, and a whole 25-result answer (40 KB) took the board
+// down to 16 free bytes. Each object is cut out of the text (braces counted outside strings) and parsed alone, a few KB at most.
 std::string parse_cover(const char *json, std::string_view term)
 {
-    const Json root = parse(json);
+    const std::string_view body = json ? json : "";
+    size_t i = body.find("\"results\"");
+    if (i == std::string_view::npos || (i = body.find('[', i)) == std::string_view::npos) return "";
     const std::string t = lower(term);
-    const cJSON *o;
-    cJSON_ArrayForEach(o, cJSON_GetObjectItemCaseSensitive(root.get(), "results"))
-    {
-        const std::string art = str(o, "artworkUrl100");
+    while ((i = body.find('{', i)) != std::string_view::npos) {
+        size_t j = i;
+        int depth = 0;
+        bool in_string = false;
+        for (; j < body.size(); j++) {
+            const char c = body[j];
+            if (in_string) {
+                if (c == '\\') j++;
+                else if (c == '"') in_string = false;
+            } else if (c == '"') in_string = true;
+            else if (c == '{') depth++;
+            else if (c == '}' && --depth == 0) break;
+        }
+        if (j >= body.size()) break;  // cut off mid-object
+        const Json o = parse(std::string(body.substr(i, j - i + 1)).c_str());
+        i = j + 1;
+        const std::string art = str(o.get(), "artworkUrl100");
         for (const char *key : {"artistName", "collectionName"}) {
-            const std::string name = lower(str(o, key));
+            const std::string name = lower(str(o.get(), key));
             if (!art.empty() && name.size() >= 2 && (t.find(name) != std::string::npos || name.find(t) != std::string::npos)) return art;
         }
     }

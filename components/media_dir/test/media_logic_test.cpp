@@ -34,10 +34,15 @@ void test_cover()
     const char *json = R"({"results":[{"artistName":"Stranger","artworkUrl100":"https://x.mzstatic.com/a/100x100bb.jpg"},
         {"artistName":"Daft Punk","collectionName":"Discovery","artworkUrl100":"https://x.mzstatic.com/b/100x100bb.jpg"}]})";
     assert(parse_cover(json, "daft punk around the world") == "https://x.mzstatic.com/b/100x100bb.jpg");  // the stranger is skipped
+    const char *tricky = R"({"resultCount":2,"results":[{"collectionName":"x } { \" y","genres":["a","b"],"artworkUrl100":"no"},
+        {"artistName":"Real Show","artworkUrl100":"https://x.mzstatic.com/c/100x100bb.jpg","feed":{"n":{"m":1}}}]})";
+    assert(parse_cover(tricky, "real show") == "https://x.mzstatic.com/c/100x100bb.jpg");  // braces inside a string don't confuse the split
+    assert(parse_cover(R"({"results":[{"artistName":"Real Show","artworkUrl100":"u")", "real show").empty());  // cut off mid-object
     assert(parse_cover(json, "Some Jingle").empty() && parse_cover("garbage", "x").empty());
     assert(cover_sized("https://x.mzstatic.com/b/100x100bb.jpg", 320) == "https://x.mzstatic.com/b/320x320bb.jpg");
     assert(cover_sized("https://other.com/cover.jpg", 320) == "https://other.com/cover.jpg");
-    assert(cover_search_url("a b", true).find("entity=podcast&limit=5&term=a%20b") != std::string::npos);
+    assert(cover_search_url("a b", true).find("entity=podcast&limit=25&term=a%20b") != std::string::npos);
+    assert(cover_search_url("a b", false).find("entity=song&limit=5&term=a%20b") != std::string::npos);
     assert(split_title("Artist - Song - Live") == std::make_pair(std::string("Artist"), std::string("Song - Live")));
     assert(split_title("Just a name") == std::make_pair(std::string(), std::string("Just a name")));
 }
