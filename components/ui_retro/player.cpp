@@ -129,6 +129,17 @@ void set_lit(lv_obj_t *l, bool on, uint32_t off = UNLIT)  // a style set invalid
     if (!lv_color_eq(lv_obj_get_style_text_color(l, LV_PART_MAIN), c)) lv_obj_set_style_text_color(l, c, 0);
 }
 
+bool s_show_left;  // the time shows what is left, not what has played (until the next boot)
+
+// MM:SS, or H:MM:SS from 100 minutes (the display has room for two minute digits only); left = with a leading "-"
+std::string time_text(uint32_t s, bool left)
+{
+    char buf[24];
+    if (s / 60 < 100) snprintf(buf, sizeof buf, "%s%02lu:%02lu", left ? "-" : "", (unsigned long)(s / 60), (unsigned long)(s % 60));
+    else snprintf(buf, sizeof buf, "%s%lu:%02lu:%02lu", left ? "-" : "", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
+    return buf;
+}
+
 void refresh(lv_timer_t *)
 {
     audio::Status st = audio::status();
@@ -137,10 +148,10 @@ void refresh(lv_timer_t *)
     const bool active = st.state != S::Stopped && st.state != S::Paused && st.state != S::Error;
 
     set_text(s_glyph, st.state == S::Paused ? LV_SYMBOL_PAUSE : active ? LV_SYMBOL_PLAY : LV_SYMBOL_STOP);
-    const uint32_t s = st.position_ms / 1000;
     char buf[160];
-    snprintf(buf, sizeof buf, "%02lu:%02lu", (unsigned long)(s / 60 % 100), (unsigned long)(s % 60));
-    seg7_set(s_timer, buf);
+    // A tap on the time swaps elapsed for the time left, when the length is known (a radio stream has none)
+    const bool left = s_show_left && st.duration_ms > st.position_ms;
+    seg7_set(s_timer, left ? time_text((st.duration_ms - st.position_ms + 999) / 1000, true).c_str() : time_text(st.position_ms / 1000, false).c_str());
 
     static const char *const names[] = {"STOPPED", "CONNECTING", "BUFFERING", "PLAYING", "PAUSED", "RECONNECTING", "ERROR"};
     static S shown_state = S::Stopped;  // setting a style invalidates even when unchanged: only on a change
@@ -239,6 +250,12 @@ void player_build(lv_obj_t *tile)
     lv_obj_set_pos(s_glyph, 8, 12);
     s_timer = seg7(lcd, 26, "00:00");
     lv_obj_set_pos(s_timer, 28, 7);
+    lv_obj_set_clickable(s_timer, true);
+    lv_obj_set_ext_click_area(s_timer, 8);
+    lv_obj_add_event_cb(s_timer, [](lv_event_t *) {
+        s_show_left = !s_show_left;
+        refresh(nullptr);
+    }, LV_EVENT_CLICKED, nullptr);
     s_state = label(lcd, "STOPPED", LABEL, FONT_MONO);
     lv_obj_align(s_state, LV_ALIGN_TOP_RIGHT, -7, 10);
     s_output = label(lcd, "", LABEL, FONT_MONO);

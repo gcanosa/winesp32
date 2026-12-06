@@ -1,6 +1,7 @@
 // Boot splash: the app logo, a tagline, a segmented progress bar and the firmware
 // version. It lives on the top layer, so the screens underneath (Player, Wi-Fi setup, Diagnostics) load while it shows.
-// The bar follows splash_progress() but fills no faster than app::SPLASH_MIN_MS; once full, the splash slides up.
+// The bar follows splash_progress() but fills no faster than app::SPLASH_MIN_MS (or splash_hold(), the boot chime);
+// once full, the splash slides up.
 #include <algorithm>
 #include <string>
 
@@ -16,7 +17,7 @@ constexpr int SEGS = 30, SEG_W = 8, SEG_GAP = 2, BAR_W = SEGS * (SEG_W + SEG_GAP
 
 lv_obj_t *s_splash, *s_bar, *s_pct;
 int s_target, s_shown;  // percent
-uint32_t s_t0;
+uint32_t s_t0, s_min_ms;  // when it opened; how long the bar takes to fill at the soonest
 
 void draw_bar(lv_event_t *e)
 {
@@ -46,7 +47,7 @@ void leave()
 
 void tick(lv_timer_t *t)
 {
-    const int cap = int(std::min<uint32_t>(100, lv_tick_elaps(s_t0) * 100 / app::SPLASH_MIN_MS));
+    const int cap = int(std::min<uint32_t>(100, lv_tick_elaps(s_t0) * 100 / s_min_ms));
     const int want = std::min(s_target, cap);
     if (want != s_shown) {
         s_shown += std::max(1, (want - s_shown) / 3);
@@ -84,9 +85,15 @@ void splash_show()
 
     s_target = s_shown = 0;
     s_t0 = lv_tick_get();
+    s_min_ms = app::SPLASH_MIN_MS;
     lv_timer_t *t = lv_timer_create(tick, 30, nullptr);
     lv_obj_add_event_cb(s_splash, [](lv_event_t *e) { lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e))); },
                         LV_EVENT_DELETE, t);
+}
+
+void splash_hold(uint32_t ms)
+{
+    if (s_splash) s_min_ms = std::max(s_min_ms, lv_tick_elaps(s_t0) + ms);
 }
 
 void splash_progress(int percent)

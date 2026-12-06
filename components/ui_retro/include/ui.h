@@ -10,6 +10,7 @@ namespace ui {
 // between init steps (percent), and start() fills it; it slides away by itself after app::SPLASH_MIN_MS. Lock held.
 void splash_show();
 void splash_progress(int percent);
+void splash_hold(uint32_t ms);  // keep the splash up at least this much longer (the boot chime, so no meter moves behind it)
 // Builds the UI and loads it. Call once with the LVGL lock held, after settings, Wi-Fi and audio are up.
 void start();
 // Diagnostics screen (touch coordinates, encoder, colors, SD, heap, test stream). Call with the LVGL lock held.

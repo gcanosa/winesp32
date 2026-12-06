@@ -29,6 +29,7 @@ inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
 inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
 inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...or this much when the bitrate is unknown
+inline constexpr int NET_RETRIES = 2;  // net::get asks again this many times after a gateway error or a dropped connection
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
 inline constexpr int STREAM_STARVED_RECONNECT_MS = 5000; // rebuffering this long: the server sends slower than real
                                                          // time on a live connection, so reconnect (a fresh one bursts)
@@ -170,7 +171,7 @@ inline constexpr Genre RADIO_GENRES[] = {
     {"Latin", "latin"}, {"Oldies", "oldies"}, {"80s", "80s"}, {"Metal", "metal"},
     {"Country", "country"}, {"Blues", "blues"}, {"Reggae", "reggae"}, {"News", "news"},
 };
-inline constexpr size_t RSS_MAX_BYTES = 2 * 1024 * 1024;   // PSRAM cap for one feed
+inline constexpr size_t RSS_MAX_BYTES = 4 * 1024 * 1024;   // a feed is parsed as it arrives (never held): cap on what is read
 inline constexpr int RSS_MAX_EPISODES = 50;
 
 // ---------------------------------------------------------------- exchange rates (Ticker clock face, rates.h)
@@ -188,6 +189,7 @@ inline constexpr size_t NEWS_FEED_MAX_BYTES = 512 * 1024;  // per feed download;
 inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 // CFG > ABOUT credits.
+inline constexpr uint32_t BOOT_CHIME_MS = 5900;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
 inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at least this long, its bar filling over it
 inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
 inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";

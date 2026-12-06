@@ -23,7 +23,7 @@
   .list { max-height: 340px; }
   .list .row .btn { height: 16px; font-size: 9px; padding: 0 4px; }
   .lcd { padding: 6px 8px; }
-  .time { font: bold 26px var(--mono); color: var(--green); }
+  .time { font: bold 26px var(--mono); color: var(--green); cursor: pointer; }
   .gauge { width: 100%; height: 8px; }
   .gauge i { display: block; height: 100%; background: linear-gradient(90deg, var(--spec-lo), var(--spec-mid)); }
   .msg { min-height: 14px; }
@@ -104,7 +104,7 @@
 
   <section id="player" class="show">
     <div class="sunken bev2 lcd box">
-      <div class="rowf"><span id="glyph" class="green">&#9632;</span><span class="time" id="time">00:00</span>
+      <div class="rowf"><span id="glyph" class="green">&#9632;</span><span class="time" id="time" title="Click: elapsed / time left">00:00</span>
         <span class="grow"></span><span id="state" class="label">STOPPED</span></div>
       <div class="marquee sunken"><span id="marquee">-</span></div>
       <div class="rowf"><span class="amber" id="sub"></span><span class="grow"></span><span id="dur" class="muted"></span></div>

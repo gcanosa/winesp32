@@ -22,5 +22,9 @@ struct Response {
 using Headers = std::vector<std::pair<std::string, std::string>>;
 // Blocking GET with redirects and the certificate bundle. Needs ~8 KB of stack (TLS): call it from net jobs.
 Response get(const std::string &url, size_t max_bytes, const Headers &headers = {});
+// The same, handing the body over piece by piece as it arrives instead of holding it (a 3 MB feed needs no 3 MB block).
+// An empty piece means start over (a redirect). Response::body stays empty; max_bytes still caps what is passed on.
+Response get_chunks(const std::string &url, const std::function<void(std::string_view)> &on_chunk, size_t max_bytes,
+                    const Headers &headers = {});
 
 }  // namespace net

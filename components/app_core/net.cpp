@@ -41,21 +41,113 @@ void net_task(void *)
 struct Sink {
     std::string *body;
     size_t max;
+    const std::function<void(std::string_view)> *chunks = nullptr;  // streamed: nothing is stored
+    size_t passed = 0;
+    bool no_memory = false;
+    size_t connected = 0, low = SIZE_MAX;  // internal RAM free once connected (TLS done), and the lowest seen during the GET
 };
+
+// A block this size can be had right now? (Without it std::string would throw, and with exceptions off that aborts.)
+bool fits(size_t bytes) { return heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) > bytes + 4096; }
 
 esp_err_t on_event(esp_http_client_event_t *e)
 {
     auto *s = static_cast<Sink *>(e->user_data);
-    if (e->event_id == HTTP_EVENT_ON_DATA && s->body->empty()) {
-        // One exact allocation: std::string doubles as it grows, and a big feed (3 MB, capped at 2 MiB) then asks for a
-        // 4 MiB block that PSRAM can't give (bad_alloc, abort). ponytail: chunked replies (no length) still double.
-        const int64_t len = esp_http_client_get_content_length(e->client);
-        if (len > 0) s->body->reserve(std::min<size_t>(size_t(len), s->max) + 1);
+    const size_t internal_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    s->low = std::min(s->low, internal_free);
+    if (e->event_id == HTTP_EVENT_ON_CONNECTED) s->connected = internal_free;
+    if (e->event_id == HTTP_EVENT_REDIRECT) {  // drop the redirect page's own body
+        s->body->clear();
+        s->passed = 0;
+        if (s->chunks) (*s->chunks)({});
     }
-    if (e->event_id == HTTP_EVENT_ON_DATA && s->body->size() < s->max)
-        s->body->append(static_cast<const char *>(e->data), std::min<size_t>(e->data_len, s->max - s->body->size()));
-    if (e->event_id == HTTP_EVENT_REDIRECT) s->body->clear();  // drop the redirect page's own body
+    if (e->event_id != HTTP_EVENT_ON_DATA || s->no_memory) return ESP_OK;
+    const char *data = static_cast<const char *>(e->data);
+    if (s->chunks) {
+        const size_t take = std::min<size_t>(e->data_len, s->max - std::min(s->max, s->passed));
+        if (take) (*s->chunks)(std::string_view(data, take));
+        s->passed += take;
+        return ESP_OK;
+    }
+    std::string &body = *s->body;
+    const size_t take = std::min<size_t>(e->data_len, s->max - std::min(s->max, body.size()));
+    if (!take) return ESP_OK;
+    if (body.empty()) {
+        // One exact allocation: std::string doubles as it grows, and a 2 MiB cap then asks for 4 MiB that PSRAM can't give.
+        const int64_t len = esp_http_client_get_content_length(e->client);
+        if (len > 0) {
+            const size_t want = std::min<size_t>(size_t(len), s->max) + 1;
+            if (!fits(want)) return s->no_memory = true, ESP_OK;
+            body.reserve(want);
+        }
+    }
+    // ponytail: chunked replies (no length) still double; the check only turns an abort into "out of memory".
+    if (body.capacity() < body.size() + take && !fits(std::max(body.size() + take, 2 * body.capacity()))) return s->no_memory = true, ESP_OK;
+    body.append(data, take);
     return ESP_OK;
+}
+
+// A reply worth asking for again: a gateway error (radio-browser.info answers 502 from one mirror, and the next try reaches
+// another) or a connection that dropped or stalled. Not a 4xx, not a full memory.
+bool transient(esp_err_t err, int status)
+{
+    switch (err) {
+    case ESP_OK: return status == 502 || status == 503 || status == 504;
+    case ESP_ERR_HTTP_CONNECT:
+    case ESP_ERR_HTTP_READ_TIMEOUT:
+    case ESP_ERR_HTTP_CONNECTION_CLOSED:
+    case ESP_ERR_HTTP_INCOMPLETE_DATA:
+    case ESP_ERR_HTTP_EAGAIN: return true;
+    default: return false;
+    }
+}
+
+Response fetch(const std::string &url, size_t max_bytes, const Headers &headers, const std::function<void(std::string_view)> *chunks)
+{
+    Response r;
+    const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    Sink sink{&r.body, max_bytes, chunks};
+    const int64_t t0 = esp_timer_get_time();
+    esp_err_t err = ESP_FAIL;
+    for (int attempt = 0; attempt <= app::NET_RETRIES; attempt++) {
+        if (attempt) {  // start over: whatever arrived is dropped (a chunk consumer is told with an empty piece)
+            vTaskDelay(pdMS_TO_TICKS(500));
+            r = {};
+            sink = Sink{&r.body, max_bytes, chunks};
+            if (chunks) (*chunks)({});
+            ESP_LOGW(TAG, "GET %s: again (try %d)", url.c_str(), attempt + 1);
+        }
+        esp_http_client_config_t cfg = {};
+        cfg.url = url.c_str();
+        cfg.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
+        cfg.user_agent = app::STREAM_USER_AGENT;
+        cfg.event_handler = on_event;
+        cfg.user_data = &sink;
+        cfg.crt_bundle_attach = esp_crt_bundle_attach;
+        cfg.buffer_size = 2048;
+        esp_http_client_handle_t c = esp_http_client_init(&cfg);
+        if (!c) {
+            r.error = "bad URL";
+            return r;
+        }
+        for (const auto &[k, v] : headers) esp_http_client_set_header(c, k.c_str(), v.c_str());
+        err = esp_http_client_perform(c);
+        r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
+        esp_http_client_cleanup(c);
+        if (sink.no_memory || !transient(err, r.status)) break;
+    }
+    if (sink.no_memory) {
+        r.status = 0;
+        r.body = {};
+        r.error = "out of memory";
+    } else if (err != ESP_OK) r.error = esp_err_to_name(err);
+    else if (!r.ok()) r.error = "HTTP " + std::to_string(r.status);
+    ESP_LOG_LEVEL(r.ok() ? ESP_LOG_INFO : ESP_LOG_WARN, TAG,
+                  "GET %s: %s, %u bytes, %lld ms; internal RAM free before %u, connected %u, lowest %u, after %u (largest %u)", url.c_str(),
+                  r.ok() ? "ok" : r.error.c_str(), unsigned(chunks ? sink.passed : r.body.size()), (long long)((esp_timer_get_time() - t0) / 1000),
+                  unsigned(free_before), unsigned(sink.connected), unsigned(sink.low), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                  unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+    return r;
 }
 
 }  // namespace
@@ -75,35 +167,11 @@ void post(std::function<void()> job)
     if (s_task) xTaskNotifyGive(s_task);
 }
 
-Response get(const std::string &url, size_t max_bytes, const Headers &headers)
+Response get(const std::string &url, size_t max_bytes, const Headers &headers) { return fetch(url, max_bytes, headers, nullptr); }
+
+Response get_chunks(const std::string &url, const std::function<void(std::string_view)> &on_chunk, size_t max_bytes, const Headers &headers)
 {
-    Response r;
-    Sink sink{&r.body, max_bytes};
-    esp_http_client_config_t cfg = {};
-    cfg.url = url.c_str();
-    cfg.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
-    cfg.user_agent = app::STREAM_USER_AGENT;
-    cfg.event_handler = on_event;
-    cfg.user_data = &sink;
-    cfg.crt_bundle_attach = esp_crt_bundle_attach;
-    cfg.buffer_size = 2048;
-    esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) {
-        r.error = "bad URL";
-        return r;
-    }
-    for (const auto &[k, v] : headers) esp_http_client_set_header(c, k.c_str(), v.c_str());
-    const int64_t t0 = esp_timer_get_time();
-    const esp_err_t err = esp_http_client_perform(c);
-    r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
-    esp_http_client_cleanup(c);
-    if (err != ESP_OK) r.error = esp_err_to_name(err);
-    else if (!r.ok()) r.error = "HTTP " + std::to_string(r.status);
-    if (!r.ok())
-        ESP_LOGW(TAG, "GET %s: %s after %lld ms, %u bytes, internal heap %u (largest %u)", url.c_str(), r.error.c_str(),
-                 (long long)((esp_timer_get_time() - t0) / 1000), unsigned(r.body.size()),
-                 unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
-    return r;
+    return fetch(url, max_bytes, headers, &on_chunk);
 }
 
 }  // namespace net

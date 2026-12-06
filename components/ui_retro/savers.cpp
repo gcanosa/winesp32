@@ -486,9 +486,11 @@ void load(uint32_t session)
         const int64_t t0 = esp_timer_get_time();
         const net::Response r = net::get(::nasa::sized_url(s_photos[i].url, W, H), app::NASA_PHOTO_MAX_BYTES);
         const int64_t t1 = esp_timer_get_time();
+        const size_t free_in = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
         if (r.ok() && !(frame = decode(r.body))) ESP_LOGW(TAG, "can't decode %s", s_photos[i].url.c_str());
-        ESP_LOGI(TAG, "photo %d/%u: %u B, fetch %lld ms, decode %lld ms", i + 1, unsigned(s_photos.size()), unsigned(r.body.size()),
-                 (t1 - t0) / 1000, (esp_timer_get_time() - t1) / 1000);
+        ESP_LOGI(TAG, "photo %d/%u: %u B, fetch %lld ms, decode %lld ms, internal RAM free %u -> %u", i + 1, unsigned(s_photos.size()),
+                 unsigned(r.body.size()), (t1 - t0) / 1000, (esp_timer_get_time() - t1) / 1000, unsigned(free_in),
+                 unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
         title = s_photos[i].title;
     }
     if (!bsp::lock()) return heap_caps_free(frame);

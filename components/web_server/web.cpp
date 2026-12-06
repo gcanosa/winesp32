@@ -480,7 +480,7 @@ esp_err_t get_status(httpd_req_t *req)
     return send(req, j);
 }
 
-// POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" |
+// POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" | "history" |
 //                   "favorite" | "add_station", "value": n, "url": "...", "station": {...}}
 esp_err_t post_player(httpd_req_t *req)
 {
@@ -497,6 +497,7 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "volume") audio::set_volume(value);
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
+    else if (cmd == "history" && !str(j.get(), "url").empty()) media::play_history(str(j.get(), "url"));
     else if (cmd == "playlist") media::play_playlist(value, num(j.get(), "item", 0));  // value: the list
     else if (cmd == "favorite") media::toggle_favorite();
     else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to try it now (on trial), 0 to keep it}

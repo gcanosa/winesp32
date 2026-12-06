@@ -506,36 +506,97 @@ int date_key(std::string_view rfc822)
     return split_date(rfc822, day, month, year) ? year * 10000 + month * 100 + day : 0;
 }
 
-bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes)
+// items_ stays the newest max_ episodes, newest first (ties keep feed order). An item older than all of them is dropped
+// before any string is built: the small strings land in internal RAM, and a 1300-episode feed once filled it.
+void RssReader::add_item(std::string_view item)
+{
+    if (max_ == 0) return;
+    std::string url = xml::unescape(tag_attr(item, "enclosure", "url"));
+    if (url.empty()) return;  // no audio
+    const std::string date = xml::unescape(tag_text(item, "pubDate"));
+    const int key = date_key(date);
+    if (items_.size() >= max_ && key <= items_.back().first) return;
+    Episode e;
+    e.url = std::move(url);
+    e.title = xml::unescape(tag_text(item, "title"));
+    e.date = short_date(date);
+    e.guid = xml::unescape(tag_text(item, "guid"));
+    e.duration_s = parse_duration(xml::unescape(tag_text(item, "itunes:duration")));
+    const auto at = std::partition_point(items_.begin(), items_.end(), [&](const auto &it) { return it.first >= key; });
+    items_.emplace(at, key, std::move(e));
+    if (items_.size() > max_) items_.pop_back();
+}
+
+void RssReader::push(std::string_view chunk)
+{
+    buf_.append(chunk);
+    size_t at = 0;  // consumed so far
+    for (;;) {
+        std::string_view rest = std::string_view(buf_).substr(at);
+        if (!head_done_) {
+            if (!channel_) {
+                const size_t c = rest.find("<channel");
+                if (c == std::string_view::npos) {  // keep a possible half "<channel"
+                    at = buf_.size() - std::min<size_t>(buf_.size(), 8);
+                    break;
+                }
+                channel_ = true;
+                at += c;
+                rest = std::string_view(buf_).substr(at);
+            }
+            const size_t first = rest.find("<item");
+            if (first == std::string_view::npos && rest.size() < 64 * 1024) break;  // the channel head is still arriving
+            const std::string_view head = rest.substr(0, first);
+            feed_.title = xml::unescape(tag_text(head, "title"));
+            feed_.author = xml::unescape(tag_text(head, "itunes:author"));
+            head_done_ = true;
+            if (first == std::string_view::npos) {  // no items in 64 KB: give up on them
+                at = buf_.size();
+                break;
+            }
+            at += first;
+            continue;
+        }
+        const size_t item = rest.find("<item");
+        if (item == std::string_view::npos) {  // keep a possible half "<item"
+            at = buf_.size() - std::min<size_t>(buf_.size(), 5);
+            break;
+        }
+        at += item;
+        rest = std::string_view(buf_).substr(at);
+        if (rest.size() > 5 && rest[5] != '>' && rest[5] != ' ') {  // <items>, <itemref>
+            at += 1;
+            continue;
+        }
+        const size_t end = rest.find("</item>");
+        if (end == std::string_view::npos) {
+            if (rest.size() > 256 * 1024) at += 5;  // an item this big is not one: skip it
+            break;
+        }
+        add_item(rest.substr(0, end));
+        at += end + 7;  // past </item>
+    }
+    buf_.erase(0, at);
+}
+
+bool RssReader::finish(Feed &out)
 {
     out = {};
-    const size_t channel = xml.find("<channel");
-    if (channel == std::string_view::npos) return false;
-    xml.remove_prefix(channel);
-    const size_t first_item = xml.find("<item");
-    const std::string_view head = xml.substr(0, first_item);
-    out.title = xml::unescape(tag_text(head, "title"));
-    out.author = xml::unescape(tag_text(head, "itunes:author"));
-    std::vector<std::pair<int, Episode>> items;  // date key, episode
-    for (size_t at = first_item; at != std::string_view::npos; at = xml.find("<item", at + 1)) {
-        if (at + 5 < xml.size() && xml[at + 5] != '>' && xml[at + 5] != ' ') continue;  // <items>, <itemref>
-        const size_t end = xml.find("</item>", at);
-        if (end == std::string_view::npos) break;
-        const std::string_view item = xml.substr(at, end - at);
-        Episode e;
-        e.url = xml::unescape(tag_attr(item, "enclosure", "url"));
-        if (e.url.empty()) continue;  // no audio
-        e.title = xml::unescape(tag_text(item, "title"));
-        const std::string date = xml::unescape(tag_text(item, "pubDate"));
-        e.date = short_date(date);
-        e.guid = xml::unescape(tag_text(item, "guid"));
-        e.duration_s = parse_duration(xml::unescape(tag_text(item, "itunes:duration")));
-        items.emplace_back(date_key(date), std::move(e));
+    if (!channel_) return false;
+    if (!head_done_) {  // a channel with no items at all
+        feed_.title = xml::unescape(tag_text(buf_, "title"));
+        feed_.author = xml::unescape(tag_text(buf_, "itunes:author"));
     }
-    // Most feeds list newest first; some go oldest first. Order by date so the newest episodes are kept.
-    std::stable_sort(items.begin(), items.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
-    for (size_t i = 0; i < items.size() && i < max_episodes; i++) out.episodes.push_back(std::move(items[i].second));
+    out = std::move(feed_);
+    for (auto &[key, episode] : items_) out.episodes.push_back(std::move(episode));
     return true;
+}
+
+bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes)
+{
+    RssReader reader(max_episodes);
+    reader.push(xml);
+    return reader.finish(out);
 }
 
 // ---------------------------------------------------------------------------------------------- search

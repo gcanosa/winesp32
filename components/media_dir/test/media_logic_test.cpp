@@ -61,6 +61,29 @@ void test_rss()
     assert(f.episodes[1].url == "https://cdn/old.mp3?a=1&b=2" && f.episodes[1].duration_s == 2700);
     assert(parse_rss(xml, f, 1) && f.episodes.size() == 1 && f.episodes[0].title == "New <b>one</b>");
     assert(!parse_rss("<html>nope</html>", f, 50));
+
+    // Fed in pieces of any size (a download arrives that way) it gives the same feed.
+    for (const size_t piece : {1, 2, 3, 7, 50, 1000}) {
+        RssReader reader(50);
+        for (size_t at = 0; at < strlen(xml); at += piece) reader.push(std::string_view(xml + at, std::min(piece, strlen(xml) - at)));
+        Feed g;
+        assert(reader.finish(g) && g.title == "My & Show" && g.author == "Host" && g.episodes.size() == 2);
+        assert(g.episodes[0].title == "New <b>one</b>" && g.episodes[1].duration_s == 2700);
+    }
+    // Only the newest max_episodes stay, whatever order the feed lists them in, with memory bounded as they arrive.
+    std::string many = "<rss><channel><title>T</title>";
+    for (int i = 1; i <= 100; i++) {
+        char item[200];
+        snprintf(item, sizeof item, "<item><title>E%d</title><pubDate>%d Nov 2026</pubDate><enclosure url=\"u%d\"/></item>", i, 1 + i % 28, i);
+        many += item;
+    }
+    many += "</channel></rss>";
+    RssReader keep(5);
+    for (size_t at = 0; at < many.size(); at += 13) keep.push(std::string_view(many).substr(at, 13));
+    Feed top;
+    assert(keep.finish(top) && top.episodes.size() == 5 && top.episodes[0].date == "28 Nov 2026");
+    keep.reset();
+    assert(!keep.finish(top));
 }
 
 void test_search()

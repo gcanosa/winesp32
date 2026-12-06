@@ -94,6 +94,12 @@ void log_health(void *)
 
 extern "C" void app_main()
 {
+    // Names the allocation behind a "-0x008D" TLS error or a bad_alloc (internal RAM runs thin while streaming).
+    heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char *fn) {
+        ESP_LOGW(TAG, "alloc failed: %u bytes caps 0x%x in %s (internal free %u, largest %u)", unsigned(size), unsigned(caps),
+                 fn ? fn : "?", unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                 unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+    });
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -122,8 +128,11 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(wifi::init());
     progress(40);
     ESP_ERROR_CHECK(audio::init());
-    // Under the splash (~3.5 s) and a little past it; a station picked meanwhile simply replaces it
-    if (settings::get().boot_chime) audio::play_memory(boot_chime_start, size_t(boot_chime_end - boot_chime_start));
+    // Under the splash, which stays up until it ends (else the Player's meters dance to it); a station picked meanwhile replaces it
+    if (settings::get().boot_chime) {
+        audio::play_memory(boot_chime_start, size_t(boot_chime_end - boot_chime_start));
+        if (bsp::lock()) ui::splash_hold(app::BOOT_CHIME_MS + 300), bsp::unlock();
+    }
     progress(55);
     media::init();                  // stations, podcasts, resume positions
     progress(65);

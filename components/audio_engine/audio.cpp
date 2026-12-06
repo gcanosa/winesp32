@@ -154,6 +154,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
                                  std::string *error, bool *permanent, std::string *hls = nullptr, bool raw = false)
 {
     *permanent = false;
+    const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     for (int hop = 0; hop <= app::STREAM_MAX_REDIRECTS; hop++) {
         esp_http_client_config_t cfg = {};
         cfg.url = url.c_str();
@@ -182,6 +183,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
             esp_http_client_cleanup(c);
             return nullptr;
         }
+        ESP_LOGI(TAG, "open: internal RAM free %u -> %u", unsigned(free_before), unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)));
         length = esp_http_client_fetch_headers(c);
         code = esp_http_client_get_status_code(c);
         if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {

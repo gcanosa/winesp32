@@ -147,7 +147,7 @@ void tick(void *)
 {
     static uint32_t n;
     const audio::Status st = audio::status();
-    std::lock_guard lock(s_mutex);
+    std::unique_lock lock(s_mutex);
     // Save every RESUME_SAVE_INTERVAL_S while playing, and right away on pause / stop / end.
     const bool playing = st.state == audio::State::Playing;
     if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
@@ -162,6 +162,15 @@ void tick(void *)
         const std::string folder = s_now.folder, subtitle = s_now.subtitle;  // copies: play_track resets s_now
         const std::vector<std::string> files = s_tracks;
         if (next >= 0) play_track(folder, files, next, subtitle);
+    }
+    // An episode played to its end: the next one in the list, nothing after the last. Once only: s_now moves to the new
+    // url (until then the audio task still reports the old one, which no longer matches).
+    if (s_now.mode == Mode::Podcast && st.ended && st.url == s_now.episode.url && s_now.episode_index + 1 < int(s_episodes.size())) {
+        const Podcast show = s_now.podcast;  // copies: play_episode takes the lock and resets s_now
+        const std::vector<Episode> list = s_episodes;
+        const int next = s_now.episode_index + 1;
+        lock.unlock();
+        play_episode(show, list, next);
     }
 }
 
@@ -387,12 +396,14 @@ std::vector<Podcast> search(const std::string &query, Directory dir, std::string
 
 bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error)
 {
-    net::Response r = net::get(feed_url, app::RSS_MAX_BYTES);
+    RssReader reader(app::RSS_MAX_EPISODES);  // parsed as it arrives: the feed itself is never held
+    const net::Response r = net::get_chunks(
+        feed_url, [&](std::string_view piece) { piece.empty() ? reader.reset() : reader.push(piece); }, app::RSS_MAX_BYTES);
     if (!r.ok()) {
         *error = r.error;
         return false;
     }
-    const bool ok = parse_rss(r.body, out, app::RSS_MAX_EPISODES);
+    const bool ok = reader.finish(out);
     if (!ok) *error = "not a podcast feed";
     else if (out.episodes.empty()) *error = "feed has no audio episodes";
     return ok && !out.episodes.empty();
@@ -480,6 +491,27 @@ void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int in
         add_history(s_now.title, url, p.title);
     }
     audio::play(url, start);
+}
+
+void play_history(const std::string &url)
+{
+    HistoryItem h;
+    int station = -1;
+    {
+        std::lock_guard lock(s_mutex);
+        const auto it = std::find_if(s_db.history.begin(), s_db.history.end(), [&](const HistoryItem &i) { return i.url == url; });
+        if (it == s_db.history.end()) return;
+        h = *it;
+        for (int i = 0; i < int(s_stations.size()); i++)
+            if (s_stations[i].url == url) station = i;
+    }
+    if (h.podcast.empty()) {
+        if (station >= 0) play_station(station);
+        else audio::play(url);
+        return;
+    }
+    // ponytail: history keeps no feed address, so the episode plays alone (Next/Prev stay on it); open the show for the rest.
+    play_episode({h.podcast, "", "", ""}, {Episode{h.title, url, "", "", 0}}, 0);
 }
 
 std::vector<DirEntry> list_folder(const std::string &path)

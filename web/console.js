@@ -14,6 +14,7 @@ async function api(path, body, method) {
   if (!r.ok && !j.error) j.error = 'HTTP ' + r.status;
   return j;
 }
+let showLeft = localStorage.getItem('timeLeft') === '1';
 const clock = ms => {
   const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
@@ -154,6 +155,7 @@ $('vol').oninput = e => {
   clearTimeout(volTimer);
   volTimer = setTimeout(() => player({ cmd: 'volume', value: +e.target.value }), 150);
 };
+$('time').onclick = () => { showLeft = !showLeft; localStorage.setItem('timeLeft', showLeft ? '1' : '0'); poll(); };
 $('playUrlBtn').onclick = () => $('playUrl').value && player({ cmd: 'url', url: $('playUrl').value.trim() });
 
 // ---------------------------------------------------------------------------------------------- equalizer
@@ -193,7 +195,8 @@ async function poll() {
   $('pwUser').placeholder = t(s.user_login ? 'set: type a new one, or Set it empty to remove it' : 'empty = no user login');
   const active = !['stopped', 'paused', 'error'].includes(a.state);
   $('glyph').innerHTML = a.state === 'paused' ? '&#10074;&#10074;' : active ? '&#9654;' : '&#9632;';
-  $('time').textContent = clock(a.position_ms);
+  // a click on the time swaps elapsed for the time left, when the length is known
+  $('time').textContent = showLeft && a.duration_ms > a.position_ms ? '-' + clock(Math.ceil((a.duration_ms - a.position_ms) / 1000) * 1000) : clock(a.position_ms);
   $('state').textContent = t(a.state.toUpperCase());
   $('state').className = a.state === 'playing' ? 'green' : a.state === 'error' ? 'red' : active ? 'amber' : 'label';
   const radio = n.mode === 'radio';
@@ -395,11 +398,12 @@ $('plImport').onchange = async e => {
 };
 
 // --------------------------------------------------------------------------------------------- podcasts
-let podList = [], podShow = null, podEpisodes = [], podSubscribed = false;
+let podList = [], podShow = null, podEpisodes = [], podSubscribed = false, hist = [];
 async function loadPodcasts() {
   const p = await api('/api/podcasts');
   if (!podList.searched) { podList = p.subscriptions || []; drawPodList(t('SUBSCRIPTIONS')); }
-  $('histList').innerHTML = (p.history || []).map(h => row(0, h.title, esc(h.podcast || t('radio')) + (h.resume_ms ? ' &#9654;' + clock(h.resume_ms) : ''))).join('');
+  hist = p.history || [];
+  $('histList').innerHTML = hist.map(h => row(0, h.title, esc(h.podcast || t('radio')) + (h.resume_ms ? ' &#9654;' + clock(h.resume_ms) : ''))).join('');
 }
 function drawPodList(title) {
   $('podListTitle').textContent = title;
@@ -431,6 +435,10 @@ async function openFeed(p) {
     esc(e.date) + (e.duration_s ? ' ' + Math.round(e.duration_s / 60) + 'm' : ''))).join('');
   $('epBox').scrollIntoView({ behavior: 'smooth' });
 }
+$('histList').onclick = e => {
+  const r = e.target.closest('.row'), h = r && hist[[...r.parentNode.children].indexOf(r)];
+  if (h) player({ cmd: 'history', url: h.url });
+};
 $('epList').onclick = e => {
   const r = e.target.closest('.row'); if (!r) return;
   api('/api/podcasts', { cmd: 'play', podcast: podShow, episodes: podEpisodes, index: [...r.parentNode.children].indexOf(r) }).then(poll);

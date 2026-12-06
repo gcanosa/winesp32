@@ -68,6 +68,24 @@ std::vector<Station> from_m3u(std::string_view text);  // #EXTINF names (and gro
 // RSS 2.0 podcast feed: channel title/author and the items that have an audio <enclosure>, newest first,
 // at most max_episodes. False if it isn't a feed.
 bool parse_rss(std::string_view xml, Feed &out, size_t max_episodes);
+
+// The same, fed in pieces as a download arrives: a feed can be 3 MB and a block that size isn't always free, while this
+// holds one item at a time plus the newest max_episodes. push() any chunking, reset() on a redirect, finish() once.
+class RssReader {
+public:
+    explicit RssReader(size_t max_episodes) : max_(max_episodes) {}
+    void push(std::string_view chunk);
+    void reset() { *this = RssReader(max_); }
+    bool finish(Feed &out);  // false if it wasn't a feed (no <channel>)
+
+private:
+    void add_item(std::string_view item);
+    size_t max_;
+    std::string buf_;
+    bool channel_ = false, head_done_ = false;
+    Feed feed_;
+    std::vector<std::pair<int, Episode>> items_;  // date key, episode; the newest max_, newest first
+};
 uint32_t parse_duration(std::string_view s);         // "1:02:03", "62:03" or "3723" -> seconds
 std::string short_date(std::string_view rfc822);     // "Tue, 12 Nov 2026 10:00:00 GMT" -> "12 Nov 2026"
 int date_key(std::string_view rfc822);               // 20261112, 0 if unparseable (for ordering)
