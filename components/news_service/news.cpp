@@ -75,7 +75,7 @@ bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &e
 // A feed whose items stay in the list: a news feed, or a subscribed podcast (its new episodes are listed like headlines).
 bool configured(const settings::Settings &conf, const std::string &url)
 {
-    return std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [&](const settings::NewsFeed &f) { return f.url == url; }) ||
+    return std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [&](const settings::NewsFeed &f) { return f.enabled && f.url == url; }) ||
            media::subscribed(url);
 }
 
@@ -114,6 +114,7 @@ void fetch_feeds()
     }
     std::vector<std::string> good;
     for (const settings::NewsFeed &f : conf.news_feeds) {
+        if (!f.enabled) continue;
         FeedState st{f.name, f.url, true, false, "", 0};
         Parsed p;
         if (fetch(f.url, size_t(conf.news_max_items), p, st.error)) {
@@ -159,13 +160,15 @@ void fetch_all()
 
 void queue_fetch()
 {
+    if (!settings::get().news_enabled) return;
     if (!s_queued.exchange(true)) net::post(fetch_all);
 }
 
 void tick(void *)
 {
     const settings::Settings conf = settings::get();
-    if ((conf.news_feeds.empty() && media::subscriptions().empty()) || wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
+    const bool any_feed = std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [](const settings::NewsFeed &f) { return f.enabled; });
+    if (!conf.news_enabled || (!any_feed && media::subscriptions().empty()) || wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
     const int64_t period_us = int64_t(conf.news_refresh_min) * 60 * 1000000;
     if (s_last_fetch_us < 0 || esp_timer_get_time() - s_last_fetch_us >= period_us) queue_fetch();
 }
@@ -202,6 +205,7 @@ std::vector<FeedState> feeds()
         const auto it = s_state.find(f.url);
         out.push_back(it == s_state.end() ? FeedState{f.name, f.url, false, false, "", 0} : it->second);
         out.back().name = f.name;
+        out.back().enabled = f.enabled;
     }
     return out;
 }
@@ -263,6 +267,20 @@ void remove_feed(int index)
         s_revision++;
     }
     net::post(save);
+}
+
+void set_feed_enabled(int index, bool on)
+{
+    bool changed = false;
+    settings::update([&](settings::Settings &s) {
+        if (index >= 0 && index < int(s.news_feeds.size())) changed = std::exchange(s.news_feeds[index].enabled, on) != on;
+    });
+    if (!changed) return;
+    {
+        std::lock_guard lock(s_mutex);
+        s_revision++;
+    }
+    queue_fetch();  // off: its headlines are dropped; on: it is read now
 }
 
 void mark_viewed()

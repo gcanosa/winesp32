@@ -19,6 +19,7 @@ struct Station {
     std::string name, url, genre, country;
     bool favorite = false;
     bool temp = false;  // a Browse pick on trial: the next pick takes its place; FAV keeps it
+    std::string logo = {};  // URL of its picture (radio-browser's favicon), "" = none known
     bool operator==(const Station &) const = default;
 };
 
@@ -68,6 +69,11 @@ std::string export_json();
 int add_station(const Station &s);            // appends unless its URL is already listed; returns its index.
                                               // A temp one replaces the station already on trial, if any.
 void remove_station(const std::string &url);
+Station station(int index);                    // a copy; empty (no URL) when out of range
+// Blocking (TLS), from a net job: radio-browser's favicon for a station already in the list (looked up by stream URL), ""
+// when it has none or is not in the directory. *answered tells a real answer (even "none") from a network failure.
+std::string find_station_logo(const std::string &stream_url, bool *answered);
+void set_station_logo(const std::string &stream_url, const std::string &logo);  // saved with the list
 
 // ---- station directory (radio-browser.info). Blocking (TLS): call from net jobs.
 enum class StationOrder : uint8_t { Popular, Trending, Votes };
@@ -93,7 +99,8 @@ bool subscribed(const std::string &feed_url);
 std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error);
 
 // Blocking, from a net job: the cover of a song ("Artist Song") or, podcast=true, of a show, as a JPEG URL of px x px
-// (iTunes). A show subscribed from iTunes already has its artwork in `hint`. "" when nothing matches.
+// (iTunes; for a song it asks Deezer when iTunes has nothing). A show subscribed from iTunes already has its artwork in
+// `hint`. "" when nothing matches.
 std::string cover_url(const std::string &term, bool podcast, int px, const std::string &hint = {});
 bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error);
 

@@ -150,7 +150,7 @@ esp_err_t start(app::AudioOutput output, uint32_t sample_rate)
             fs.bits_per_sample = 16;
             fs.channel = 2;
             fs.sample_rate = sample_rate;
-            s_es8311->set_fs(s_es8311, &fs);
+            if (s_es8311->set_fs(s_es8311, &fs) != ESP_CODEC_DEV_OK) err = ESP_FAIL;  // the codec kept the old rate's clocks: reopen
         }
         if (err == ESP_OK) {
             s_rate = sample_rate;

@@ -176,6 +176,11 @@ void test_hls()
     assert(resolve_url("https://a.com/x/list.m3u8", "//cdn.b.com/s.ts") == "https://cdn.b.com/s.ts");
     assert(resolve_url("https://a.com/x/list.m3u8", "http://c.com/s.ts") == "http://c.com/s.ts");
     assert(resolve_url("https://a.com", "s.ts") == "https://a.com/s.ts");
+    assert(resolve_url("http://h/a/list.m3u8", "http://rockfm.example/../../../manifest/ab/0.m3u8?x=../1") == "http://rockfm.example/manifest/ab/0.m3u8?x=../1");
+    assert(resolve_url("https://a.com/x/y/list.m3u8", "../seg/./1.ts") == "https://a.com/x/seg/1.ts");
+    assert(resolve_url("https://a.com/x/list.m3u8", "../../../s.ts") == "https://a.com/s.ts");
+    assert(resolve_url("https://a.com/x/list.m3u8", "http://b.com/a/b/..") == "http://b.com/a/");
+    assert(resolve_url("https://a.com/x/list.m3u8", "http://b.com/a/.hidden/c.ts") == "http://b.com/a/.hidden/c.ts");
     assert(detect_format("video/MP2T", "") == Format::TS);
     assert(detect_format("", "http://a/b/seg-12.ts?x=1") == Format::TS);
 
@@ -330,8 +335,92 @@ static void test_ogg_flac()
     assert(title.empty() && out.empty());
 }
 
+// A transport stream built by hand: PAT -> PMT (stream type `type`) -> PES packets (PTS header) carrying `frames`.
+static std::vector<uint8_t> ts_packet(int pid, bool start, const std::vector<uint8_t> &payload, bool stuffed = false)
+{
+    std::vector<uint8_t> p(188, 0xFF);
+    p[0] = 0x47, p[1] = uint8_t((start ? 0x40 : 0) | (pid >> 8)), p[2] = uint8_t(pid), p[3] = stuffed ? 0x30 : 0x10;
+    size_t at = 4;
+    if (stuffed) {  // an adaptation field filling the packet up to the payload, like a PES tail
+        const size_t af = 188 - 4 - payload.size() - 1;
+        p[4] = uint8_t(af), p[5] = 0x00, at = 5 + af;
+    }
+    assert(at + payload.size() == 188 || !stuffed);
+    std::copy(payload.begin(), payload.end(), p.begin() + long(at));
+    return p;
+}
+
+static std::vector<uint8_t> make_ts(int type, int pmt_pid, int audio_pid, const std::vector<uint8_t> &es, std::vector<uint8_t> *want)
+{
+    std::vector<uint8_t> out;
+    auto add = [&](const std::vector<uint8_t> &v) { out.insert(out.end(), v.begin(), v.end()); };
+    std::vector<uint8_t> pat = {0x00, 0x00, 0xB0, 0x0D, 0x00, 0x01, 0xC1, 0x00, 0x00, 0x00, 0x01, uint8_t(0xE0 | (pmt_pid >> 8)), uint8_t(pmt_pid), 0, 0, 0, 0};
+    add(ts_packet(0, true, pat));
+    std::vector<uint8_t> pmt = {0x00, 0x02, 0xB0, 0x12, 0x00, 0x01, 0xC1, 0x00, 0x00, 0xE1, 0x01, 0xF0, 0x00,
+                                uint8_t(type), uint8_t(0xE0 | (audio_pid >> 8)), uint8_t(audio_pid), 0xF0, 0x00, 0, 0, 0, 0};
+    add(ts_packet(pmt_pid, true, pmt));
+    const std::vector<uint8_t> pes_head = {0x00, 0x00, 0x01, 0xC0, 0x04, 0x7A, 0x80, 0x80, 0x05, 0x21, 0xC8, 0xF9, 0x91, 0x3B};
+    for (size_t at = 0; at < es.size();) {  // 3 PES packets worth, split over TS packets of 184 payload bytes
+        std::vector<uint8_t> chunk(pes_head);
+        const size_t n = std::min<size_t>(es.size() - at, 400);
+        chunk.insert(chunk.end(), es.begin() + long(at), es.begin() + long(at + n));
+        for (size_t o = 0; o < chunk.size();) {
+            const size_t m = std::min<size_t>(chunk.size() - o, 184);
+            add(ts_packet(audio_pid, o == 0, std::vector<uint8_t>(chunk.begin() + long(o), chunk.begin() + long(o + m)), m < 184));
+            o += m;
+        }
+        if (want) want->insert(want->end(), es.begin() + long(at), es.begin() + long(at + n));
+        at += n;
+    }
+    return out;
+}
+
+static void test_ts_audio()
+{
+    std::vector<uint8_t> es;
+    for (int i = 0; i < 1500; i++) es.push_back(uint8_t(i * 7 + 3));  // stands in for ADTS frames: only the bytes matter here
+    std::vector<uint8_t> want;
+    const std::vector<uint8_t> ts = make_ts(0x0F, 4095, 257, es, &want);  // Power POP's odd PMT pid
+    assert(want == es);
+    {   // whole, in one feed
+        TsAudio a;
+        std::vector<uint8_t> out;
+        assert(a.kind() == TsAudio::Kind::Unknown);
+        a.feed(ts.data(), ts.size(), out);
+        assert(a.kind() == TsAudio::Kind::Aac && out == es);
+    }
+    for (const size_t step : {size_t(1), size_t(7), size_t(187), size_t(188), size_t(189), size_t(1000)}) {  // any split of the bytes
+        TsAudio a;
+        std::vector<uint8_t> out;
+        for (size_t at = 0; at < ts.size(); at += step) a.feed(ts.data() + at, std::min(step, ts.size() - at), out);
+        assert(a.kind() == TsAudio::Kind::Aac && out == es);
+    }
+    {   // garbage first, then a stream: it finds the sync byte
+        std::vector<uint8_t> junk = {0x12, 0x34, 0x56, 0x00, 0x99};
+        junk.insert(junk.end(), ts.begin(), ts.end());
+        TsAudio a;
+        std::vector<uint8_t> out;
+        a.feed(junk.data(), junk.size(), out);
+        assert(a.kind() == TsAudio::Kind::Aac && out == es);
+    }
+    {   // MP3 in TS (type 0x03): left to the generic decoder, nothing extracted
+        const std::vector<uint8_t> mp3 = make_ts(0x03, 32, 33, es, nullptr);
+        TsAudio a;
+        std::vector<uint8_t> out;
+        a.feed(mp3.data(), mp3.size(), out);
+        assert(a.kind() == TsAudio::Kind::Other && out.empty());
+    }
+    {   // a feed that starts after the PAT / PMT (a mid-segment chunk): nothing is guessed
+        TsAudio a;
+        std::vector<uint8_t> out;
+        a.feed(ts.data() + 2 * 188, ts.size() - 2 * 188, out);
+        assert(a.kind() == TsAudio::Kind::Unknown && out.empty());
+    }
+}
+
 int main()
 {
+    test_ts_audio();
     test_ogg_flac();
     test_format();
     test_playlist();

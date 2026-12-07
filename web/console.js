@@ -50,7 +50,7 @@ const LANG = {
     'DISCOVER STATIONS (radio-browser.info)': 'DESCUBRIR EMISORAS (radio-browser.info)', 'Trending': 'Tendencia',
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
-    '%d stations: play tries it (FAV keeps it), + adds it to the list.': '%d emisoras: ▶ la prueba (FAV la guarda), + la agrega a la lista.',
+    '%d stations: click one to try it (FAV keeps it), + adds it to the list.': '%d emisoras: clic para probarla (FAV la guarda), + la agrega a la lista.',
     'Playing on trial: FAV keeps it.': 'Sonando a prueba: FAV la guarda.',
     'INTERNET UPDATE': 'ACTUALIZAR POR INTERNET', 'SD CARD': 'TARJETA SD', 'FLASH': 'FLASH', 'DATA': 'DATOS', 'no card': 'sin tarjeta',
     'SD MUSIC': 'MÚSICA SD', 'Upload': 'Subir', 'Uploading %d of %d: %s': 'Subiendo %d de %d: %s', '%d files on the card.': '%d archivos en la tarjeta.',
@@ -75,7 +75,7 @@ const LANG = {
     'THUNDERSTORM': 'TORMENTA', 'STORM + HAIL': 'TORMENTA + GRANIZO',
     'MON': 'LUN', 'TUE': 'MAR', 'WED': 'MIÉ', 'THU': 'JUE', 'FRI': 'VIE', 'SAT': 'SÁB', 'SUN': 'DOM',
     'ADD FEED': 'AGREGAR FUENTE', 'https://example.com/rss.xml (RSS or Atom)': 'https://ejemplo.com/rss.xml (RSS o Atom)',
-    'Add': 'Agregar', 'HEADLINES': 'TITULARES', 'NEW marks': 'marcar NUEVAS', 'Mark all read': 'Marcar todo leído',
+    'Add': 'Agregar', 'FETCH NEWS': 'DESCARGAR NOTICIAS', 'Fetch this feed': 'Descargar este feed', 'off': 'apagado', 'HEADLINES': 'TITULARES', 'NEW marks': 'marcar NUEVAS', 'Mark all read': 'Marcar todo leído',
     'No feeds yet: add an RSS or Atom URL above.': 'Sin fuentes: agrega una URL RSS o Atom arriba.',
     'HEADLINES (%d)': 'TITULARES (%d)', 'NEW': 'NUEVO', 'No headlines yet.': 'Sin titulares todavía.',
     'Checking the feed...': 'Revisando la fuente...', 'Not added: %s': 'No se agregó: %s',
@@ -331,15 +331,17 @@ $('rbSearch').onclick = async () => {
   $('rbMsg').textContent = t('Searching...'); $('rbList').innerHTML = '';
   const r = await api('/api/stations/search?' + p);
   found = r.results || [];
-  $('rbMsg').textContent = r.error || tf('%d stations: play tries it (FAV keeps it), + adds it to the list.', found.length);
+  $('rbMsg').textContent = r.error || tf('%d stations: click one to try it (FAV keeps it), + adds it to the list.', found.length);
   $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
     `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
 };
 $('rbQ').onkeydown = e => { if (e.key === 'Enter') $('rbSearch').onclick(); };  // a false return would swallow the key
 $('rbList').onclick = async e => {
-  const b = e.target.closest('[data-rb]'); if (!b) return;
-  const r = await api('/api/player', { cmd: 'add_station', station: found[+b.dataset.i], value: +b.dataset.rb });
-  $('rbMsg').textContent = r.error || t(b.dataset.rb === '1' ? 'Playing on trial: FAV keeps it.' : 'Added to the list.');
+  const b = e.target.closest('[data-rb]'), row = e.target.closest('.row');  // the row itself plays on trial, like the PLAY button
+  if (!row) return;
+  const i = b ? +b.dataset.i : [...row.parentNode.children].indexOf(row), keep = b ? b.dataset.rb : '1';
+  const r = await api('/api/player', { cmd: 'add_station', station: found[i], value: +keep });
+  $('rbMsg').textContent = r.error || t(keep === '1' ? 'Playing on trial: FAV keeps it.' : 'Added to the list.');
   loadStations(); poll();
 };
 $('stImport').onchange = async e => {
@@ -523,11 +525,13 @@ const safeLink = u => /^https?:\/\//i.test(u || '') ? u : '#';  // feed text is 
 async function loadNews() {
   news = await api('/api/news');
   const feeds = news.feeds || [], items = news.items || [];
+  $('nwOn').checked = news.enabled; $('nwFeeds').classList.toggle('muted', !news.enabled);
   $('nwRefresh').value = String(news.refresh_min); $('nwMax').value = String(news.max_items); $('nwMarks').checked = news.mark_new;
   $('nwAdd').classList.toggle('dis', feeds.length >= news.max_feeds);
   $('nwFeeds').innerHTML = feeds.map((f, i) => row(i + 1, f.name,
-    (f.ok ? `&#10003; ${f.items}` : f.fetched ? `<span class="amber">${esc(f.error)}</span>` : '--') + ` <span class="muted">${esc(f.url)}</span>`,
-    `<button class="btn admin" data-rm="${i}">X</button>`)).join('') || `<div class="row muted">${t('No feeds yet: add an RSS or Atom URL above.')}</div>`;
+    (!f.enabled ? t('off') : f.ok ? `&#10003; ${f.items}` : f.fetched ? `<span class="amber">${esc(f.error)}</span>` : '--') + ` <span class="muted">${esc(f.url)}</span>`,
+    `<input type="checkbox" data-en="${i}" ${f.enabled ? 'checked' : ''} title="${t('Fetch this feed')}"><button class="btn admin" data-rm="${i}">X</button>`,
+    f.enabled ? '' : 'muted')).join('') || `<div class="row muted">${t('No feeds yet: add an RSS or Atom URL above.')}</div>`;
   $('nwTitle').textContent = tf('HEADLINES (%d)', items.length);
   $('nwItems').innerHTML = items.map(it => `<div class="row"><span class="meta"><span class="amber">${esc(it.source.toUpperCase())}</span> ${esc(tAge(it.age))}${news.mark_new && it.fresh ? ` <b class="new">${t('NEW')}</b>` : ''}</span>
     <a href="${esc(safeLink(it.link))}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>${it.summary ? `<div class="sum">${esc(it.summary)}</div>` : ''}</div>`).join('')
@@ -543,6 +547,8 @@ $('nwAdd').onclick = async () => {
 };
 $('nwUrl').onkeydown = e => { if (e.key === 'Enter') $('nwAdd').onclick(); };  // a false return would swallow the key
 $('nwFeeds').onclick = e => e.target.dataset.rm && confirm(t('Remove this feed?')) && api('/api/news', { cmd: 'remove', index: +e.target.dataset.rm }).then(loadNews);
+$('nwFeeds').onchange = e => e.target.dataset.en && api('/api/news', { cmd: 'feed', index: +e.target.dataset.en, enabled: e.target.checked }).then(() => setTimeout(loadNews, 1500));
+$('nwOn').onchange = e => settingsPost({ news_enabled: e.target.checked }).then(() => e.target.checked && api('/api/news', { cmd: 'refresh' })).then(() => setTimeout(loadNews, 1500));
 $('nwRefresh').onchange = e => settingsPost({ news_refresh_min: +e.target.value });
 $('nwMax').onchange = e => settingsPost({ news_max_items: +e.target.value }).then(() => setTimeout(loadNews, 4000));
 $('nwMarks').onchange = e => settingsPost({ news_mark_new: e.target.checked }).then(loadNews);

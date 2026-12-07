@@ -125,6 +125,7 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
         cfg.user_data = &sink;
         cfg.crt_bundle_attach = esp_crt_bundle_attach;
         cfg.buffer_size = 2048;
+        cfg.buffer_size_tx = 2048;  // the default 512 bytes is shorter than some redirect URLs
         esp_http_client_handle_t c = esp_http_client_init(&cfg);
         if (!c) {
             r.error = "bad URL";

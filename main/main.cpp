@@ -5,6 +5,7 @@
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
+#include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -92,8 +93,18 @@ void log_health(void *)
 }
 }  // namespace
 
+// cJSON makes a node (64 bytes) and a short string for every value: with SPIRAM_MALLOC_ALWAYSINTERNAL they all landed in
+// internal RAM, and parsing one station search (1600 nodes) took all of it for a moment, starving Wi-Fi and TLS.
+void *json_alloc(size_t n)
+{
+    void *p = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return p ? p : malloc(n);
+}
+
 extern "C" void app_main()
 {
+    cJSON_Hooks json_hooks = {json_alloc, free};
+    cJSON_InitHooks(&json_hooks);
     // Names the allocation behind a "-0x008D" TLS error or a bad_alloc (internal RAM runs thin while streaming).
     heap_caps_register_failed_alloc_callback([](size_t size, uint32_t caps, const char *fn) {
         ESP_LOGW(TAG, "alloc failed: %u bytes caps 0x%x in %s (internal free %u, largest %u)", unsigned(size), unsigned(caps),

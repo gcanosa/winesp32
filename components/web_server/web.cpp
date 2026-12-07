@@ -536,7 +536,7 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "favorite") media::toggle_favorite();
     else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to try it now (on trial), 0 to keep it}
         const cJSON *o = cJSON_GetObjectItemCaseSensitive(j.get(), "station");
-        media::Station st{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"), false, value != 0};
+        media::Station st{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"), false, value != 0, str(o, "logo")};
         if (st.url.empty()) return fail(req, "400 Bad Request", "missing station.url");
         if (st.name.empty()) st.name = st.url;
         const int index = media::add_station(st);
@@ -572,7 +572,7 @@ esp_err_t put_stations(httpd_req_t *req)
     {
         media::Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
                          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
-                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0};
+                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0, str(o, "logo")};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
         list.push_back(std::move(s));
@@ -600,6 +600,7 @@ esp_err_t get_station_search(httpd_req_t *req)
             cJSON_AddStringToObject(o, "url", st.url.c_str());
             cJSON_AddStringToObject(o, "genre", st.genre.c_str());
             cJSON_AddStringToObject(o, "country", st.country.c_str());
+            cJSON_AddStringToObject(o, "logo", st.logo.c_str());
             cJSON_AddItemToArray(arr, o);
         }
         if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());
@@ -859,6 +860,7 @@ esp_err_t get_news(httpd_req_t *req)
     cJSON_AddNumberToObject(j.get(), "refresh_min", conf.news_refresh_min);
     cJSON_AddNumberToObject(j.get(), "max_items", conf.news_max_items);
     cJSON_AddBoolToObject(j.get(), "mark_new", conf.news_mark_new);
+    cJSON_AddBoolToObject(j.get(), "enabled", conf.news_enabled);
     cJSON_AddNumberToObject(j.get(), "max_feeds", app::NEWS_MAX_FEEDS);
     cJSON *feeds = cJSON_AddArrayToObject(j.get(), "feeds");
     for (const news::FeedState &f : news::feeds()) {
@@ -869,6 +871,7 @@ esp_err_t get_news(httpd_req_t *req)
         cJSON_AddBoolToObject(o, "ok", f.ok);
         cJSON_AddStringToObject(o, "error", f.error.c_str());
         cJSON_AddNumberToObject(o, "items", f.items);
+        cJSON_AddBoolToObject(o, "enabled", f.enabled);
         cJSON_AddItemToArray(feeds, o);
     }
     cJSON *items = cJSON_AddArrayToObject(j.get(), "items");
@@ -886,7 +889,7 @@ esp_err_t get_news(httpd_req_t *req)
     return send(req, j);
 }
 
-// POST /api/news {"cmd": "add", "url": "..."} | {"cmd": "remove", "index": n} | {"cmd": "refresh"} | {"cmd": "viewed"}
+// POST /api/news {"cmd": "add", "url": "..."} | {"cmd": "remove", "index": n} | {"cmd": "feed", "index": n, "enabled": bool} | {"cmd": "refresh"} | {"cmd": "viewed"}
 esp_err_t post_news(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -907,6 +910,7 @@ esp_err_t post_news(httpd_req_t *req)
         if (!is_admin(req)) return admin_only(req);
         news::remove_feed(num(j.get(), "index", -1));
     }
+    else if (cmd == "feed") news::set_feed_enabled(num(j.get(), "index", -1), cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "enabled")));
     else if (cmd == "refresh") news::refresh();
     else if (cmd == "viewed") news::mark_viewed();
     else return fail(req, "400 Bad Request", "unknown cmd");

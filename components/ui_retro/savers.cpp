@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "jpeglib.h"
+#include "logo_logic.h"
 #include "maze_logic.h"
 #include "media.h"
 #include "nasa_logic.h"
@@ -26,6 +28,9 @@
 #include "settings.h"
 #include "timekeep.h"
 #include "ui_internal.h"
+
+// LVGL's own PNG decoder (CONFIG_LV_USE_LODEPNG); its header is not on the include path.
+extern "C" unsigned lodepng_decode32(unsigned char **out, unsigned *w, unsigned *h, const unsigned char *in, size_t insize);
 
 namespace ui {
 namespace {
@@ -767,7 +772,8 @@ lv_obj_t *vu_saver_open()
 // The cover of what plays (iTunes artwork, asked at the screen height) on the left, the artist and the song beside it
 // on a panel tinted with the cover's own colors; both crossfade when the song changes. A net job finds, downloads and
 // decodes the cover; the screen only sees the finished frame, handed over under the UI lock (as in the NASA saver).
-// No cover (a jingle, no network, nothing found): a dim note, and the panel in phosphor green.
+// No cover (a jingle, no network, nothing found): on radio the station's logo (radio-browser, by its stream URL) or a tile
+// made from its name; elsewhere a dim note, and the panel in phosphor green.
 namespace {
 namespace cover {
 
@@ -775,6 +781,11 @@ namespace cover {
 // opacity) and the text starts well inside that fade, so it gets about 30% more width than a panel of its own.
 constexpr int PX = app::ART_COVER_PX, PANEL_W = W - PX, SCRIM_X = 224, STRIPE = 3, STRIPES = (PX - SCRIM_X) / STRIPE,
               TEXT_X = 288, TEXT_W = W - TEXT_X - 14;
+// The oscilloscope under the text, on the panel's bottom right (above the progress bar at H - 30); the text sits above it.
+constexpr int WAVE_Y = 206, WAVE_H = 76, WAVE_FRAME_MS = 50;
+
+// Pictures that are not covers (logos, tiles) stay in the clear part of the square, left of where it fades into the panel.
+constexpr logo::Zone LOGO_ZONE = {16, 28, SCRIM_X - 32, PX - 56};
 
 struct Cover {
     uint16_t *px = nullptr;  // PSRAM
@@ -784,7 +795,9 @@ struct Cover {
 struct Want {  // what a cover is for
     std::string term, hint;
     bool podcast = false;
-    bool operator==(const Want &) const = default;
+    std::string name, stream, logo;  // radio: the station's name, stream URL and logo URL ("" = not known): the fallback picture
+    // The logo is not part of what is wanted: looking it up fills it in the list, and that must not ask for the picture again.
+    bool operator==(const Want &o) const { return term == o.term && hint == o.hint && podcast == o.podcast && name == o.name && stream == o.stream; }
 };
 struct Palette {
     uint32_t top, bottom, accent, artist, song;
@@ -797,8 +810,12 @@ struct Lines {
 
 uint32_t s_session;  // changes when the saver opens or closes
 lv_obj_t *s_stripes[STRIPES];
-lv_obj_t *s_scr, *s_panel, *s_img, *s_old, *s_rule, *s_src, *s_artist, *s_song, *s_time, *s_track, *s_fill;
-lv_timer_t *s_timer;
+lv_obj_t *s_scr, *s_panel, *s_img, *s_old, *s_rule, *s_src, *s_artist, *s_song, *s_time, *s_track, *s_fill, *s_wave;
+lv_timer_t *s_timer, *s_wave_timer;
+lv_draw_buf_t *s_wave_buf;  // A8 coverage of the trace, TEXT_W x WAVE_H (PSRAM)
+logo::Rows s_wave_rows;     // what the last frame covered
+uint32_t s_wave_color;
+bool s_wave_on;             // something plays: the trace runs, else it is hidden and the timer does nothing
 Cover *s_cur, *s_old_cover, *s_in;  // on screen / fading out / arrived, not shown yet
 bool s_in_ready, s_busy, s_fading;
 Want s_asked;
@@ -859,12 +876,12 @@ int fit(lv_obj_t *l, const std::string &text, int max_h)
     return lv_obj_get_height(l);
 }
 
-// Artist, a short rule, the song: the block centered between the source line and the progress bar.
+// Artist, a short rule, the song: the block centered between the source line and the oscilloscope.
 void show_text(const Lines &L)
 {
-    constexpr int TOP = 34, BOTTOM = H - 42, GAP = 12, RULE = 3;
+    constexpr int TOP = 34, BOTTOM = WAVE_Y - 6, GAP = 12, RULE = 3;
     lv_label_set_text(s_src, L.top.c_str());
-    const int ah = fit(s_artist, L.artist, 72), sh = L.song.empty() ? 0 : fit(s_song, L.song, 104);
+    const int ah = fit(s_artist, L.artist, 72), sh = L.song.empty() ? 0 : fit(s_song, L.song, 66);
     if (!sh) lv_label_set_text(s_song, "");
     const int block = ah + (sh ? GAP + RULE + GAP + sh : 0);
     const int y = TOP + std::max(0, (BOTTOM - TOP - block) / 2);
@@ -889,7 +906,9 @@ Lines now_lines()
         L.top = "PODCAST";
         L.artist = n.podcast.title.empty() ? n.subtitle : n.podcast.title;
         L.song = n.title;
-        L.want = {L.artist, n.podcast.image, true};
+        L.want.term = L.artist;
+        L.want.hint = n.podcast.image;
+        L.want.podcast = true;
         break;
     case media::Mode::Music:
         L.top = "SD CARD";
@@ -902,9 +921,136 @@ Lines now_lines()
         L.artist = artist.empty() ? n.title : artist;
         L.song = song;
         if (!artist.empty()) L.want.term = artist + " " + song;
+        if (const media::Station s = media::station(n.station); !n.title.empty()) L.want.name = n.title, L.want.stream = s.url, L.want.logo = s.logo;
         break;
     }
     return L;
+}
+
+// A cover around PX x PX RGB565 pixels from psram(): takes them (frees them when there is no memory for the rest).
+Cover *make_cover(uint16_t *px, uint32_t avg)
+{
+    Cover *c = new (std::nothrow) Cover;
+    if (!c) {
+        heap_caps_free(px);
+        return nullptr;
+    }
+    c->px = px;
+    c->color = avg;
+    c->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    c->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+    c->dsc.header.w = c->dsc.header.h = PX;
+    c->dsc.header.stride = PX * 2;
+    c->dsc.data = reinterpret_cast<const uint8_t *>(px);
+    c->dsc.data_size = PX * PX * 2;
+    return c;
+}
+
+// ------------------------------------------------------------------------------ station pictures (radio, no cover)
+// Net task only. The logo is downloaded when needed and drawn into the cover square; nothing of it is kept but its URL.
+std::set<std::string> s_logo_asked;  // streams looked up in radio-browser this boot
+std::set<std::string> s_logo_bad;    // logo URLs that downloaded but would not decode (an icon, SVG, WebP, too big...)
+
+struct Rgba {  // R G B A bytes, row after row: from lv_malloc (JPEG) or inside LVGL's draw buffer (PNG); both in PSRAM
+    uint8_t *p = nullptr;
+    lv_draw_buf_t *draw = nullptr;
+    int w = 0, h = 0;
+    ~Rgba()
+    {
+        if (draw) lv_draw_buf_destroy(draw);
+        else lv_free(p);
+    }
+};
+
+bool decode_jpeg_rgba(const std::string &jpg, Rgba &out)
+{
+    jpeg_decompress_struct ci;
+    nasa::JpegError err;
+    ci.err = jpeg_std_error(&err.mgr);
+    err.mgr.error_exit = [](j_common_ptr c) { longjmp(reinterpret_cast<nasa::JpegError *>(c->err)->jump, 1); };
+    err.mgr.output_message = [](j_common_ptr) {};
+    uint8_t *volatile buf = nullptr;  // volatile: still valid after the longjmp
+    if (setjmp(err.jump)) {
+        jpeg_destroy_decompress(&ci);
+        lv_free(buf);
+        return false;
+    }
+    jpeg_create_decompress(&ci);
+    jpeg_mem_src(&ci, reinterpret_cast<const unsigned char *>(jpg.data()), jpg.size());
+    jpeg_read_header(&ci, TRUE);
+    ci.out_color_space = JCS_EXT_RGBA;
+    while (ci.scale_denom < 8 && uint64_t(ci.image_width / ci.scale_denom) * (ci.image_height / ci.scale_denom) > uint64_t(app::LOGO_MAX_AREA))
+        ci.scale_denom *= 2;
+    jpeg_start_decompress(&ci);
+    const uint64_t area = uint64_t(ci.output_width) * ci.output_height;
+    if (area <= uint64_t(app::LOGO_MAX_AREA)) buf = static_cast<uint8_t *>(lv_malloc(size_t(area) * 4));
+    if (!buf) {
+        jpeg_destroy_decompress(&ci);
+        return false;
+    }
+    while (ci.output_scanline < ci.output_height) {
+        JSAMPROW row = buf + size_t(ci.output_scanline) * ci.output_width * 4;
+        jpeg_read_scanlines(&ci, &row, 1);
+    }
+    jpeg_finish_decompress(&ci);
+    out.w = int(ci.output_width), out.h = int(ci.output_height), out.p = buf;
+    jpeg_destroy_decompress(&ci);
+    return true;
+}
+
+// PNG (LVGL's lodepng; the size is read from the header first, so a big one is never inflated: that takes several times
+// its RGBA size in PSRAM for a moment) or JPEG (libjpeg scales those down while decoding).
+bool decode_logo(const std::string &d, Rgba &out)
+{
+    const auto *b = reinterpret_cast<const uint8_t *>(d.data());
+    if (d.size() > 24 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) {
+        const auto be32 = [&](int at) { return uint32_t(b[at]) << 24 | uint32_t(b[at + 1]) << 16 | uint32_t(b[at + 2]) << 8 | b[at + 3]; };
+        const uint32_t w = be32(16), h = be32(20);
+        if (!w || !h || w > 2048 || h > 2048 || uint64_t(w) * h > uint64_t(app::LOGO_MAX_AREA)) return false;
+        // LVGL's patched LodePNG does not return pixels: *out is an lv_draw_buf_t (RGBA bytes in ->data, rows of 4 * w).
+        lv_draw_buf_t *decoded = nullptr;
+        unsigned pw = 0, ph = 0;
+        if (lodepng_decode32(reinterpret_cast<unsigned char **>(&decoded), &pw, &ph, b, d.size()) != 0 || !decoded) {
+            if (decoded) lv_draw_buf_destroy(decoded);
+            return false;
+        }
+        out.draw = decoded, out.p = decoded->data, out.w = int(pw), out.h = int(ph);
+        return true;
+    }
+    return d.size() > 4 && b[0] == 0xFF && b[1] == 0xD8 && decode_jpeg_rgba(d, out);
+}
+
+// The station's logo (looked up in radio-browser once per boot when the list has none, and then kept in the list) on a
+// background taken from it, or, with no usable logo, a tile made from the station's name.
+Cover *station_cover(const Want &w)
+{
+    std::string url = w.logo;
+    if (url.empty() && !w.stream.empty() && !s_logo_asked.count(w.stream)) {
+        bool answered = false;
+        url = media::find_station_logo(w.stream, &answered);
+        if (answered) {
+            if (s_logo_asked.size() > 64) s_logo_asked.clear();
+            s_logo_asked.insert(w.stream);
+        }
+        if (!url.empty()) media::set_station_logo(w.stream, url);
+    }
+    auto *px = static_cast<uint16_t *>(psram(size_t(PX) * PX * 2));
+    if (!px) return nullptr;
+    bool drawn = false;
+    if (!url.empty() && !s_logo_bad.count(url)) {
+        const net::Response r = net::get(url, app::LOGO_MAX_BYTES);
+        Rgba img;
+        if (r.ok() && decode_logo(r.body, img)) {
+            logo::compose(px, PX, img.p, img.w, img.h, logo::pick_bg(img.p, img.w, img.h), LOGO_ZONE, 3.f);
+            drawn = true;
+        } else if (r.ok()) {
+            if (s_logo_bad.size() > 32) s_logo_bad.clear();
+            s_logo_bad.insert(url);
+        }
+    }
+    if (!drawn) logo::tile(px, PX, w.name, LOGO_ZONE);
+    ESP_LOGI("art", "%s: %s", w.name.c_str(), drawn ? "logo" : "tile");
+    return make_cover(px, logo::average(px, PX));
 }
 
 // Net task: find the cover, download it, decode it.
@@ -914,22 +1060,9 @@ void job(uint32_t session, Want w)
     if (const std::string url = media::cover_url(w.term, w.podcast, PX, w.hint); !url.empty()) {
         const net::Response r = net::get(url, app::ART_COVER_MAX_BYTES);
         uint32_t avg = 0;
-        if (uint16_t *px = r.ok() ? nasa::decode(r.body, PX, PX, &avg) : nullptr) {
-            c = new (std::nothrow) Cover;
-            if (!c) {
-                heap_caps_free(px);
-            } else {
-                c->px = px;
-                c->color = avg;
-                c->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-                c->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
-                c->dsc.header.w = c->dsc.header.h = PX;
-                c->dsc.header.stride = PX * 2;
-                c->dsc.data = reinterpret_cast<const uint8_t *>(px);
-                c->dsc.data_size = PX * PX * 2;
-            }
-        }
+        if (uint16_t *px = r.ok() ? nasa::decode(r.body, PX, PX, &avg) : nullptr) c = make_cover(px, avg);
     }
+    if (!c && !w.name.empty()) c = station_cover(w);  // radio: no cover for this song (or no song): the station's picture
     ESP_LOGI("art", "%s: %s", w.term.c_str(), c ? "cover" : "no cover");
     if (!bsp::lock()) return drop(c);
     if (session == s_session) {
@@ -948,7 +1081,7 @@ void request(const Want &w)
 {
     s_asked = w;
     s_asked_at = lv_tick_get();
-    if (w.term.empty() && w.hint.empty()) {  // nothing to look up: the placeholder
+    if (w.term.empty() && w.hint.empty() && w.name.empty()) {  // nothing to look up: the placeholder
         drop(s_in);
         s_in = nullptr;
         s_in_ready = true;
@@ -1005,10 +1138,34 @@ void swap_in()
     lv_anim_start(&a);
 }
 
+// The trace is drawn by the CPU into a small A8 coverage buffer and LVGL blends that as one recolored image, in the cover's
+// accent color: drawing it as many small rectangles cost half a core (the screen is redrawn in 20-line strips).
+void wave_tick(lv_timer_t *)
+{
+    if (!s_wave_on || !s_wave_buf) return;
+    const audio::Levels lv = audio::levels();
+    const logo::Rows now = logo::wave_alpha(s_wave_buf->data, int(s_wave_buf->header.stride), TEXT_W, WAVE_H, lv.wave, app::SCOPE_POINTS, 2);
+    if (const uint32_t color = lerp(s_pal.accent, WHITE, 0.45f); color != s_wave_color) {
+        s_wave_color = color;
+        lv_obj_set_style_image_recolor(s_wave, rgb(color), 0);
+    }
+    // Redrawing costs by the pixel (the panel's gradient, the fade and the cover edge are all drawn again under the
+    // trace), so only the rows this frame and the last one covered are invalidated.
+    lv_area_t box;
+    lv_obj_get_coords(s_wave, &box);
+    const lv_area_t dirty = {box.x1, box.y1 + std::min(now.first, s_wave_rows.first), box.x2, box.y1 + std::max(now.last, s_wave_rows.last)};
+    s_wave_rows = now;
+    lv_obj_invalidate_area(s_wave, &dirty);
+}
+
 void tick(lv_timer_t *)
 {
     const Lines L = now_lines();
     set_text(s_time, clock_text());
+    if (L.playing != s_wave_on) {
+        s_wave_on = L.playing;
+        lv_obj_set_hidden(s_wave, !s_wave_on);
+    }
     if (!L.playing) return;  // the last song stays, dim, until the next
     const std::string key = L.top + '\n' + L.artist + '\n' + L.song;
     if (key != s_key) {
@@ -1076,9 +1233,12 @@ void closed(lv_event_t *)
 {
     s_session++;  // a job still out frees its own cover
     lv_timer_delete(s_timer);
+    lv_timer_delete(s_wave_timer);
     lv_anim_delete(s_scr, fade_step);
     for (Cover **c : {&s_cur, &s_old_cover, &s_in}) drop(*c), *c = nullptr;
-    s_scr = s_img = s_old = nullptr;
+    s_scr = s_img = s_old = s_wave = nullptr;
+    lv_draw_buf_destroy(s_wave_buf);
+    s_wave_buf = nullptr;
 }
 
 }  // namespace cover
@@ -1115,6 +1275,16 @@ lv_obj_t *art_saver_open()
     lv_obj_set_size(s_panel, PANEL_W, H);
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_grad_dir(s_panel, LV_GRAD_DIR_VER, 0);
+    s_wave_buf = lv_draw_buf_create(TEXT_W, WAVE_H, LV_COLOR_FORMAT_A8, 0);
+    s_wave = lv_image_create(s_scr);  // no background: the trace is blended straight over the panel
+    if (s_wave_buf) {
+        lv_image_set_src(s_wave, s_wave_buf);
+        lv_draw_buf_clear(s_wave_buf, nullptr);
+    }
+    lv_obj_set_pos(s_wave, TEXT_X, WAVE_Y);
+    lv_obj_set_style_image_recolor_opa(s_wave, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(s_wave, false);  // a tap wakes
+    lv_obj_set_hidden(s_wave, true);
     s_src = lv_label_create(s_scr);
     lv_obj_set_style_text_font(s_src, FONT_SMALL, 0);
     lv_obj_set_width(s_src, TEXT_W);
@@ -1135,7 +1305,11 @@ lv_obj_t *art_saver_open()
     apply(palette_for(nullptr));
     lv_obj_set_hidden(s_track, true);
     lv_obj_set_hidden(s_fill, true);
+    s_wave_on = false;
+    s_wave_rows = {WAVE_H / 2, WAVE_H / 2};
+    s_wave_color = 0xFFFFFFFF;
     s_timer = lv_timer_create(tick, 1000, nullptr);
+    s_wave_timer = lv_timer_create(wave_tick, WAVE_FRAME_MS, nullptr);
     lv_obj_add_event_cb(s_scr, closed, LV_EVENT_DELETE, nullptr);
     tick(nullptr);  // the first song straight away, its cover when it arrives
     return s_scr;

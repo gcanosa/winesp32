@@ -40,6 +40,7 @@ struct City {
 struct NewsFeed {
     std::string name;  // shown on headlines; the feed's own title when added
     std::string url;
+    bool enabled = true;  // false: kept in the list but not fetched, its headlines leave the News card
     bool operator==(const NewsFeed &) const = default;
 };
 
@@ -91,6 +92,7 @@ struct Settings {
     SaverMode screensaver_mode = SaverMode::Weather;
     ComputerSaver screensaver_computer = ComputerSaver::Random;
     // news
+    bool news_enabled = true;          // false: nothing is fetched (feeds, podcast new-episode checks), what is cached stays
     std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS
     int news_refresh_min = app::DEFAULT_NEWS_REFRESH_MIN;
     int news_max_items = app::DEFAULT_NEWS_MAX_ITEMS;

@@ -110,6 +110,11 @@ inline constexpr int NASA_FADE_STEPS = 32;       // crossfade: 32 alpha steps (R
 inline constexpr int NASA_FADE_FRAME_MS = 100;   // x 32 = a 3.2 s fade (the SPI link redraws ~15 full frames a second)
 inline constexpr int ART_COVER_PX = 320;             // the cover saver: iTunes artwork asked at the screen height
 inline constexpr size_t ART_COVER_MAX_BYTES = 256 * 1024;
+// Cover art, radio with no song title: the station's logo (radio-browser's favicon URL, kept in the station list; the
+// picture itself is downloaded when the saver needs it and never stored). PNG or JPEG only, within these limits.
+inline constexpr size_t LOGO_MAX_BYTES = 128 * 1024;
+inline constexpr int LOGO_MAX_AREA = 256 * 256;        // decoded pixels (PNG: RGBA 256 KB, up to 3x that with the decoder's scratch)
+inline constexpr size_t LOGO_URL_MAX = 200;            // longer favicon URLs are dropped
 inline constexpr int ART_FADE_MS = 700;              // cover and panel colors crossfade
 inline constexpr int ART_RETRY_S = 60;               // no cover came (offline, or the search found none): ask again
 inline constexpr int NASA_RETRY_S = 30;          // after a failed photo download
@@ -169,6 +174,7 @@ inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // fre
 
 // ---------------------------------------------------------------- podcasts
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
+inline constexpr char DEEZER_SEARCH_URL[] = "https://api.deezer.com/search";  // no key; the cover when iTunes has none
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
 inline constexpr char RADIO_BROWSER_URL[] = "https://all.api.radio-browser.info/json";  // free, no key, ~65k stations

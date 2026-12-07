@@ -258,6 +258,7 @@ void set_stations(std::vector<Station> list)
     const std::string playing = s_now.mode == Mode::Radio && s_now.station >= 0 && s_now.station < int(s_stations.size())
                                     ? s_stations[s_now.station].url : "";
     s_stations = std::move(list);
+    for (Station &s : s_stations) s.logo = detail::clean_logo(std::move(s.logo));  // from the Web Console: not trusted
     if (s_now.mode == Mode::Radio) {  // keep pointing at the same station after a reorder
         s_now.station = -1;
         for (size_t i = 0; i < s_stations.size(); i++)
@@ -297,11 +298,14 @@ int import_json(const std::string &text)
     return added;
 }
 
-int add_station(const Station &st)
+int add_station(const Station &added)
 {
+    Station st = added;
+    st.logo = detail::clean_logo(std::move(st.logo));
     std::lock_guard lock(s_mutex);
     for (size_t i = 0; i < s_stations.size(); i++)
         if (s_stations[i].url == st.url) {
+            if (s_stations[i].logo.empty() && !st.logo.empty()) s_stations[i].logo = st.logo, mark(STATIONS);
             if (!st.temp && s_stations[i].temp) {  // added for good after a trial
                 s_stations[i].temp = false;
                 mark(STATIONS);
@@ -325,6 +329,28 @@ void remove_station(const std::string &url)
     std::vector<Station> list = s_stations;
     std::erase_if(list, [&](const Station &s) { return s.url == url; });
     set_stations(std::move(list));  // keeps pointing at what plays (or nothing, if that was removed)
+}
+
+Station station(int index)
+{
+    std::lock_guard lock(s_mutex);
+    return index >= 0 && index < int(s_stations.size()) ? s_stations[index] : Station{};
+}
+
+std::string find_station_logo(const std::string &stream_url, bool *answered)
+{
+    const net::Response r = net::get(detail::radio_by_url_url(stream_url), 8 * 1024);  // a few records, parsed one at a time
+    *answered = r.ok();
+    return r.ok() ? detail::parse_radio_logo(r.body.c_str()) : "";
+}
+
+void set_station_logo(const std::string &stream_url, const std::string &logo)
+{
+    std::lock_guard lock(s_mutex);
+    bool changed = false;
+    for (Station &s : s_stations)
+        if (s.url == stream_url && s.logo != logo) s.logo = logo, changed = true;
+    if (changed) mark(STATIONS);
 }
 
 std::vector<Station> find_stations(const StationQuery &q, std::string *error)
@@ -453,8 +479,11 @@ std::string cover_url(const std::string &term, bool podcast, int px, const std::
     if (hint.find("mzstatic.com") != std::string::npos) return detail::cover_sized(hint, px);
     if (term.empty()) return "";
     const net::Response r = net::get(detail::cover_search_url(term, podcast), 64 * 1024);
-    const std::string art = r.ok() ? detail::parse_cover(r.body.c_str(), term) : "";
-    return art.empty() ? art : detail::cover_sized(art, px);
+    if (!r.ok()) return "";
+    if (const std::string art = detail::parse_cover(r.body.c_str(), term); !art.empty()) return detail::cover_sized(art, px);
+    if (podcast) return "";
+    const net::Response d = net::get(detail::deezer_search_url(term), 24 * 1024);  // iTunes has no such song: Deezer
+    return d.ok() ? detail::parse_deezer_cover(d.body.c_str(), term, px) : "";
 }
 
 bool fetch_feed(const std::string &feed_url, Feed &out, std::string *error)

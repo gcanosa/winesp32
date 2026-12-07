@@ -25,6 +25,23 @@ bool is_hls(std::string_view body);
 // Absolute URL for a reference found in a playlist at `base` (absolute, //host, /path or relative).
 std::string resolve_url(std::string_view base, std::string_view ref);
 
+// The audio of an MPEG transport stream (an HLS segment feed), in any split of bytes. AAC (stream type 0x0F) comes out
+// as the ADTS frames it carries, ready for the AAC decoder; anything else is left to the generic TS decoder. The
+// built-in TS decoder lost sync on some radios (Power POP: an error on every frame) that play fine as plain ADTS.
+class TsAudio {
+public:
+    enum class Kind : uint8_t { Unknown, Aac, Other };  // Unknown until the PAT and PMT went by
+    Kind kind() const { return kind_; }
+    void feed(const uint8_t *data, size_t size, std::vector<uint8_t> &adts);  // appends to adts once kind() is Aac
+
+private:
+    void packet(const uint8_t *p, std::vector<uint8_t> &adts);
+    uint8_t carry_[188];
+    size_t have_ = 0;  // bytes of a packet held over from the last feed
+    int pmt_pid_ = -1, audio_pid_ = -1;
+    Kind kind_ = Kind::Unknown;
+};
+
 // One HLS playlist (RFC 8216). A master playlist only fills `variant`; a media playlist fills the rest.
 struct HlsPlaylist {
     bool master = false;

@@ -60,3 +60,5 @@ CONFIG_FATFS_API_ENCODING_UTF_8=y
 # Wi-Fi RX buffers: a playing stream (32 KB TCP window, ring full) holds many of them, which starved a second HTTPS download
 # (podcast search stalled 8 s mid-body while an episode played). Dynamic ones come from PSRAM (SPIRAM_TRY_ALLOCATE_WIFI_LWIP).
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=64
+# PNG decoder (LodePNG): the cover saver decodes radio station logos (radio-browser favicons are mostly PNG)
+CONFIG_LV_USE_LODEPNG=y

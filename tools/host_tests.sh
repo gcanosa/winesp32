@@ -14,6 +14,7 @@ $CXX -Icomponents/weather_service components/weather_service/test/rates_logic_te
 $CXX -Icomponents/app_core/include -Icomponents/news_service -Icomponents/news_service/include components/news_service/test/news_logic_test.cpp components/news_service/news_logic.cpp components/app_core/xml.cpp "$OUT/cJSON.o" -o "$OUT/news"; "$OUT/news"
 $CXX -Icomponents/ui_retro components/ui_retro/test/pixel_art_test.cpp components/ui_retro/pixel_art.cpp -o "$OUT/pixel_art"; "$OUT/pixel_art"
 $CXX -Icomponents/ui_retro components/ui_retro/test/maze_logic_test.cpp -o "$OUT/maze"; "$OUT/maze"
+$CXX -Icomponents/ui_retro components/ui_retro/test/logo_logic_test.cpp components/ui_retro/pixel_art.cpp -o "$OUT/logo"; "$OUT/logo"
 $CXX -Icomponents/app_core/include -Icomponents/ui_retro components/ui_retro/test/nasa_logic_test.cpp components/ui_retro/nasa_logic.cpp components/app_core/xml.cpp -o "$OUT/nasa"; "$OUT/nasa"
 $CXX -Icomponents/web_server components/web_server/test/update_logic_test.cpp -o "$OUT/update"; "$OUT/update"
 $CXX -Icomponents/ui_retro components/ui_retro/test/i18n_test.cpp components/ui_retro/i18n.cpp components/ui_retro/countries.cpp -o "$OUT/i18n"; "$OUT/i18n"

@@ -162,7 +162,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
         cfg.url = url.c_str();
         cfg.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
         cfg.buffer_size = 4096;
-        cfg.buffer_size_tx = 1024;
+        cfg.buffer_size_tx = 4096;  // redirects to ad-tracking URLs run to 2 KB: "Out of buffer" at 1 KB
         cfg.user_agent = app::STREAM_USER_AGENT;
         cfg.event_handler = on_http_event;
         cfg.user_data = &h;
@@ -687,19 +687,28 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     if (!wait_prebuffer(session)) return;
     esp_aac_dec_cfg_t aac = {};
     aac.aac_plus_enable = true;  // HE-AAC (AAC+) is common on low-bitrate radio
-    esp_audio_simple_dec_cfg_t cfg = {};
-    cfg.dec_type = decoder_type(s_format);
     esp_ts_dec_cfg_t ts = {};
     ts.aac_plus_enable = true;
-    if (s_format == Format::AAC) {
-        cfg.dec_cfg = &aac;
-        cfg.cfg_size = sizeof aac;
-    } else if (s_format == Format::TS) {
-        cfg.dec_cfg = &ts;
-        cfg.cfg_size = sizeof ts;
-    }
     esp_audio_simple_dec_handle_t dec = nullptr;
-    if (esp_audio_simple_dec_open(&cfg, &dec) != ESP_AUDIO_ERR_OK) return fail(session, "decoder unavailable");
+    // A transport stream with AAC in it is demuxed here and decoded as plain ADTS (the built-in TS decoder failed on every
+    // frame of some radios); other transport streams, once the PMT says so, go to the built-in one. Opened on the first chunk.
+    TsAudio ts_audio;
+    std::vector<uint8_t> adts;
+    bool ts_as_adts = false;
+    size_t ts_probed = 0;  // bytes seen without a PAT / PMT: past 32 KB it is not a transport stream we can read
+    const auto open_decoder = [&](Format as) {
+        esp_audio_simple_dec_cfg_t cfg = {};
+        cfg.dec_type = decoder_type(as);
+        if (as == Format::AAC) {
+            cfg.dec_cfg = &aac;
+            cfg.cfg_size = sizeof aac;
+        } else if (as == Format::TS) {
+            cfg.dec_cfg = &ts;
+            cfg.cfg_size = sizeof ts;
+        }
+        return esp_audio_simple_dec_open(&cfg, &dec) == ESP_AUDIO_ERR_OK;
+    };
+    if (s_format != Format::TS && !open_decoder(s_format)) return fail(session, "decoder unavailable");
 
     const settings::Settings conf = settings::get();
     const bool downmix = conf.channel_mode == app::ChannelMode::MonoDownmix;
@@ -736,6 +745,23 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
         esp_audio_simple_dec_raw_t raw = {};
         raw.buffer = in;
         raw.len = n;
+        if (s_format == Format::TS) {
+            if (!dec || ts_as_adts) {
+                adts.clear();
+                ts_audio.feed(in, n, adts);
+            }
+            if (!dec) {
+                ts_probed += n;
+                if (ts_audio.kind() == TsAudio::Kind::Unknown && ts_probed < 32768) continue;  // the PAT / PMT start every segment
+                ts_as_adts = ts_audio.kind() == TsAudio::Kind::Aac;  // else the built-in decoder, which says what is wrong with it
+                if (!open_decoder(ts_as_adts ? Format::AAC : Format::TS)) return fail(session, "decoder unavailable");
+            }
+            if (ts_as_adts) {
+                if (adts.empty()) continue;
+                raw.buffer = adts.data();
+                raw.len = adts.size();
+            }
+        }
         while (raw.len > 0 && s_session == session) {
             esp_audio_simple_dec_out_t out = {};
             out.buffer = pcm.data();
@@ -788,8 +814,8 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     if (total > start && info.bitrate && seekable_format())
                         s.duration_ms = uint32_t(uint64_t(total - start) * 8000 / info.bitrate);
                 });
-                ESP_LOGI(TAG, "%lu Hz, %d ch, %lu kbps", (unsigned long)info.sample_rate, info.channel,
-                         (unsigned long)(info.bitrate / 1000));
+                ESP_LOGI(TAG, "%lu Hz, %d ch, %lu kbps (%u samples a block)", (unsigned long)info.sample_rate, info.channel,
+                         (unsigned long)(info.bitrate / 1000), unsigned(out.decoded_size / (info.bits_per_sample / 8 * info.channel)));
                 if (const uint32_t resume = s_resume_ms.exchange(0); resume > 0) {
                     if (status().seekable && info.bitrate) {
                         request(Cmd::Seek, {}, resume);  // restarts the session at the right byte offset
@@ -797,6 +823,29 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     } else {
                         ESP_LOGW(TAG, "can't resume at %lu ms: not seekable", (unsigned long)resume);
                     }
+                }
+            }
+            {   // The format can change mid-stream (HLS radio stitches in ads encoded differently: mono, another rate, SBR on or
+                // off). Played on at the old rate or channel count it sounds pitched and digital: follow the decoder.
+                esp_audio_simple_dec_info_t now = {};
+                esp_audio_simple_dec_get_info(dec, &now);
+                if (now.sample_rate && now.channel && now.bits_per_sample >= 16 && now.bits_per_sample <= 32 && now.bits_per_sample % 8 == 0 &&
+                    (now.sample_rate != info.sample_rate || now.channel != info.channel || now.bits_per_sample != info.bits_per_sample)) {
+                    ESP_LOGW(TAG, "format changed: %lu Hz %d ch -> %lu Hz %d ch (%u samples a block)", (unsigned long)info.sample_rate, info.channel,
+                             (unsigned long)now.sample_rate, now.channel, unsigned(out.decoded_size / (now.bits_per_sample / 8 * now.channel)));
+                    info.sample_rate = now.sample_rate;
+                    info.channel = now.channel;
+                    info.bits_per_sample = now.bits_per_sample;
+                    if (output::start(conf.audio_output, info.sample_rate) != ESP_OK) {
+                        esp_audio_simple_dec_close(dec);
+                        return fail(session, "audio output failed");
+                    }
+                    s_out_rate = info.sample_rate;
+                    eq_rev = s_eq_rev - 1;  // the filters are tuned to the old rate
+                    edit_status([&](Status &st) {
+                        st.sample_rate = int(info.sample_rate);
+                        st.channels = info.channel;
+                    });
                 }
             }
             const int width = info.bits_per_sample / 8;  // 2, or 3 / 4 for hi-res FLAC
@@ -837,7 +886,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
             }
         }
     }
-    esp_audio_simple_dec_close(dec);
+    if (dec) esp_audio_simple_dec_close(dec);
 }
 
 void audio_task(void *)

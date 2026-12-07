@@ -217,7 +217,9 @@ void rebuild()
     const std::vector<news::FeedState> feeds = news::feeds();
     const bool marks = settings::get().news_mark_new;
     lv_obj_clean(s_list);
-    if (feeds.empty() && s_items.empty()) {
+    if (!settings::get().news_enabled && s_items.empty()) {
+        empty_state("NEWS OFF", "Turn FETCH on in CFG > News, or in the Web Console.");
+    } else if (feeds.empty() && s_items.empty()) {
         empty_state("NO FEEDS YET", "Add RSS or Atom feeds in CFG > News, or from the Web Console.");
     } else if (s_items.empty()) {
         const auto failed = std::find_if(feeds.begin(), feeds.end(), [](const news::FeedState &f) { return f.fetched && !f.ok; });

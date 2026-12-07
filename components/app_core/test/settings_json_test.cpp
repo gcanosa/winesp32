@@ -33,7 +33,8 @@ int main()
     s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", "", app::AlarmTone::Buzzer}};
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
-    s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom"}};
+    s.news_feeds = {{"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"}, {"Caf\xC3\xA9", "https://example.org/atom", false}};
+    s.news_enabled = false;
     s.news_refresh_min = 60;
     s.news_mark_new = false;
     s.news_slides = true;

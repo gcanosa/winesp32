@@ -1,5 +1,7 @@
 #include "audio_logic.h"
 
+#include <vector>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -87,7 +89,98 @@ std::string playlist_first_url(std::string_view body)
     return {};
 }
 
-std::string resolve_url(std::string_view base, std::string_view ref)
+void TsAudio::packet(const uint8_t *p, std::vector<uint8_t> &adts)
+{
+    const int pid = ((p[1] & 0x1F) << 8) | p[2];
+    const bool start = p[1] & 0x40;
+    size_t at = 4;
+    if (p[3] & 0x20) at += 1 + p[4];  // adaptation field
+    if (!(p[3] & 0x10) || at >= 188) return;  // no payload
+    if (pid == 0 && pmt_pid_ < 0) {  // PAT: the first real program's PMT
+        if (start) at += 1 + p[at];   // pointer field
+        if (at + 12 > 188 || p[at] != 0x00) return;
+        const size_t end = std::min<size_t>(at + 3 + (((p[at + 1] & 0x0F) << 8) | p[at + 2]) - 4, 188);
+        for (size_t e = at + 8; e + 4 <= end; e += 4)
+            if (p[e] || p[e + 1]) {
+                pmt_pid_ = ((p[e + 2] & 0x1F) << 8) | p[e + 3];
+                return;
+            }
+    } else if (pid == pmt_pid_ && kind_ == Kind::Unknown) {  // PMT: the first AAC stream, else it is something else
+        if (start) at += 1 + p[at];
+        if (at + 12 > 188 || p[at] != 0x02) return;
+        const size_t end = std::min<size_t>(at + 3 + (((p[at + 1] & 0x0F) << 8) | p[at + 2]) - 4, 188);
+        size_t e = at + 12 + (((p[at + 10] & 0x0F) << 8) | p[at + 11]);
+        while (e + 5 <= end && audio_pid_ < 0) {
+            if (p[e] == 0x0F) audio_pid_ = ((p[e + 1] & 0x1F) << 8) | p[e + 2];
+            e += 5 + (((p[e + 3] & 0x0F) << 8) | p[e + 4]);
+        }
+        kind_ = audio_pid_ >= 0 ? Kind::Aac : Kind::Other;
+    } else if (pid == audio_pid_ && kind_ == Kind::Aac) {
+        if (start && at + 9 <= 188 && p[at] == 0 && p[at + 1] == 0 && p[at + 2] == 1) at += 9 + p[at + 8];  // PES header
+        if (at < 188) adts.insert(adts.end(), p + at, p + 188);
+    }
+}
+
+void TsAudio::feed(const uint8_t *data, size_t size, std::vector<uint8_t> &adts)
+{
+    size_t i = 0;
+    while (i < size) {
+        if (have_ == 0) {
+            if (data[i] != 0x47) {  // lost sync: skip to the next sync byte
+                i++;
+                continue;
+            }
+            if (size - i >= 188) {
+                packet(data + i, adts);
+                i += 188;
+                continue;
+            }
+        }
+        const size_t take = std::min(size - i, 188 - have_);
+        std::memcpy(carry_ + have_, data + i, take);
+        have_ += take, i += take;
+        if (have_ == 188) packet(carry_, adts), have_ = 0;
+    }
+}
+
+namespace {
+// RFC 3986 remove_dot_segments on an absolute URL's path: "http://h/../../x/./y/../z" -> "http://h/x/z". Servers answer 400
+// to the raw form (Rock FM's HLS playlist hands out "http://host/../../../manifest/...").
+std::string without_dots(std::string url)
+{
+    const size_t scheme = url.find("://");
+    const size_t start = scheme == std::string::npos ? std::string::npos : url.find('/', scheme + 3);
+    if (start == std::string::npos) return url;
+    const size_t end = std::min(url.find_first_of("?#", start), url.size());
+    const std::string_view path = std::string_view(url).substr(start, end - start);
+    if (path.find("/.") == std::string_view::npos) return url;
+    std::vector<std::string_view> out;
+    bool dir = false;  // the result ends in a slash: the path did, or its last segment was . or ..
+    for (size_t at = 1; at <= path.size();) {
+        size_t next = path.find('/', at);
+        if (next == std::string_view::npos) next = path.size();
+        const std::string_view seg = path.substr(at, next - at);
+        dir = next == path.size() ? seg == "." || seg == ".." || seg.empty() : false;
+        if (seg == "..") {
+            if (!out.empty()) out.pop_back();
+        } else if (seg != "." && !(seg.empty() && next == path.size())) {
+            out.push_back(seg);
+        }
+        at = next + 1;
+    }
+    std::string fixed;
+    for (const std::string_view seg : out) fixed += "/" + std::string(seg);
+    if (fixed.empty() || dir) fixed += "/";
+    return url.substr(0, start) + fixed + url.substr(end);
+}
+
+std::string resolve_raw(std::string_view base, std::string_view ref);
+}  // namespace
+
+std::string resolve_url(std::string_view base, std::string_view ref) { return without_dots(resolve_raw(base, ref)); }
+
+namespace {
+std::string resolve_raw(std::string_view base, std::string_view ref)
 {
     if (ref.find("://") != std::string_view::npos) return std::string(ref);
     const size_t scheme = base.find("://");
@@ -100,6 +193,7 @@ std::string resolve_url(std::string_view base, std::string_view ref)
     const std::string_view path = base.substr(0, base.find_first_of("?#"));
     return std::string(path.substr(0, path.rfind('/') + 1)) + std::string(ref);
 }
+}  // namespace
 
 namespace {
 // Value of KEY in an attribute list (`#TAG:A=1,KEY="v",...`), quotes removed; "" if absent.

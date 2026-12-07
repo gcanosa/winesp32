@@ -27,13 +27,15 @@ struct FeedState {
     bool ok = false;
     std::string error;
     int items = 0;         // items in the last good download
+    bool enabled = true;   // settings.news_feeds[i].enabled
 };
 
 void init();
 uint32_t revision();               // bumps whenever items() or feeds() change
 std::vector<Item> items();         // newest first
 std::vector<FeedState> feeds();    // settings.news_feeds in order, with their last fetch result
-void refresh();                    // fetch every feed now, in the background
+void refresh();                    // fetch every enabled feed now, in the background (nothing while settings.news_enabled is off)
+void set_feed_enabled(int index, bool on);  // a disabled feed is not fetched and its headlines go at the next fetch
 // Blocking: call from a net job. Downloads url to check it is a feed, then adds it, named by its own title.
 bool add_feed(const std::string &url, std::string *error);
 void remove_feed(int index);

@@ -277,6 +277,11 @@ int index_of(std::initializer_list<int> values, int v, int fallback)
 void tab_news(const settings::Settings &s)
 {
     static constexpr int MINUTES[] = {15, 30, 60, 120}, COUNTS[] = {20, 30, 50};
+    check(row("FETCH"), s.news_enabled, [](bool on) {
+        set([on](settings::Settings &s) { s.news_enabled = on; });
+        if (on) news::refresh();
+        news_rebuild();
+    });
     lv_obj_t *every = row("REFRESH");
     seg(every, {"15", "30", "60", "120"}, index_of({15, 30, 60, 120}, s.news_refresh_min, 1),
         [](int i) { set([i](settings::Settings &s) { s.news_refresh_min = MINUTES[i]; }); });
@@ -295,12 +300,17 @@ void tab_news(const settings::Settings &s)
     for (int i = 0; i < int(feeds.size()); i++) {
         const news::FeedState &f = feeds[i];
         lv_obj_t *r = row(i == 0 ? "FEEDS" : "");
+        checkbox(r, f.enabled, [](bool) {});  // the handler needs the feed's index: added below
+        lv_obj_add_event_cb(lv_obj_get_child(r, lv_obj_get_child_count(r) - 1), [](lv_event_t *e) {
+            news::set_feed_enabled(int(uintptr_t(lv_event_get_user_data(e))), lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED));
+        }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(uintptr_t(i)));
         lv_obj_t *name = pill(r, nullptr);
         lv_label_set_text(name, f.name.c_str());
         lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-        lv_obj_set_width(name, 170);
+        lv_obj_set_width(name, 150);
         lv_obj_t *st = label(r, "", f.ok ? GREEN : f.fetched ? AMBER : LABEL, FONT_SMALL);
-        if (f.ok) lv_label_set_text_fmt(st, LV_SYMBOL_OK " %d", f.items);
+        if (!f.enabled) lv_label_set_text(st, "--");
+        else if (f.ok) lv_label_set_text_fmt(st, LV_SYMBOL_OK " %d", f.items);
         else lv_label_set_text(st, f.fetched ? f.error.c_str() : "--");
         lv_label_set_long_mode(st, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_width(st, 90);

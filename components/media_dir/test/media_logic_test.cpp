@@ -41,6 +41,29 @@ void test_cover()
     assert(parse_cover(json, "Some Jingle").empty() && parse_cover("garbage", "x").empty());
     assert(cover_sized("https://x.mzstatic.com/b/100x100bb.jpg", 320) == "https://x.mzstatic.com/b/320x320bb.jpg");
     assert(cover_sized("https://other.com/cover.jpg", 320) == "https://other.com/cover.jpg");
+    // Deezer: the second source for songs; its covers come in any size
+    assert(cover_sized("https://cdn-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg", 320) ==
+           "https://cdn-images.dzcdn.net/images/cover/abc/320x320-000000-80-0-0.jpg");
+    assert(deezer_search_url("Daft Punk One More Time") == std::string(app::DEEZER_SEARCH_URL) + "?limit=5&q=Daft%20Punk%20One%20More%20Time");
+    const char *dz = R"({"data":[{"id":1,"title":"Other","artist":{"id":9,"name":"Somebody Else"},"album":{"title":"X","cover_big":"https://cdn/x/500x500-1.jpg"}},
+        {"id":2,"title":"One More Time","artist":{"id":3,"name":"Daft Punk"},"album":{"title":"Discovery","cover_big":"https://cdn-images.dzcdn.net/i/c/d/500x500-000000-80-0-0.jpg"}}],"total":2})";
+    assert(parse_deezer_cover(dz, "daft punk one more time", 320) == "https://cdn-images.dzcdn.net/i/c/d/320x320-000000-80-0-0.jpg");
+    assert(parse_deezer_cover(dz, "some jingle", 320).empty() && parse_deezer_cover("{}", "x", 320).empty());
+    // station logos: kept short and as plain http(s) URLs
+    assert(clean_logo("https://x.org/l.png") == "https://x.org/l.png" && clean_logo("").empty());
+    assert(clean_logo("ftp://x.org/l.png").empty() && clean_logo("https://x.org/a b.png").empty() && clean_logo("javascript:alert(1)").empty());
+    assert(clean_logo("https://x.org/" + std::string(300, 'a')).empty());
+    assert(radio_by_url_url("http://a/b?c=d") == std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=http%3A%2F%2Fa%2Fb%3Fc%3Dd");
+    const char *rb = R"([{"name":"A","favicon":""},{"name":"B","favicon":"x y"},{"name":"C","favicon":"http://i/logo.png"},{"name":"D","favicon":"http://i/other.png"}])";
+    assert(parse_radio_logo(rb) == "http://i/logo.png" && parse_radio_logo("[]").empty() && parse_radio_logo("oops").empty());
+    {  // the logo travels with the station: radio-browser search -> JSON -> M3U
+        const auto found = parse_radio_search(R"([{"name":"Q104.3","url_resolved":"http://s/q","codec":"AAC","tags":"rock","countrycode":"US","favicon":"https://i/q.png"},
+            {"name":"NoLogo","url_resolved":"http://s/n","codec":"MP3","favicon":"not a url"}])");
+        assert(found.size() == 2 && found[0].logo == "https://i/q.png" && found[1].logo.empty());
+        assert(stations_from_json(stations_to_json(found).c_str()) == found);
+        const auto back = from_m3u(to_m3u(found));
+        assert(back.size() == 2 && back[0].logo == "https://i/q.png" && back[1].logo.empty());
+    }
     assert(cover_search_url("a b", true).find("entity=podcast&limit=25&term=a%20b") != std::string::npos);
     assert(cover_search_url("a b", false).find("entity=song&limit=5&term=a%20b") != std::string::npos);
     assert(split_title("Artist - Song - Live") == std::make_pair(std::string("Artist"), std::string("Song - Live")));

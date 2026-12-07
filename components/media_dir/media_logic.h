@@ -102,7 +102,15 @@ std::string search_url(Directory dir, const std::string &query);  // without aut
 // parts ("", whole) when there is no " - ".
 std::string cover_search_url(const std::string &term, bool podcast);
 std::string parse_cover(const char *json, std::string_view term);
-std::string cover_sized(std::string_view url, int px);
+std::string cover_sized(std::string_view url, int px);  // iTunes and Deezer artwork URLs (Deezer serves any size)
+// Deezer (no key) as the second source for songs: the search URL, and the cover (px x px) of the first result whose artist
+// is in the term, "" if none.
+std::string clean_logo(std::string url);  // a logo URL as kept in the list: http(s), no spaces, at most app::LOGO_URL_MAX, else ""
+std::string deezer_search_url(const std::string &term);
+std::string parse_deezer_cover(const char *json, std::string_view term, int px);
+// radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".
+std::string radio_by_url_url(const std::string &stream_url);
+std::string parse_radio_logo(const char *json);
 std::pair<std::string, std::string> split_title(std::string_view text);
 
 // radio-browser.info: station query URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by

@@ -31,6 +31,12 @@ bool is_stream_url(std::string_view u)
     return false;
 }
 
+std::string clean_logo(std::string url)
+{
+    const auto it = std::find_if(url.begin(), url.end(), [](unsigned char c) { return c <= ' ' || c == 0x7F || c == '"'; });
+    return is_stream_url(url) && url.size() <= app::LOGO_URL_MAX && it == url.end() ? url : "";
+}
+
 std::string compose_accents(std::string_view text)
 {
     struct Mark {
@@ -236,6 +242,7 @@ std::string stations_to_json(const std::vector<Station> &list)
         cJSON_AddStringToObject(o, "country", s.country.c_str());
         cJSON_AddBoolToObject(o, "favorite", s.favorite);
         if (s.temp) cJSON_AddBoolToObject(o, "temp", true);
+        if (!s.logo.empty()) cJSON_AddStringToObject(o, "logo", s.logo.c_str());
         cJSON_AddItemToArray(arr, o);
     }
     return print(root);
@@ -251,7 +258,7 @@ std::vector<Station> stations_from_json(const char *json)
     {
         Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
                   cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
-                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0};
+                  cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0, clean_logo(str(o, "logo"))};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
         out.push_back(std::move(s));
@@ -449,6 +456,7 @@ std::string to_m3u(const std::vector<Station> &list)
     for (const Station &s : list) {
         out += "#EXTINF:-1";
         if (!s.genre.empty()) out += " group-title=\"" + s.genre + "\"";
+        if (!s.logo.empty() && s.logo.find('"') == std::string::npos) out += " tvg-logo=\"" + s.logo + "\"";
         out += "," + s.name + "\n" + s.url + "\n";
     }
     return out;
@@ -457,7 +465,7 @@ std::string to_m3u(const std::vector<Station> &list)
 std::vector<Station> from_m3u(std::string_view text)
 {
     std::vector<Station> out;
-    std::string name, genre;
+    std::string name, genre, logo;
     while (!text.empty()) {
         const size_t eol = text.find_first_of("\r\n");
         const std::string_view line = trim(text.substr(0, eol));
@@ -465,11 +473,14 @@ std::vector<Station> from_m3u(std::string_view text)
         if (iequals_prefix(line, "#EXTINF:")) {
             const size_t comma = line.rfind(',');  // attribute values may contain commas, the title follows the last
             name = comma == std::string_view::npos ? "" : std::string(trim(line.substr(comma + 1)));
-            genre = std::string(tag_attr(std::string("<x ") + std::string(line.substr(0, comma)) + ">", "x", "group-title"));
+            const std::string attrs = std::string("<x ") + std::string(line.substr(0, comma)) + ">";
+            genre = std::string(tag_attr(attrs, "x", "group-title"));
+            logo = clean_logo(std::string(tag_attr(attrs, "x", "tvg-logo")));
         } else if (!line.empty() && line[0] != '#') {
-            if (line.find("://") != std::string_view::npos) out.push_back({name.empty() ? std::string(line) : name, std::string(line), genre, "", false});
+            if (line.find("://") != std::string_view::npos) out.push_back({name.empty() ? std::string(line) : name, std::string(line), genre, "", false, false, logo});
             name.clear();
             genre.clear();
+            logo.clear();
         }
     }
     return out;
@@ -689,12 +700,13 @@ std::string lower(std::string_view s)
 
 // One result at a time: cJSON allocates a node per field from internal RAM, and a whole 25-result answer (40 KB) took the board
 // down to 16 free bytes. Each object is cut out of the text (braces counted outside strings) and parsed alone, a few KB at most.
-std::string parse_cover(const char *json, std::string_view term)
+// `key` names the array ("results"), or null for an answer that is the array. fn(object) returns true to stop.
+namespace {
+template <typename F> void each_result(std::string_view body, const char *key, F fn)
 {
-    const std::string_view body = json ? json : "";
-    size_t i = body.find("\"results\"");
-    if (i == std::string_view::npos || (i = body.find('[', i)) == std::string_view::npos) return "";
-    const std::string t = lower(term);
+    size_t i = 0;
+    if (key && (i = body.find(std::string("\"") + key + "\"")) == std::string_view::npos) return;
+    if ((i = body.find('[', i)) == std::string_view::npos) return;
     while ((i = body.find('{', i)) != std::string_view::npos) {
         size_t j = i;
         int depth = 0;
@@ -711,19 +723,57 @@ std::string parse_cover(const char *json, std::string_view term)
         if (j >= body.size()) break;  // cut off mid-object
         const Json o = parse(std::string(body.substr(i, j - i + 1)).c_str());
         i = j + 1;
-        const std::string art = str(o.get(), "artworkUrl100");
-        for (const char *key : {"artistName", "collectionName"}) {
-            const std::string name = lower(str(o.get(), key));
-            if (!art.empty() && name.size() >= 2 && (t.find(name) != std::string::npos || name.find(t) != std::string::npos)) return art;
-        }
+        if (fn(o.get())) return;
     }
-    return "";
+}
+
+// An artist or show name that is in the search term (or the term in it): so a jingle never gets a stranger's cover.
+bool name_in(std::string_view name, const std::string &term_lower)
+{
+    const std::string n = lower(name);
+    return n.size() >= 2 && (term_lower.find(n) != std::string::npos || n.find(term_lower) != std::string::npos);
+}
+}  // namespace
+
+std::string parse_cover(const char *json, std::string_view term)
+{
+    const std::string t = lower(term);
+    std::string art;
+    each_result(json ? json : "", "results", [&](const cJSON *o) {
+        for (const char *key : {"artistName", "collectionName"})
+            if (const std::string a = str(o, "artworkUrl100"); !a.empty() && name_in(str(o, key), t)) return !(art = a).empty();
+        return false;
+    });
+    return art;
+}
+
+std::string deezer_search_url(const std::string &term) { return std::string(app::DEEZER_SEARCH_URL) + "?limit=5&q=" + encode(term); }
+
+std::string parse_deezer_cover(const char *json, std::string_view term, int px)
+{
+    const std::string t = lower(term);
+    std::string art;
+    each_result(json ? json : "", "data", [&](const cJSON *o) {
+        const std::string a = str(cJSON_GetObjectItemCaseSensitive(o, "album"), "cover_big");
+        return !a.empty() && name_in(str(cJSON_GetObjectItemCaseSensitive(o, "artist"), "name"), t) && !(art = a).empty();
+    });
+    return art.empty() ? art : cover_sized(art, px);
+}
+
+std::string radio_by_url_url(const std::string &stream_url) { return std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=" + encode(stream_url); }
+
+std::string parse_radio_logo(const char *json)
+{
+    std::string logo;
+    each_result(json ? json : "", nullptr, [&](const cJSON *o) { return !(logo = clean_logo(str(o, "favicon"))).empty(); });
+    return logo;
 }
 
 std::string cover_sized(std::string_view url, int px)
 {
     const size_t slash = url.rfind('/');  // ".../100x100bb.jpg": the last segment starts with the size
-    if (slash == std::string_view::npos || url.find("mzstatic.com") == std::string_view::npos) return std::string(url);
+    if (slash == std::string_view::npos || (url.find("mzstatic.com") == std::string_view::npos && url.find("dzcdn.net") == std::string_view::npos))
+        return std::string(url);
     size_t i = slash + 1;
     const auto digits = [&] { const size_t from = i; while (i < url.size() && std::isdigit((unsigned char)url[i])) i++; return i > from; };
     if (!digits() || i >= url.size() || url[i++] != 'x' || !digits()) return std::string(url);
@@ -781,7 +831,7 @@ std::vector<Station> parse_radio_search(const char *json)
         const bool hls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "hls")) ||
                          cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "hls")) == 1;
         if (!hls && codec != "MP3" && codec != "AAC" && codec != "AAC+") continue;
-        Station s{str(o, "name"), str(o, "url_resolved"), str(o, "tags"), str(o, "countrycode"), false};
+        Station s{str(o, "name"), str(o, "url_resolved"), str(o, "tags"), str(o, "countrycode"), false, false, clean_logo(str(o, "favicon"))};
         if (s.url.empty()) s.url = str(o, "url");
         if (s.url.empty() || std::any_of(out.begin(), out.end(), [&](const Station &x) { return x.url == s.url; })) continue;
         s.genre = s.genre.substr(0, s.genre.find(','));  // first tag
