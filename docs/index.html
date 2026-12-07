@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WinESP32: ESP32-S3 internet radio, podcast player, weather station and clock (open source)</title>
+<meta name="description" content="Open-source ESP32 internet radio and podcast player firmware with a retro 90s desktop music player skin: MP3, AAC, FLAC and HLS web radio streaming, podcasts, weather, news, alarm clock, 10-band EQ and a Web Console. Free prebuilt firmware for the ESP32-S3 ES3C40P 4-inch touch display.">
+<meta name="keywords" content="ESP32 internet radio, ESP32-S3 web radio, ESP32 radio player, ESP32 music player, ESP32 podcast player, ESP32 weather station, ESP32 alarm clock, retro music player, 90s skin, LVGL, ESP-IDF, ES3C40P, ST7796, ES8311, MP3 AAC FLAC HLS streaming, open source firmware">
+<meta name="author" content="Gerardo Canosa">
+<meta name="robots" content="index, follow">
+<meta name="theme-color" content="#1E1E2E">
+<link rel="canonical" href="https://gcanosa.github.io/winesp32/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WinESP32">
+<meta property="og:url" content="https://gcanosa.github.io/winesp32/">
+<meta property="og:title" content="WinESP32: ESP32-S3 internet radio with a retro 90s player skin">
+<meta property="og:description" content="Open-source web radio, podcast player, weather, news and alarm clock for the ESP32-S3. Touch screen, rotary knob, Web Console, prebuilt firmware.">
+<meta property="og:image" content="https://gcanosa.github.io/winesp32/screenshots/player.png">
+<meta property="og:image:width" content="480">
+<meta property="og:image:height" content="320">
+<meta property="og:image:alt" content="WinESP32 player screen: spectrum analyzer, station title, volume and playlist">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "WinESP32",
+  "description": "Open-source internet radio, podcast player, weather station, news reader and alarm clock firmware for the ESP32-S3, with a retro 90s desktop music player look.",
+  "url": "https://gcanosa.github.io/winesp32/",
+  "image": "https://gcanosa.github.io/winesp32/logo.png",
+  "screenshot": ["https://gcanosa.github.io/winesp32/screenshots/player.png", "https://gcanosa.github.io/winesp32/screenshots/weather.png", "https://gcanosa.github.io/winesp32/screenshots/clock-nixie.png"],
+  "applicationCategory": "MultimediaApplication",
+  "applicationSubCategory": "Internet radio",
+  "operatingSystem": "ESP32-S3 (ESP-IDF firmware)",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "downloadUrl": "https://github.com/gcanosa/winesp32/releases/latest",
+  "codeRepository": "https://github.com/gcanosa/winesp32",
+  "author": { "@type": "Person", "name": "Gerardo Canosa" },
+  "keywords": "ESP32 internet radio, web radio, podcast player, weather station, alarm clock, LVGL, ESP-IDF"
+}
+</script>
+<style>
+:root {
+  --bg: #1E1E2E; --chassis: #29293D; --panel: #0A0A12; --text: #B8C0D0; --head: #E8E8F4;
+  --green: #00FF41; --amber: #FFB000; --link: #7FB2FF;
+  --hi: #5A5A7A; --lo: #101018; --edge: #06060A;
+  --btn-hi: #7A7AA0; --btn-top: #4A4A66; --btn-bot: #2A2A40; --btn-lo: #191926;
+  --grip-hi: #C8A850; --grip-lo: #3A301C; --sel: #000080;
+  --mono: "Lucida Console", Consolas, "DejaVu Sans Mono", ui-monospace, monospace;
+  --sans: Tahoma, Verdana, "DejaVu Sans", system-ui, sans-serif;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #B4B4C2; --chassis: #D2D2DC; --panel: #F6F6F0; --text: #22222E; --head: #0A0A14;
+  --green: #006B1C; --amber: #8A5A00; --link: #0033AA;
+  --hi: #FFFFFF; --lo: #6E6E82; --edge: #303040;
+  --btn-hi: #FFFFFF; --btn-top: #E6E6EE; --btn-bot: #B8B8C8; --btn-lo: #7A7A8C;
+  --grip-hi: #9A7A28; --grip-lo: #E8DCB0;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 var(--sans); }
+a { color: var(--link); }
+code, pre, kbd { font-family: var(--mono); font-size: 12.5px; }
+pre { margin: 8px 0; padding: 10px 12px; overflow-x: auto; color: var(--green); }
+p code, li code, td code { color: var(--amber); }
+h2, h3 { color: var(--head); }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; margin: 18px 0 6px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 16px; }
+
+/* bevels */
+.raised { background: var(--chassis); border: 1px solid; border-color: var(--hi) var(--lo) var(--lo) var(--hi); }
+.sunken { background: var(--panel); border: 1px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); }
+
+/* window: black edge, raised bevel, title bar with gold ridges */
+.win { margin: 0 0 18px; border: 1px solid var(--edge); background: var(--chassis);
+  box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo); padding: 3px; }
+.bar { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 4px; margin-bottom: 3px;
+  background: linear-gradient(var(--btn-top), var(--btn-bot)); border-bottom: 1px solid var(--edge); }
+.bar h2 { margin: 0; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; }
+.bar::before, .bar::after { content: ""; flex: 1; height: 7px;
+  background: repeating-linear-gradient(var(--grip-hi) 0 1px, var(--grip-lo) 1px 2px); }
+section { scroll-margin-top: 44px; }
+.body { padding: 10px 14px 14px; }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; color: var(--head); text-decoration: none;
+  font: bold 12px var(--sans); letter-spacing: 1px; text-transform: uppercase; cursor: pointer;
+  border: 1px solid var(--edge); background: linear-gradient(var(--btn-top), var(--btn-bot));
+  box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo); }
+.btn:active { box-shadow: inset 1px 1px 0 var(--btn-lo), inset -1px -1px 0 var(--btn-hi); }
+.btn.go { color: var(--green); }
+.btn small { font-weight: normal; letter-spacing: 0; text-transform: none; opacity: .75; }
+
+/* header */
+header .wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+header img { width: 132px; height: 132px; }
+header h1 { margin: 0; font-size: 30px; letter-spacing: 3px; color: var(--head); }
+header .tag { margin: 2px 0 10px; }
+.lcd { display: inline-block; padding: 4px 10px; font: 13px var(--mono); color: var(--green); }
+.lcd b { color: var(--amber); font-weight: normal; }
+.grow { flex: 1; min-width: 260px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+nav { position: sticky; top: 0; z-index: 5; border-top: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
+nav .wrap { display: flex; gap: 4px; flex-wrap: wrap; padding: 5px 16px; }
+nav a { padding: 3px 9px; font: bold 11px var(--sans); letter-spacing: 1px; text-transform: uppercase; text-decoration: none; color: var(--text); }
+nav a:hover { background: var(--sel); color: #fff; }
+#theme { margin-left: auto; padding: 2px 10px; }
+
+/* gallery */
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+figure { margin: 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--edge); }
+figcaption { font-size: 12px; margin-top: 4px; }
+figcaption b { color: var(--head); }
+
+/* features */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 4px 24px; }
+ul { margin: 4px 0; padding-left: 18px; }
+li { margin: 2px 0; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--lo); vertical-align: top; }
+th { color: var(--head); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+td.m, td code { font-family: var(--mono); }
+.tbl { overflow-x: auto; padding: 2px; }
+.ok { color: var(--green); } .warn { color: var(--amber); }
+
+/* changelog */
+.ver { display: flex; gap: 10px; align-items: baseline; margin-top: 14px; }
+.ver h3 { margin: 0; font-family: var(--mono); font-size: 15px; letter-spacing: 0; color: var(--green); text-transform: none; }
+.ver span { font: 12px var(--mono); }
+figure img { cursor: zoom-in; }
+#zoom { outline: none; padding: 3px; border: 1px solid var(--edge); background: var(--chassis); max-width: 98vw; max-height: 98vh; }
+#zoom::backdrop { background: rgba(0, 0, 0, .8); }
+#zoom img { display: block; width: 960px; max-width: calc(98vw - 8px); max-height: calc(98vh - 40px); object-fit: contain; image-rendering: pixelated; cursor: zoom-out; }
+#zoom p { margin: 4px 6px 2px; font-size: 12px; }
+footer { text-align: center; font-size: 12px; padding: 18px 16px 30px; }
+@media (max-width: 560px) { header img { width: 96px; height: 96px; } header h1 { font-size: 24px; } }
+</style>
+<script>
+  // theme: saved choice, else the OS preference
+  (function () {
+    var t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+
+<header class="raised">
+  <div class="wrap">
+    <img src="logo.png" alt="WinESP32 logo" width="132" height="132">
+    <div class="grow">
+      <h1>WINESP32</h1>
+      <p class="tag">Open-source <b>ESP32 internet radio</b> and <b>podcast player</b> firmware, with weather, news and an alarm clock,
+        in a retro 90s desktop music player skin. Touch screen, rotary knob and a browser Web Console. Free prebuilt firmware, MIT license.</p>
+      <div class="lcd sunken">LATEST&nbsp;<b id="latest">see releases</b>&nbsp; TARGET&nbsp;<b>ESP32-S3 N16R8</b>&nbsp; LCD&nbsp;<b>480×320</b></div>
+      <div class="row">
+        <a class="btn go" id="dl-full" href="https://github.com/gcanosa/winesp32/releases/latest">▼ Download firmware</a>
+        <a class="btn" href="#flash">Flash guide</a>
+        <a class="btn" href="https://github.com/gcanosa/winesp32">Source on GitHub</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="raised">
+  <div class="wrap">
+    <a href="#screens">Screens</a><a href="#features">Features</a><a href="#hardware">Hardware</a>
+    <a href="#download">Download</a><a href="#flash">Flash</a><a href="#changelog">Changelog</a><a href="#faq">FAQ</a><a href="#build">Build</a>
+    <button class="btn" id="theme" type="button" title="Dark / light">◐ Theme</button>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<section class="win" id="screens">
+  <div class="bar"><h2>Screens</h2></div>
+  <div class="body">
+    <p>Captured from a running board with <code>GET /api/screenshot</code>; clock skins rendered from the firmware's own drawing code.</p>
+    <div class="shots">
+      <figure><img src="screenshots/player.png" alt="Player" loading="lazy" width="480" height="320"><figcaption><b>Player</b>: spectrum, scrolling title, bitrate, volume, quick playlist</figcaption></figure>
+      <figure><img src="screenshots/eq.png" alt="Equalizer" loading="lazy" width="480" height="320"><figcaption><b>10-band EQ</b>: built-in and custom presets</figcaption></figure>
+      <figure><img src="screenshots/playlist.png" alt="Playlist" loading="lazy" width="480" height="320"><figcaption><b>Playlist</b>: stations, podcasts, radio directory, SD music</figcaption></figure>
+      <figure><img src="screenshots/podcasts.png" alt="Podcasts" loading="lazy" width="480" height="320"><figcaption><b>Podcasts</b>: subscriptions with resume positions</figcaption></figure>
+      <figure><img src="screenshots/weather.png" alt="Weather" loading="lazy" width="480" height="320"><figcaption><b>Weather</b>: Open-Meteo, Home plus 3 cities</figcaption></figure>
+      <figure><img src="screenshots/news.png" alt="News" loading="lazy" width="480" height="320"><figcaption><b>News</b>: your RSS / Atom feeds, merged by date</figcaption></figure>
+      <figure><img src="screenshots/saver-cover.png" alt="Cover art screensaver" loading="lazy" width="480" height="320"><figcaption><b>Cover art saver</b>: tinted from the album or show art</figcaption></figure>
+      <figure><img src="screenshots/saver-vu.png" alt="VU meter screensaver" loading="lazy" width="480" height="320"><figcaption><b>VU saver</b>: the visualizer full screen</figcaption></figure>
+      <figure><img src="screenshots/saver-nasa.png" alt="NASA image screensaver" loading="lazy" width="480" height="320"><figcaption><b>NASA Image of the Day</b> slideshow</figcaption></figure>
+      <figure><img src="screenshots/saver-pipes.png" alt="Pipes screensaver" loading="lazy" width="480" height="320"><figcaption><b>Pipes</b>: one of four PC-style savers</figcaption></figure>
+      <figure><img src="screenshots/saver-maze.png" alt="Maze screensaver" loading="lazy" width="480" height="320"><figcaption><b>3D maze</b></figcaption></figure>
+      <figure><img src="screenshots/saver-matrix.png" alt="Code rain screensaver" loading="lazy" width="480" height="320"><figcaption><b>Code rain</b>, with the playing title</figcaption></figure>
+      <figure><img src="screenshots/clock-led.png" alt="RGB LED clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: RGB LED</figcaption></figure>
+      <figure><img src="screenshots/clock-nixie.png" alt="Nixie clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: Nixie tubes</figcaption></figure>
+      <figure><img src="screenshots/clock-flip.png" alt="Flip clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: flip cards</figcaption></figure>
+      <figure><img src="screenshots/clock-lcd.png" alt="LCD clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: grey LCD</figcaption></figure>
+      <figure><img src="screenshots/clock-weather.png" alt="Weather station clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: weather station, 3-day forecast</figcaption></figure>
+      <figure><img src="screenshots/clock-analog.png" alt="Analog clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: analog dial and calendar</figcaption></figure>
+      <figure><img src="screenshots/clock-ticker.png" alt="News ticker clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: LED news ticker with exchange rates</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="win" id="features">
+  <div class="bar"><h2>Features</h2></div>
+  <div class="body cols">
+    <div>
+      <h3>Audio</h3>
+      <ul>
+        <li>MP3, AAC / AAC+, OGG, FLAC streams over HTTP(S), with redirects</li>
+        <li><code>.m3u</code> / <code>.pls</code> playlists, HLS <code>.m3u8</code> (packed AAC or MPEG-TS), ICY titles</li>
+        <li>10-band graphic EQ, built-in and custom presets</li>
+        <li>Spectrum, scope and needle VU visualizers</li>
+        <li>Onboard ES8311 codec + speaker amp, or external I2S DAC</li>
+        <li>Sleep timer with fade-out, deep sleep with tap / knob wake</li>
+      </ul>
+      <h3>Sources</h3>
+      <ul>
+        <li>Stations with favorites, logos, offline detection</li>
+        <li>Radio directory (radio-browser.info): popular, trending, genres, country</li>
+        <li>Podcasts: iTunes, Podcast Index, Fyyd or any RSS URL; resume and history</li>
+        <li>Music from the microSD card: folders, loop / repeat / shuffle, queue</li>
+        <li>Playlists mixing streams and card files</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Dashboard</h3>
+      <ul>
+        <li>Weather: Open-Meteo, Home located by IP, plus 3 cities</li>
+        <li>News: up to 8 RSS / Atom feeds, deduplicated, QR code to open a story on a phone</li>
+        <li>Clock: seven skins, up to 8 alarms (station or tone), snooze, timer, reminders</li>
+        <li>NTP time, time zone from the Home city or any POSIX TZ</li>
+        <li>Screensavers: weather, clock, tour, cover art, VU, NASA, pipes, maze, stars, code rain</li>
+        <li>4-digit screen PIN lock</li>
+        <li>English and Spanish; accented Latin text</li>
+      </ul>
+      <h3>System</h3>
+      <ul>
+        <li>Web Console on port 80: player, station editor, podcasts, weather, news, alarms, settings; installable on a phone home screen</li>
+        <li>Admin and user logins</li>
+        <li>Internet update from GitHub releases, or upload a <code>.bin</code>; automatic rollback if the new image fails</li>
+        <li>Wi-Fi setup on the screen, or a <code>WINESP-SETUP</code> access point</li>
+        <li>Data on the microSD card, hot-pluggable, with internal flash as fallback</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="win" id="hardware">
+  <div class="bar"><h2>Hardware</h2></div>
+  <div class="body">
+    <p>Built for the <a href="https://www.lcdwiki.com/4.0inch_ESP32-S3_Display">LCDwiki ES3C40P</a> 4.0" ESP32-S3 display board.
+      Everything else is optional.</p>
+    <div class="tbl sunken"><table>
+      <tr><th>Part</th><th>Spec</th><th>Status</th></tr>
+      <tr><td>MCU</td><td>ESP32-S3-N16R8: 16 MB flash, 8 MB octal PSRAM, Wi-Fi 2.4 GHz</td><td class="ok">required</td></tr>
+      <tr><td>Display</td><td>4.0" 480 × 320 ST7796S, SPI</td><td class="ok">onboard</td></tr>
+      <tr><td>Touch</td><td>FT6336 capacitive, I2C 0x38</td><td class="ok">onboard</td></tr>
+      <tr><td>Audio</td><td>ES8311 codec (I2S + MCLK) and speaker amp</td><td class="ok">onboard</td></tr>
+      <tr><td>Storage</td><td>microSD, SDMMC 4-bit, FAT32</td><td class="warn">optional</td></tr>
+      <tr><td>Knob</td><td>Rotary encoder with push switch (EC11 or similar)</td><td class="warn">optional</td></tr>
+      <tr><td>External DAC</td><td>MAX98357A or PCM5102A on I2S, chosen in settings</td><td class="warn">optional</td></tr>
+      <tr><td>Power</td><td>5 V over USB; battery level not read yet</td><td class="ok">required</td></tr>
+    </table></div>
+
+    <h3>Pinout</h3>
+    <div class="tbl sunken"><table>
+      <tr><th>Function</th><th>GPIO</th><th>Notes</th></tr>
+      <tr><td>LCD SPI</td><td class="m">CS 10 · DC 46 · SCLK 12 · MOSI 11 · MISO 13 · BL 45</td><td>Reset tied to EN</td></tr>
+      <tr><td>I2C</td><td class="m">SDA 16 · SCL 15</td><td>Shared: touch, codec, header</td></tr>
+      <tr><td>Touch</td><td class="m">RST 18 · INT 17</td><td></td></tr>
+      <tr><td>SD card</td><td class="m">CLK 38 · CMD 40 · D0 39 · D1 41 · D2 48 · D3 47</td><td></td></tr>
+      <tr><td>Onboard I2S</td><td class="m">MCLK 4 · BCLK 5 · LRC 7 · DOUT 8 · DIN 6</td><td>Amp enable IO1, active low</td></tr>
+      <tr><td>External I2S</td><td class="m">BCLK 21 · LRC 43 · DOUT 44</td><td>Uses the UART0 header pins</td></tr>
+      <tr><td>Encoder</td><td class="m">CLK 2 · DT 3 · SW 14</td><td>Switch to GND</td></tr>
+      <tr><td>Other</td><td class="m">RGB LED 42 · BOOT 0 · BAT ADC 9</td><td>Console on native USB</td></tr>
+    </table></div>
+    <p>Other ESP32-S3 boards need 8 MB PSRAM, 16 MB flash and a 480 × 320 panel; port them by editing
+      <code>include/board_config.h</code>, where every pin and bus lives. Other ESP32 families are not supported.</p>
+  </div>
+</section>
+
+<section class="win" id="download">
+  <div class="bar"><h2>Download</h2></div>
+  <div class="body">
+    <p>Release images are built by GitHub Actions from a clean checkout: no Wi-Fi, no keys, no personal data.</p>
+    <div class="tbl sunken"><table>
+      <thead><tr><th>Version</th><th>Date</th><th>Files</th></tr></thead>
+      <tbody id="rel"><tr><td colspan="3">Loading… or open the <a href="https://github.com/gcanosa/winesp32/releases">releases page</a>.</td></tr></tbody>
+    </table></div>
+    <p><code>winesp32-full.bin</code>: complete image (bootloader, partition table, app) for a first flash at offset <code>0x0</code>.<br>
+      <code>winesp32.bin</code>: app only, for updates from the Web Console.</p>
+  </div>
+</section>
+
+<section class="win" id="flash">
+  <div class="bar"><h2>Flash</h2></div>
+  <div class="body">
+    <h3>First time, from the browser</h3>
+    <ol>
+      <li>Plug the board into the native USB port (the ESP32-S3's own USB, which also carries the log).</li>
+      <li>Open Espressif's <a href="https://espressif.github.io/esptool-js/">esptool-js</a> in Chrome or Edge, click <b>Connect</b> and pick the port.
+        If it won't connect, hold BOOT while you press RESET.</li>
+      <li>Set the address to <code>0x0</code>, choose <code>winesp32-full.bin</code> and click <b>Program</b>.</li>
+      <li>Press RESET. Pick your Wi-Fi network on the screen, then open <code>http://&lt;ip&gt;/</code> for the Web Console.</li>
+    </ol>
+    <h3>First time, from a terminal</h3>
+<pre class="sunken">pip install esptool
+esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 winesp32-full.bin</pre>
+    <h3>Updates</h3>
+    <p>Web Console → System → Firmware: check for a new release and install it over the internet, or upload <code>winesp32.bin</code>.
+      Playback stops, the image goes to the other slot and the board reboots. If the new firmware doesn't come up on Wi-Fi within
+      60 s, the previous one boots again. Settings and stations are kept.</p>
+  </div>
+</section>
+
+<section class="win" id="changelog">
+  <div class="bar"><h2>Changelog</h2></div>
+  <div class="body">
+    <div class="ver"><h3>v1.3.0</h3><span>2026-12-07</span></div>
+    <ul>
+      <li>Screen PIN lock: 4-digit keypad over the screensaver, 3 wrong tries lock it for 10 s</li>
+      <li>Station logos and Deezer covers; scope trace on the Cover art saver</li>
+      <li>HLS radios in MPEG-TS play through a new demuxer (BBC, Power POP)</li>
+      <li>Sleep timer and power off: minutes or a time, fade-out, deep sleep with tap / knob wake</li>
+      <li>Metallic chassis look, custom EQ presets</li>
+      <li>Web Console installable as a phone app; News card on / off</li>
+      <li>Hardware fixes: Wi-Fi reconnect reason on screen, city names fit, memory and redirect fixes</li>
+    </ul>
+    <div class="ver"><h3>v1.2.0</h3><span>2026-12-06</span></div>
+    <ul>
+      <li>Cover art screensaver; new podcast episodes show in the News card</li>
+      <li>Playlists mixing streams and card files; SD music loop, repeat, shuffle and queue</li>
+      <li>Podcasts: streamed feed parsing for big feeds, history play, auto-next, time left</li>
+      <li>Web Console: responsive layout for phones, SD card format</li>
+      <li>New boot chime</li>
+    </ul>
+    <div class="ver"><h3>v1.1.0</h3><span>2026-12-06</span></div>
+    <ul>
+      <li>Music from the SD card, upload from the Web Console</li>
+      <li>Needle VU meters and the VU screensaver; NASA Image of the Day slideshow</li>
+      <li>FLAC radio; Web Console admin and user logins</li>
+      <li>Hot-pluggable SD card with Eject; backlight dims before the screensaver</li>
+      <li>Setup access point with a per-board password; boot chime</li>
+      <li>Audio no longer stalls during flash writes</li>
+    </ul>
+    <div class="ver"><h3>v1.0.0</h3><span>2026-12-05</span></div>
+    <ul>
+      <li>First release: radio with HLS, podcasts, weather, news, clock with seven skins, alarms and timer</li>
+      <li>10-band EQ, radio directory search, PC screensavers, English and Spanish</li>
+      <li>Web Console, OTA with rollback, internet update from GitHub releases</li>
+    </ul>
+    <p>Full history in the <a href="https://github.com/gcanosa/winesp32/commits/main">commit log</a>.</p>
+  </div>
+</section>
+
+<section class="win" id="faq">
+  <div class="bar"><h2>FAQ</h2></div>
+  <div class="body">
+    <h3>Can an ESP32 play internet radio?</h3>
+    <p>Yes. WinESP32 streams MP3, AAC / AAC+, OGG, FLAC and HLS web radio on an ESP32-S3 with 8 MB PSRAM, and plays it through the board's ES8311 codec or an external I2S DAC such as the MAX98357A or PCM5102A.</p>
+    <h3>Which board do I need?</h3>
+    <p>The LCDwiki ES3C40P: an ESP32-S3-N16R8 with a 4.0 inch 480 × 320 ST7796S touch display, ES8311 audio codec, speaker amp and microSD slot. Other ESP32-S3 boards with 8 MB PSRAM and 16 MB flash can be ported by editing one header file.</p>
+    <h3>Does it play podcasts?</h3>
+    <p>Yes. Search iTunes, Podcast Index or Fyyd, or paste any RSS feed. It keeps subscriptions, resume positions and history, and new episodes show up in the News card.</p>
+    <h3>What else does it do besides radio?</h3>
+    <p>Weather for four cities from Open-Meteo, an RSS / Atom news reader, an alarm clock with seven clock faces, a countdown timer, music from the SD card, and screensavers including a NASA Image of the Day slideshow.</p>
+    <h3>Do I need to compile it?</h3>
+    <p>No. Download the prebuilt firmware from the releases and flash it from the browser with esptool-js. Later versions install over Wi-Fi from the Web Console.</p>
+    <h3>Is it free?</h3>
+    <p>Yes. WinESP32 is open source under the MIT license.</p>
+  </div>
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Can an ESP32 play internet radio?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. WinESP32 streams MP3, AAC / AAC+, OGG, FLAC and HLS web radio on an ESP32-S3 with 8 MB PSRAM, and plays it through the board's ES8311 codec or an external I2S DAC such as the MAX98357A or PCM5102A."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Which board do I need?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "The LCDwiki ES3C40P: an ESP32-S3-N16R8 with a 4.0 inch 480 × 320 ST7796S touch display, ES8311 audio codec, speaker amp and microSD slot. Other ESP32-S3 boards with 8 MB PSRAM and 16 MB flash can be ported by editing one header file."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does it play podcasts?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. Search iTunes, Podcast Index or Fyyd, or paste any RSS feed. It keeps subscriptions, resume positions and history, and new episodes show up in the News card."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What else does it do besides radio?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Weather for four cities from Open-Meteo, an RSS / Atom news reader, an alarm clock with seven clock faces, a countdown timer, music from the SD card, and screensavers including a NASA Image of the Day slideshow."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do I need to compile it?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. Download the prebuilt firmware from the releases and flash it from the browser with esptool-js. Later versions install over Wi-Fi from the Web Console."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is it free?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. WinESP32 is open source under the MIT license."
+   }
+  }
+ ]
+}
+  </script>
+</section>
+
+<section class="win" id="build">
+  <div class="bar"><h2>Build from source</h2></div>
+  <div class="body">
+    <p>ESP-IDF v6.1.1, C++. Dependencies (LVGL, codec, decoders, cJSON) come from the IDF Component Manager.</p>
+<pre class="sunken">git clone https://github.com/gcanosa/winesp32.git && cd winesp32
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
+tools/host_tests.sh      # parser / JSON / HLS tests on the host</pre>
+    <p>Bring-up checks for a new board, OTA, stability logging and the REST API are in the
+      <a href="https://github.com/gcanosa/winesp32#readme">README</a>.</p>
+  </div>
+</section>
+
+</main>
+
+<dialog id="zoom"><img alt=""><p></p></dialog>
+
+<footer>
+  WinESP32 · MIT License · © 2026 Gerardo Canosa ·
+  <a href="https://github.com/gcanosa/winesp32">github.com/gcanosa/winesp32</a>
+</footer>
+
+<script>
+  document.getElementById("theme").onclick = function () {
+    var t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem("theme", t);
+  };
+
+  // click a screenshot to see it at 2x (pixel-exact); click again or Esc to close
+  var zoom = document.getElementById("zoom");
+  document.querySelector(".shots").onclick = function (e) {
+    if (e.target.tagName !== "IMG") return;
+    zoom.querySelector("img").src = e.target.src;
+    zoom.querySelector("p").innerHTML = e.target.parentNode.querySelector("figcaption").innerHTML;
+    zoom.showModal();
+  };
+  zoom.onclick = function () { zoom.close(); };
+
+  // releases table, live from the GitHub API; the static links above work without it
+  fetch("https://api.github.com/repos/gcanosa/winesp32/releases")
+    .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+    .then(function (rels) {
+      rels = rels.filter(function (r) { return !r.draft && !r.prerelease; });
+      if (!rels.length) return;
+      var esc = function (s) { var d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
+      document.getElementById("rel").innerHTML = rels.map(function (r) {
+        var files = r.assets.filter(function (a) { return /\.bin$/.test(a.name); }).map(function (a) {
+          return '<a href="' + esc(a.browser_download_url) + '"><code>' + esc(a.name) + "</code></a> " +
+                 (a.size / 1048576).toFixed(2) + " MB";
+        }).join("<br>") || "building…";
+        return '<tr><td class="m"><a href="' + esc(r.html_url) + '">' + esc(r.tag_name) + "</a></td><td class=\"m\">" +
+               r.published_at.slice(0, 10) + "</td><td>" + files + "</td></tr>";
+      }).join("");
+      var last = rels[0];
+      document.getElementById("latest").textContent = last.tag_name;
+      var full = last.assets.find(function (a) { return a.name === "winesp32-full.bin"; }) ||
+                 last.assets.find(function (a) { return a.name === "winesp32.bin"; });
+      if (full) {
+        var b = document.getElementById("dl-full");
+        b.href = full.browser_download_url;
+        b.innerHTML = "▼ " + full.name + " <small>" + last.tag_name + "</small>";
+      }
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

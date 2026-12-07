@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Converts assets/logo.png (the app emblem on black) into LVGL RGB565A8 images for the splash, About and
-Player screens.
+Player screens, and transparent PNGs for the project site (docs/logo.png, docs/favicon.png).
 
 The black margin is cropped, the image is box-filtered down to each width, and the black background reachable from the
 border becomes transparent, so the emblem sits on the chassis. No Python imaging library is needed: macOS `sips` turns
@@ -12,10 +12,12 @@ import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SRC = os.path.join(ROOT, 'assets', 'logo.png')
 OUT = os.path.join(ROOT, 'components', 'ui_retro', 'images')
+PNGS = {'logo': 264, 'favicon': 64}  # docs/: logo shown at 132 px, 2x for HiDPI
 WIDTHS = {'logo_splash': 230, 'logo_about': 110, 'logo_small': 46}
 DARK = 28  # a pixel whose brightest channel is below this counts as background
 
@@ -50,18 +52,18 @@ def scale(img, w):
         for x in range(w):
             x0, x1 = x * sw // w, max(x * sw // w + 1, (x + 1) * sw // w)
             px = [img[j][i] for j in range(y0, y1) for i in range(x0, x1)]
-            row.append(tuple(sum(p[c] for p in px) // len(px) for c in range(3)))
+            row.append(tuple(sum(p[c] for p in px) // len(px) for c in range(len(px[0]))))
         out.append(row)
     return out
 
 
-def alpha(img):
+def alpha(img, keep=lambda x, y: False):
     h, w = len(img), len(img[0])
     a = [[255] * w for _ in range(h)]
     stack = [(x, y) for x in range(w) for y in (0, h - 1)] + [(x, y) for y in range(h) for x in (0, w - 1)]
     while stack:  # flood fill the background in from the border; dark parts inside the emblem stay opaque
         x, y = stack.pop()
-        if 0 <= x < w and 0 <= y < h and a[y][x] and max(img[y][x]) < DARK:
+        if 0 <= x < w and 0 <= y < h and a[y][x] and max(img[y][x]) < DARK and not keep(x, y):
             a[y][x] = 0
             stack += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
     return a
@@ -93,6 +95,15 @@ const lv_image_dsc_t {name} = {{
     print(f'{name}: {w}x{h}')
 
 
+def write_png(path, img):
+    raw = b''.join(b'\0' + bytes(v for px in row for v in px) for row in img)
+    chunk = lambda t, d: struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d))
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(img[0]), len(img), 8, 6, 0, 0, 0)) +
+                chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b''))
+    print(f'{os.path.relpath(path, ROOT)}: {len(img[0])}x{len(img)}')
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -102,6 +113,16 @@ def main():
     for name, w in WIDTHS.items():
         small = scale(img, w)
         emit(name, small, alpha(small))
+    # site PNGs: alpha at full size, then scaled with the colors, so the edges come out soft. The fill is kept out of
+    # the diamond (a dark seam where the bolt crosses the frame lets it in, unseen on the device's dark chassis).
+    h, w0 = len(img), len(img[0])
+    al = alpha(img, lambda x, y: abs(x - w0 / 2) / (w0 / 2) + abs(y - h / 2) / (h / 2) < 0.62)
+    rgba = [[(r, g, b, a) for (r, g, b), a in zip(row, arow)] for row, arow in zip(img, al)]
+    for name, w in PNGS.items():
+        small = scale(rgba, w)
+        top, bot = (w - len(small)) // 2, w - len(small) - (w - len(small)) // 2  # pad to a square
+        pad = [[(0, 0, 0, 0)] * w]
+        write_png(os.path.join(ROOT, 'docs', name + '.png'), pad * top + small + pad * bot)
 
 
 if __name__ == '__main__':

@@ -27,6 +27,11 @@ jobs:
           grep -qx 'CONFIG_WINESP_WIFI_SSID=""' sdkconfig || { echo "first-boot Wi-Fi SSID is set"; exit 1; }
           grep -qx 'CONFIG_WINESP_WIFI_PASSWORD=""' sdkconfig || { echo "first-boot Wi-Fi password is set"; exit 1; }
           grep -aq "$GITHUB_REF_NAME" build/winesp32.bin || { echo "app version is not $GITHUB_REF_NAME"; exit 1; }
+      - name: Full image for a first flash at 0x0 (bootloader, partition table, otadata, app)
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd build && python -m esptool --chip esp32s3 merge-bin -o ../winesp32-full.bin @flash_args
       - name: Third-party notices
         shell: bash
         run: tools/notices.sh "$GITHUB_REF_NAME"
@@ -34,5 +39,6 @@ jobs:
         with:
           files: |
             build/winesp32.bin
+            winesp32-full.bin
             THIRD_PARTY_NOTICES.md
           generate_release_notes: true
