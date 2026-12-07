@@ -22,7 +22,7 @@ struct Pair {
 
 constexpr Pair ES[] = {
     // weather card (WMO labels, weekdays, readouts)
-    {"WINESP WEATHER", "WINESP CLIMA"},
+    {"WINESP32 WEATHER", "WINESP32 CLIMA"},
     {"NO DATA YET", "SIN DATOS"},
     {"FEELS LIKE %.1f %c", "SENSACI\xC3\x93N %.1f %c"},
     {"WIND", "VIENTO"},
@@ -70,6 +70,7 @@ constexpr Pair ES[] = {
     {"Exit", "Salir"},
     {"Try again", "Reintentar"},
     {"Refresh", "Actualizar"},
+    {"Clear", "Borrar"},
     {"Slides", "Carrusel"},
     {"List", "Lista"},
     {"Now", "Ya"},
@@ -184,6 +185,10 @@ constexpr Pair ES[] = {
     {"Anywhere", "Todo el mundo"},
     {"anywhere", "todo el mundo"},
     {"GENRES", "G\xC3\x89NEROS"},
+    {"SOURCE", "FUENTE"},
+    {"SHOUTcast search failed", "Fall\xC3\xB3 la b\xC3\xBAsqueda en SHOUTcast"},
+    {"SHOUTcast may have changed its directory. Please report an issue on the WinESP32 GitHub page so it can be looked into.",
+     "SHOUTcast puede haber cambiado su directorio. Abre un issue en la p\xC3\xA1gina de GitHub de WinESP32 para investigarlo."},
     {"Classical", "Cl\xC3\xA1sica"},
     {"Electronic", "Electr\xC3\xB3nica"},
     {"Latin", "Latina"},
@@ -263,7 +268,7 @@ constexpr Pair ES[] = {
     {"Treble", "Agudos"},
     {"Speech", "Voz"},
     // News
-    {"WINESP NEWS", "WINESP NOTICIAS"},
+    {"WINESP32 NEWS", "WINESP32 NOTICIAS"},
     {"NEWS // %s", "NOTICIAS // %s"},
     {"NEW", "NUEVO"},
     {"NO FEEDS YET", "SIN FUENTES"},
@@ -285,7 +290,7 @@ constexpr Pair ES[] = {
     {"Aug", "Ago"},
     {"Dec", "Dic"},
     // Clock card, alarms, timer
-    {"WINESP CLOCK", "WINESP RELOJ"},
+    {"WINESP32 CLOCK", "WINESP32 RELOJ"},
     {"Sunday", "Domingo"},
     {"Monday", "Lunes"},
     {"Tuesday", "Martes"},

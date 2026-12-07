@@ -153,11 +153,20 @@ void test_search()
     assert(radio[1].name == "Live HLS" && radio[1].genre.empty());
     assert(radio[2].url == "http://d" && radio[2].name == "http://d");
     assert(parse_radio_search("{}").empty());
-    assert(radio_search_url({"rock & roll", "", "", StationOrder::Popular}).find("&name=rock%20%26%20roll") != std::string::npos);
-    const std::string browse = radio_search_url({"", "hip hop", "BR", StationOrder::Trending});
+    assert(radio_search_url({"rock & roll", "", "", StationOrder::Popular, false}).find("&name=rock%20%26%20roll") != std::string::npos);
+    const std::string browse = radio_search_url({"", "hip hop", "BR", StationOrder::Trending, false});
     assert(browse.find("order=clicktrend") != std::string::npos && browse.find("&tag=hip%20hop") != std::string::npos);
     assert(browse.find("&countrycode=BR") != std::string::npos && browse.find("&name=") == std::string::npos);
     assert(radio_search_url({}).find("order=clickcount") != std::string::npos);
+
+    const auto sc = parse_shoutcast_search(R"([{"ID":7,"Name":"Small","Format":"audio/mpeg","Genre":"Jazz","Listeners":3},
+        {"ID":100342572,"Name":" Mystery FM ","Format":"audio/mpeg","Genre":"dance, House","Listeners":34308},
+        {"ID":9,"Name":"Flac","Format":"audio/flac","Listeners":99999}, {"ID":10,"Name":"AAC+","Format":"audio/aacp","Listeners":5}])");
+    assert(sc.size() == 3 && sc[0].name == "Mystery FM" && sc[0].genre == "Dance" && sc[0].country.empty());
+    assert(sc[0].url == std::string(app::SHOUTCAST_TUNEIN_URL) + "100342572" && sc[1].name == "AAC+" && sc[2].name == "Small");
+    assert(parse_shoutcast_search("{}").empty());
+    assert(shoutcast_request({"mystery fm", "", "", StationOrder::Popular, true}) == std::make_pair(std::string(app::SHOUTCAST_DIR_URL) + "/Search/UpdateSearch", std::string("query=mystery%20fm")));
+    assert(shoutcast_request({"", "jazz", "", StationOrder::Popular, true}).second == "genrename=jazz" && shoutcast_request({}).first.ends_with("/Home/Top"));
 
     const auto countries = parse_countries(R"([{"name":"Germany","iso_3166_1":"DE","stationcount":6618},
         {"name":"The United States Of America","iso_3166_1":"US","stationcount":12033},

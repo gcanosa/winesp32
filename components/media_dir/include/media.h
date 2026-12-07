@@ -83,6 +83,7 @@ struct StationQuery {
     std::string tag;      // genre tag (substring), "" = any
     std::string country;  // ISO 3166-1 code, "" = anywhere
     StationOrder order = StationOrder::Popular;
+    bool shoutcast = false;  // SHOUTcast's directory instead: name, else genre, else its top list (no country or order)
 };
 struct Country {
     std::string name, code;

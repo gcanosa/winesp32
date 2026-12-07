@@ -102,7 +102,8 @@ bool transient(esp_err_t err, int status)
     }
 }
 
-Response fetch(const std::string &url, size_t max_bytes, const Headers &headers, const std::function<void(std::string_view)> *chunks)
+Response fetch(const std::string &url, size_t max_bytes, const Headers &headers, const std::function<void(std::string_view)> *chunks,
+               const std::string *form = nullptr)
 {
     Response r;
     const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -132,6 +133,11 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
             return r;
         }
         for (const auto &[k, v] : headers) esp_http_client_set_header(c, k.c_str(), v.c_str());
+        if (form) {
+            esp_http_client_set_method(c, HTTP_METHOD_POST);
+            esp_http_client_set_header(c, "Content-Type", "application/x-www-form-urlencoded");
+            esp_http_client_set_post_field(c, form->data(), int(form->size()));
+        }
         const int64_t tried_at = esp_timer_get_time();
         err = esp_http_client_perform(c);
         r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
@@ -172,6 +178,8 @@ void post(std::function<void()> job)
 }
 
 Response get(const std::string &url, size_t max_bytes, const Headers &headers) { return fetch(url, max_bytes, headers, nullptr); }
+
+Response post_form(const std::string &url, const std::string &form, size_t max_bytes) { return fetch(url, max_bytes, {}, nullptr, &form); }
 
 Response get_chunks(const std::string &url, const std::function<void(std::string_view)> &on_chunk, size_t max_bytes, const Headers &headers)
 {

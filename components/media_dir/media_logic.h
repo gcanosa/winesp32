@@ -122,6 +122,10 @@ std::pair<std::string, std::string> split_title(std::string_view text);
 std::string radio_search_url(const StationQuery &q);
 std::vector<Station> parse_radio_search(const char *json);
 std::string radio_countries_url();
+// SHOUTcast's directory: the endpoint path and form body for a query, and its playable results (MP3, AAC), most
+// listeners first, at most app::RADIO_SEARCH_LIMIT, each with its tune-in playlist as URL.
+std::pair<std::string, std::string> shoutcast_request(const StationQuery &q);
+std::vector<Station> parse_shoutcast_search(const char *json);
 std::vector<Country> parse_countries(const char *json);  // "The United States Of America" -> "United States Of America"
 
 // The first index after `from` (wrapping around, `from` itself excluded) that isn't offline(i), or -1.

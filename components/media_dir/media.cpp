@@ -355,12 +355,13 @@ void set_station_logo(const std::string &stream_url, const std::string &logo)
 
 std::vector<Station> find_stations(const StationQuery &q, std::string *error)
 {
-    const net::Response r = net::get(radio_search_url(q), 256 * 1024);
+    const auto [sc_url, sc_form] = shoutcast_request(q);
+    const net::Response r = q.shoutcast ? net::post_form(sc_url, sc_form, 256 * 1024) : net::get(radio_search_url(q), 256 * 1024);
     if (!r.ok()) {
         *error = r.error;
         return {};
     }
-    std::vector<Station> out = parse_radio_search(r.body.c_str());
+    std::vector<Station> out = q.shoutcast ? parse_shoutcast_search(r.body.c_str()) : parse_radio_search(r.body.c_str());
     if (out.empty()) *error = "no stations found";
     return out;
 }

@@ -830,6 +830,17 @@ std::vector<Country> parse_countries(const char *json)
     return out;
 }
 
+// A directory result made fit for the list: the first genre tag capitalized, the name trimmed (the URL if none) and SEO
+// tag lists cut at a word near 64 characters.
+static void tidy(Station &s)
+{
+    s.genre = s.genre.substr(0, s.genre.find(','));
+    if (!s.genre.empty()) s.genre[0] = char(std::toupper((unsigned char)s.genre[0]));
+    size_t a = s.name.find_first_not_of(" \t\r\n"), b = s.name.find_last_not_of(" \t\r\n");
+    s.name = a == std::string::npos ? s.url : s.name.substr(a, b - a + 1);
+    if (s.name.size() > 64 && s.name.rfind(' ', 64) != std::string::npos) s.name.resize(s.name.rfind(' ', 64));
+}
+
 std::vector<Station> parse_radio_search(const char *json)
 {
     std::vector<Station> out;
@@ -844,13 +855,38 @@ std::vector<Station> parse_radio_search(const char *json)
         Station s{str(o, "name"), str(o, "url_resolved"), str(o, "tags"), str(o, "countrycode"), false, false, clean_logo(str(o, "favicon"))};
         if (s.url.empty()) s.url = str(o, "url");
         if (s.url.empty() || std::any_of(out.begin(), out.end(), [&](const Station &x) { return x.url == s.url; })) continue;
-        s.genre = s.genre.substr(0, s.genre.find(','));  // first tag
-        if (!s.genre.empty()) s.genre[0] = char(std::toupper((unsigned char)s.genre[0]));
-        size_t a = s.name.find_first_not_of(" \t\r\n"), b = s.name.find_last_not_of(" \t\r\n");
-        s.name = a == std::string::npos ? s.url : s.name.substr(a, b - a + 1);
-        if (s.name.size() > 64 && s.name.rfind(' ', 64) != std::string::npos) s.name.resize(s.name.rfind(' ', 64));  // SEO tag lists
+        tidy(s);
         out.push_back(std::move(s));
     }
+    return out;
+}
+
+std::pair<std::string, std::string> shoutcast_request(const StationQuery &q)
+{
+    const std::string base = app::SHOUTCAST_DIR_URL;
+    if (!q.name.empty()) return {base + "/Search/UpdateSearch", "query=" + encode(q.name)};
+    if (!q.tag.empty()) return {base + "/Home/BrowseByGenre", "genrename=" + encode(q.tag)};
+    return {base + "/Home/Top", ""};
+}
+
+std::vector<Station> parse_shoutcast_search(const char *json)
+{
+    std::vector<std::pair<int, Station>> found;  // listeners, station
+    const Json root = parse(json);
+    const cJSON *o;
+    cJSON_ArrayForEach(o, root.get())
+    {
+        const std::string format = str(o, "Format");
+        const double id = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "ID"));
+        if ((format != "audio/mpeg" && format != "audio/aacp" && format != "audio/aac") || !(id > 0)) continue;
+        Station s{str(o, "Name"), app::SHOUTCAST_TUNEIN_URL + std::to_string((long long)id), str(o, "Genre"), "", false, false, ""};
+        tidy(s);
+        found.emplace_back(int(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "Listeners"))), std::move(s));
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    std::vector<Station> out;
+    for (auto &[listeners, s] : found)
+        if (out.size() < size_t(app::RADIO_SEARCH_LIMIT)) out.push_back(std::move(s));
     return out;
 }
 

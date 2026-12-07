@@ -38,7 +38,9 @@ struct Face {
     bool flipping = false;
     uint32_t checked_at = 0;
     std::string temp, humidity, next_alarm;  // "" when unknown
-    weather::Report wx;                      // Home; wx.valid false when unknown
+    weather::Report wx;                      // the city shown; wx.valid false when unknown
+    int city = 0;                            // index in weather::reports(), Home = 0
+    uint32_t city_at = 0;
     std::vector<rates::Rate> fx;             // Ticker only
     uint32_t wx_rev = ~0u, news_rev = ~0u, fx_rev = ~0u;
     std::string ticker;                      // LED-font text, scrolled one dot column per TICKER_STEP_MS
@@ -674,10 +676,21 @@ bool update(Face &f)
     settings::ClockSkin skin = conf.clock_skin;
     if (skin == settings::ClockSkin::Ticker && conf.news_feeds.empty()) skin = settings::ClockSkin::Weather;  // nothing to show
     const uint32_t wx_rev = weather::revision();
-    const bool wx_changed = wx_rev != f.wx_rev;
+    // Weather face: with several cities, each with a forecast gets CLOCK_CITY_S seconds in turn
+    int city = f.city < int(wx.size()) ? f.city : 0;
+    if (skin == settings::ClockSkin::Weather && wx.size() > 1 && lv_tick_elaps(f.city_at) >= uint32_t(app::CLOCK_CITY_S) * 1000) {
+        f.city_at = lv_tick_get();
+        for (size_t k = 1; k <= wx.size(); k++)
+            if (wx[(city + k) % wx.size()].valid) {
+                city = int((city + k) % wx.size());
+                break;
+            }
+    }
+    const bool wx_changed = wx_rev != f.wx_rev || city != f.city;
     if (wx_changed) {
         f.wx_rev = wx_rev;
-        f.wx = wx.empty() ? weather::Report{} : wx[0];
+        f.city = city;
+        f.wx = wx.empty() ? weather::Report{} : wx[city];
     }
     bool fx_changed = false;
     if (skin == settings::ClockSkin::Ticker && rates::revision() != f.fx_rev) {

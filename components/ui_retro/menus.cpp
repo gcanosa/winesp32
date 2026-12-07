@@ -74,6 +74,7 @@ lv_obj_t *s_pl_scr, *s_pl_list, *s_pl_count, *s_pl_tabs, *s_pl_entry;
 lv_group_t *s_pl_group;
 
 // ---- Browse (radio-browser.info): Popular / Trending / Top voted, genres, name search, all filtered by one country.
+// Or SHOUTcast's directory (SOURCE row): name search, genres and its top list, no country or order, as in the Web Console.
 // State outlives the screen, so reopening PL shows the last results; s_qid drops answers to superseded queries.
 enum class BView : uint8_t { Home, Countries, Results };
 BView s_bview = BView::Home;
@@ -83,6 +84,7 @@ std::string s_last_name;                     // last name search, to edit
 std::vector<media::Station> s_found;
 std::vector<media::Country> s_countries;     // fetched once per boot
 uint32_t s_qid;
+bool s_shoutcast;  // Browse asks SHOUTcast instead of radio-browser.info
 
 void pl_fill(int tab);
 
@@ -307,8 +309,9 @@ void browse_show(BView v)
 
 void run_query(media::StationQuery q, const std::string &what)
 {
-    q.country = s_country;
-    s_title = tr(what) + "  -  " + (s_country.empty() ? tr("anywhere") : s_country_name);
+    q.shoutcast = s_shoutcast;
+    q.country = s_shoutcast ? "" : s_country;
+    s_title = tr(what) + "  -  " + (s_shoutcast ? std::string("SHOUTcast") : s_country.empty() ? tr("anywhere") : s_country_name);
     s_found.clear();
     s_status = "Loading...";
     browse_show(BView::Results);
@@ -320,6 +323,11 @@ void run_query(media::StationQuery q, const std::string &what)
             s_found = std::move(found);
             s_status = s_found.empty() ? error : "";
             if (s_bview == BView::Results) browse_show(BView::Results);
+            // The website endpoints we use aren't an official API: a failure (not an empty search) may mean they changed.
+            if (q.shoutcast && s_found.empty() && error != "no stations found" && !asking())
+                ask("SHOUTcast search failed", tr("SHOUTcast may have changed its directory. Please report an issue on the "
+                                                  "WinESP32 GitHub page so it can be looked into.") + "\n\n" + error,
+                    "OK", nullptr, [] {});
         }
         bsp::unlock();
     });
@@ -354,7 +362,7 @@ void name_search()
         s_pl_entry = nullptr;
         if (text && !text->empty()) {
             s_last_name = *text;
-            run_query({*text, "", "", media::StationOrder::Popular}, "\"" + *text + "\"");
+            run_query({*text, "", "", media::StationOrder::Popular, false}, "\"" + *text + "\"");
         } else {
             pl_fill(BROWSE);
         }
@@ -391,10 +399,17 @@ void browse_home(lv_obj_t *&focus)
         const char *text;
         int width;
     };
+    lv_obj_t *src = hbox(s_pl_list, 6);
+    lv_obj_set_style_pad_all(src, 2, 0);
+    label(src, "  SOURCE", LABEL, FONT_SMALL);
+    segmented(src, {"radio-browser.info", "SHOUTcast"}, s_shoutcast, [](int i) {
+        s_shoutcast = i == 1;
+        later([] { browse_show(BView::Home); });  // SHOUTcast has no order or country buttons
+    });
     const std::string where = LV_SYMBOL_GPS " " + (s_country.empty() ? tr("Anywhere") : s_country_name);
-    const Quick quick[] = {{LV_SYMBOL_KEYBOARD " Name", 82}, {"Popular", 82}, {"Trending", 82}, {"Top voted", 82}, {where.c_str(), 124}};
+    const Quick quick[] = {{LV_SYMBOL_KEYBOARD " Name", 82}, {s_shoutcast ? "Top" : "Popular", 82}, {"Trending", 82}, {"Top voted", 82}, {where.c_str(), 124}};
     lv_obj_t *top = button_grid(s_pl_list);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < (s_shoutcast ? 2 : 5); i++) {
         lv_obj_t *b = button(top, quick[i].text, quick[i].width, 26, FONT_SMALL);
         if (i == 4) {
             lv_obj_t *l = lv_obj_get_child(b, 0);
@@ -407,9 +422,9 @@ void browse_home(lv_obj_t *&focus)
         lv_obj_add_event_cb(b, [](lv_event_t *e) {
             switch (int(uintptr_t(lv_event_get_user_data(e)))) {
             case 0: later(name_search); break;
-            case 1: later([] { run_query({}, "Popular"); }); break;
-            case 2: later([] { run_query({"", "", "", media::StationOrder::Trending}, "Trending"); }); break;
-            case 3: later([] { run_query({"", "", "", media::StationOrder::Votes}, "Top voted"); }); break;
+            case 1: later([] { run_query({}, s_shoutcast ? "Top" : "Popular"); }); break;
+            case 2: later([] { run_query({"", "", "", media::StationOrder::Trending, false}, "Trending"); }); break;
+            case 3: later([] { run_query({"", "", "", media::StationOrder::Votes, false}, "Top voted"); }); break;
             default: later(show_countries); break;
             }
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
@@ -421,7 +436,7 @@ void browse_home(lv_obj_t *&focus)
         lv_obj_t *b = button(grid, app::RADIO_GENRES[i].label, 113, 28, FONT_UI);
         lv_obj_add_event_cb(b, [](lv_event_t *e) {
             const app::Genre &g = app::RADIO_GENRES[uintptr_t(lv_event_get_user_data(e))];
-            later([&g] { run_query({"", g.tag, "", media::StationOrder::Popular}, g.label); });
+            later([&g] { run_query({"", g.tag, "", media::StationOrder::Popular, false}, g.label); });
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
 }

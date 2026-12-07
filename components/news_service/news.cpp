@@ -283,6 +283,16 @@ void set_feed_enabled(int index, bool on)
     queue_fetch();  // off: its headlines are dropped; on: it is read now
 }
 
+void clear()
+{
+    {
+        std::lock_guard lock(s_mutex);
+        std::vector<Item>().swap(s_items);  // frees the memory, not just the count
+        s_revision++;
+    }
+    net::post(save);
+}
+
 void mark_viewed()
 {
     bool changed = false;

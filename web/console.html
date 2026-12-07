@@ -163,7 +163,7 @@
       <div class="sunken" style="max-height:480px;overflow:auto"><table id="stTable"></table></div>
     </div>
     <div class="raised box">
-      <div class="label">DISCOVER STATIONS (radio-browser.info)</div>
+      <div class="rowf"><span class="label">DISCOVER STATIONS</span><select id="rbSource"><option value="">radio-browser.info</option><option value="shoutcast">SHOUTcast</option></select></div>
       <div class="rowf"><span class="seg" id="rbOrder"><button class="btn on" data-o="popular">Popular</button><button class="btn" data-o="trending">Trending</button><button class="btn" data-o="votes">Top voted</button></span>
         <select id="rbTag"><option value="">Any genre</option></select><select id="rbCountry"><option value="">Anywhere</option></select></div>
       <div class="rowf"><input type="text" id="rbQ" class="grow" placeholder="Station name (optional)"><button class="btn" id="rbSearch">Find</button></div>
@@ -230,7 +230,7 @@
         <span class="k">REFRESH</span><select id="nwRefresh"><option>15</option><option>30</option><option>60</option><option>120</option></select> min
         <span class="k" style="width:auto">HEADLINES</span><select id="nwMax"><option>20</option><option>30</option><option>50</option></select>
         <label><input type="checkbox" id="nwMarks"> NEW marks</label>
-        <span class="grow"></span><button class="btn" id="nwRefreshNow">Refresh now</button><button class="btn" id="nwRead">Mark all read</button></div>
+        <span class="grow"></span><button class="btn" id="nwRefreshNow">Refresh now</button><button class="btn" id="nwRead">Mark all read</button><button class="btn" id="nwClear">Clear headlines</button></div>
       <div class="msg green" id="nwMsg"></div>
       <div class="sunken list" id="nwFeeds" style="max-height:200px"></div>
     </div>

@@ -171,6 +171,7 @@ inline constexpr TimeZone TIME_ZONES[] = {
 inline constexpr int MAX_CITIES = 4;                   // home + 3
 inline constexpr int DEFAULT_WEATHER_REFRESH_MIN = 30; // 30..60
 inline constexpr int FORECAST_DAYS = 4;
+inline constexpr int CLOCK_CITY_S = 10;  // Weather clock face: seconds per city when several are set
 inline constexpr char OPEN_METEO_FORECAST_URL[] = "https://api.open-meteo.com/v1/forecast";
 inline constexpr char OPEN_METEO_GEOCODING_URL[] = "https://geocoding-api.open-meteo.com/v1/search";
 inline constexpr char IP_GEO_URL[] = "https://ipwho.is/";
@@ -182,6 +183,10 @@ inline constexpr char DEEZER_SEARCH_URL[] = "https://api.deezer.com/search";  //
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
 inline constexpr char RADIO_BROWSER_URL[] = "https://all.api.radio-browser.info/json";  // free, no key, ~65k stations
+// SHOUTcast's own directory (the website's endpoints: POST only, no key, not an official API, so it may change). A
+// result plays through its tune-in playlist, which always names the station's current server.
+inline constexpr char SHOUTCAST_DIR_URL[] = "https://directory.shoutcast.com";
+inline constexpr char SHOUTCAST_TUNEIN_URL[] = "https://yp.shoutcast.com/sbin/tunein-station.m3u?id=";
 inline constexpr int RADIO_SEARCH_LIMIT = 40;          // asked for; non-playable codecs are dropped from these
 inline constexpr int RADIO_COUNTRIES_SHOWN = 80;       // Browse > Country: the countries with the most stations (+ home)
 // Browse genres: label shown, radio-browser tag (matched as a substring, so "jazz" also finds "smooth jazz").

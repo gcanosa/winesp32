@@ -245,6 +245,10 @@ void rebuild()
         s_slide_at = lv_tick_get();
         rebuild();
     }, LV_EVENT_CLICKED, nullptr);
+    if (!s_items.empty()) {  // frees what FETCH left loaded after it was turned off
+        lv_obj_t *clear = button(s_footer, LV_SYMBOL_TRASH " Clear", 60, 20, FONT_SMALL);
+        lv_obj_add_event_cb(clear, [](lv_event_t *) { news::clear(); }, LV_EVENT_CLICKED, nullptr);
+    }
     lv_obj_t *refresh = button(s_footer, LV_SYMBOL_REFRESH " Refresh", 76, 20, FONT_SMALL);
     lv_obj_add_event_cb(refresh, [](lv_event_t *) { news::refresh(); }, LV_EVENT_CLICKED, nullptr);
     if (!s_slide_anim) fill_slide();
@@ -346,7 +350,7 @@ void story_open(int index)
 void news_build(lv_obj_t *tile)
 {
     s_tile = tile;
-    s_title = titlebar(tile, "WINESP NEWS", Page::News);
+    s_title = titlebar(tile, "WINESP32 NEWS", Page::News);
     s_list = list(tile, 5, 29, 470, 260);
     lv_obj_set_style_pad_all(s_list, 2, 0);
     s_slides_on = settings::get().news_slides;
@@ -384,7 +388,7 @@ void news_tour_arrive()
 void news_rebuild()
 {
     lv_obj_delete(s_title);  // the title too, for a language change
-    s_title = titlebar(s_tile, "WINESP NEWS", Page::News);
+    s_title = titlebar(s_tile, "WINESP32 NEWS", Page::News);
     rebuild();
 }
 

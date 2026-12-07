@@ -39,6 +39,7 @@ void set_feed_enabled(int index, bool on);  // a disabled feed is not fetched an
 // Blocking: call from a net job. Downloads url to check it is a feed, then adds it, named by its own title.
 bool add_feed(const std::string &url, std::string *error);
 void remove_feed(int index);
+void clear();                      // drops every loaded headline (and the cached copy); a fetch while FETCH is on brings them back
 void mark_viewed();                // clears the NEW marks
 std::string age(int64_t time);     // "now", "5m", "3h", "2d", "12 Nov"; "" until the clock is set
 

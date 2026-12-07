@@ -47,7 +47,7 @@ const LANG = {
     'A stream address starts with http:// or https://': 'La dirección de una emisión empieza con http:// o https://',
     'saved; %d items dropped: they need an http(s) address, or an SD path like Pop/Song.mp3': 'guardada; %d elementos descartados: necesitan una dirección http(s) o una ruta de la SD como Pop/Cancion.mp3',
     'A playlist mixes radio streams and SD files. Streams work without a card; the Player\'s loop and shuffle buttons apply to the playlist.': 'Una lista mezcla emisoras y archivos de la SD. Las emisoras funcionan sin tarjeta; los botones de repetir y aleatorio del reproductor se aplican a la lista.', '%d stations added': '%d emisoras agregadas',
-    'DISCOVER STATIONS (radio-browser.info)': 'DESCUBRIR EMISORAS (radio-browser.info)', 'Trending': 'Tendencia',
+    'DISCOVER STATIONS': 'DESCUBRIR EMISORAS', 'Trending': 'Tendencia',
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
     '%d stations: click one to try it (FAV keeps it), + adds it to the list.': '%d emisoras: clic para probarla (FAV la guarda), + la agrega a la lista.',
@@ -75,7 +75,7 @@ const LANG = {
     'THUNDERSTORM': 'TORMENTA', 'STORM + HAIL': 'TORMENTA + GRANIZO',
     'MON': 'LUN', 'TUE': 'MAR', 'WED': 'MIÉ', 'THU': 'JUE', 'FRI': 'VIE', 'SAT': 'SÁB', 'SUN': 'DOM',
     'ADD FEED': 'AGREGAR FUENTE', 'https://example.com/rss.xml (RSS or Atom)': 'https://ejemplo.com/rss.xml (RSS o Atom)',
-    'Add': 'Agregar', 'FETCH NEWS': 'DESCARGAR NOTICIAS', 'Fetch this feed': 'Descargar este feed', 'off': 'apagado', 'HEADLINES': 'TITULARES', 'NEW marks': 'marcar NUEVAS', 'Mark all read': 'Marcar todo leído',
+    'Add': 'Agregar', 'FETCH NEWS': 'DESCARGAR NOTICIAS', 'Fetch this feed': 'Descargar este feed', 'off': 'apagado', 'HEADLINES': 'TITULARES', 'NEW marks': 'marcar NUEVAS', 'Mark all read': 'Marcar todo leído', 'Clear headlines': 'Borrar titulares',
     'No feeds yet: add an RSS or Atom URL above.': 'Sin fuentes: agrega una URL RSS o Atom arriba.',
     'HEADLINES (%d)': 'TITULARES (%d)', 'NEW': 'NUEVO', 'No headlines yet.': 'Sin titulares todavía.',
     'Checking the feed...': 'Revisando la fuente...', 'Not added: %s': 'No se agregó: %s',
@@ -329,13 +329,15 @@ let found = [], rbOrder = 'popular', rbCountries = false;
 $('rbOrder').onclick = e => { const b = e.target.closest('[data-o]'); if (!b) return; rbOrder = b.dataset.o;
   document.querySelectorAll('#rbOrder .btn').forEach(x => x.classList.toggle('on', x === b)); $('rbSearch').onclick(); };
 $('rbTag').onchange = $('rbCountry').onchange = () => $('rbSearch').onclick();
+$('rbSource').onchange = () => {  // SHOUTcast has no country filter or order: its lists come by listeners
+  const sc = !!$('rbSource').value; $('rbCountry').disabled = sc; $('rbOrder').style.display = sc ? 'none' : ''; $('rbSearch').onclick(); };
 async function loadCountries() {
   if (rbCountries) return; rbCountries = true;
   const r = await api('/api/stations/countries');
   $('rbCountry').innerHTML += (r.countries || []).map(c => `<option value="${esc(c.code)}">${esc(c.name)} (${c.stations})</option>`).join('');
 }
 $('rbSearch').onclick = async () => {
-  const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder });
+  const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder, source: $('rbSource').value });
   $('rbMsg').textContent = t('Searching...'); $('rbList').innerHTML = '';
   const r = await api('/api/stations/search?' + p);
   found = r.results || [];
@@ -565,6 +567,7 @@ $('nwRefreshNow').onclick = () => {
   api('/api/news', { cmd: 'refresh' }).then(() => setTimeout(() => { $('nwMsg').textContent = ''; loadNews(); }, 5000));
 };
 $('nwRead').onclick = () => api('/api/news', { cmd: 'viewed' }).then(loadNews);
+$('nwClear').onclick = () => api('/api/news', { cmd: 'clear' }).then(loadNews);
 
 // ----------------------------------------------------------------------------------------------- system
 // The title scrolls at settings.scroll_speed px/s, like the device; the span runs its own width (padding-left 100% included)

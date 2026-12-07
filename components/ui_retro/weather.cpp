@@ -29,7 +29,7 @@ void dot(lv_obj_t *parent, int x, int y, bool on)
 void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
 {
     const std::string name = upper(c.name);
-    titlebar(tile, (tr("WINESP WEATHER") + " // " + name).c_str(), Page::Weather);
+    titlebar(tile, (tr("WINESP32 WEATHER") + " // " + name).c_str(), Page::Weather);
 
     const art::Wmo w = art::wmo(c.code, c.day);
     lv_obj_t *now = panel(tile, 5, 29, 470, 150, Bevel::Sunken, 2);
