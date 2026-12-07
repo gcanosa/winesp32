@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app_config.h"
@@ -64,6 +65,10 @@ size_t id3v2_size(const uint8_t *p, size_t n);
 // without a title or a tag). Reads only what is in p[0..n), so frames after cover art in a big tag are missed. Text
 // may be Latin-1, UTF-16 or UTF-8; the result is UTF-8.
 std::string id3v2_title(const uint8_t *p, size_t n);
+
+// The image of an ID3v2.3 / 2.4 tag's APIC frame (the front cover if there are several, else the first) as {offset
+// from p, length}; {0, 0} without one wholly inside p[0..n).
+std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n);
 
 // "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song".
 std::string icy_stream_title(std::string_view meta);

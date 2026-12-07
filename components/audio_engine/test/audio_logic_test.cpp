@@ -91,6 +91,17 @@ static void test_id3()
     assert(id3v2_title(mp3, 10).empty());
     const std::string cut = t23.substr(0, 30);
     assert(title(cut).empty());
+
+    // Pictures: an "other" one in UTF-16, then the front cover (Latin-1 description); the cover wins.
+    const auto pic = [](const std::string &tag) { return id3v2_picture(reinterpret_cast<const uint8_t *>(tag.data()), tag.size()); };
+    const std::string other = std::string("\x01image/png\0\x00\xFF\xFEx\0\0\0", 18) + "PNGDATA";
+    const std::string front = std::string("\0image/jpeg\0\x03" "desc\0", 18) + "JPGDATA";
+    const std::string tp = make(3, {{"TIT2", std::string("\0T", 2)}, {"APIC", other}, {"APIC", front}});
+    const auto [at, len] = pic(tp);
+    assert(tp.substr(at, len) == "JPGDATA");
+    const std::string t1 = make(4, {{"APIC", other}});
+    assert(t1.substr(pic(t1).first, pic(t1).second) == "PNGDATA");
+    assert(pic(t23).second == 0 && pic(t1.substr(0, 25)).second == 0);
 }
 
 static void test_demux()

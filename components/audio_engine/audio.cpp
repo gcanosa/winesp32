@@ -1035,4 +1035,26 @@ Levels levels()
     return s_levels;
 }
 
+std::string embedded_picture(const std::string &path)
+{
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f) return {};
+    uint8_t head[10];
+    std::string tag;
+    if (fread(head, 1, 10, f) == 10) {
+        const size_t size = id3v2_size(head, 10);
+        if (size > 10 && size <= app::ART_LOCAL_MAX_BYTES) {
+            tag.resize(size);  // PSRAM (big)
+            memcpy(tag.data(), head, 10);
+            if (fread(tag.data() + 10, 1, size - 10, f) != size - 10) tag.clear();
+        }
+    }
+    fclose(f);
+    const auto [at, len] = id3v2_picture(reinterpret_cast<const uint8_t *>(tag.data()), tag.size());
+    if (!len) return {};
+    tag.resize(at + len);
+    tag.erase(0, at);
+    return tag;
+}
+
 }  // namespace audio

@@ -312,28 +312,65 @@ size_t syncsafe(const uint8_t *p) { return size_t(p[0] & 0x7F) << 21 | size_t(p[
 
 }  // namespace
 
-std::string id3v2_title(const uint8_t *p, size_t n)
+namespace {
+// Calls fn(id, body, len) for each frame of an ID3v2.3 / 2.4 tag at p that lies wholly inside p[0..n).
+template <typename F> void each_frame(const uint8_t *p, size_t n, F fn)
 {
     const size_t size = id3v2_size(p, n);
     const int version = size ? p[3] : 0;
-    if (version != 3 && version != 4) return {};  // 2.2 (3-letter frames) is rare enough
-    if (p[5] & 0x80) return {};                   // whole-tag unsynchronisation: rarer still
+    if (version != 3 && version != 4) return;  // 2.2 (3-letter frames) is rare enough
+    if (p[5] & 0x80) return;                   // whole-tag unsynchronisation: rarer still
     size_t at = 10;
     const size_t end = std::min(n, size - ((p[5] & 0x10) ? 10 : 0));
     if (p[5] & 0x40) {  // an extended header: 2.4 counts its own size field, 2.3 doesn't
-        if (at + 4 > end) return {};
+        if (at + 4 > end) return;
         at += version == 4 ? syncsafe(p + at) : be32(p + at) + 4;
     }
-    std::string artist, title;
     while (at + 10 <= end && p[at]) {  // zeros: the padding after the last frame
         const size_t len = version == 4 ? syncsafe(p + at + 4) : be32(p + at + 4);
         if (len > end - at - 10) break;  // runs past what was read
-        if (!memcmp(p + at, "TIT2", 4)) title = id3_text(p + at + 10, len);
-        else if (!memcmp(p + at, "TPE1", 4)) artist = id3_text(p + at + 10, len);
+        fn(p + at, p + at + 10, len);
         at += 10 + len;
     }
+}
+}  // namespace
+
+std::string id3v2_title(const uint8_t *p, size_t n)
+{
+    std::string artist, title;
+    each_frame(p, n, [&](const uint8_t *id, const uint8_t *body, size_t len) {
+        if (!memcmp(id, "TIT2", 4)) title = id3_text(body, len);
+        else if (!memcmp(id, "TPE1", 4)) artist = id3_text(body, len);
+    });
     if (title.empty()) return {};
     return artist.empty() ? title : artist + " - " + title;
+}
+
+std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n)
+{
+    std::pair<size_t, size_t> best{0, 0};
+    bool front = false;
+    each_frame(p, n, [&](const uint8_t *id, const uint8_t *body, size_t len) {
+        if (front || memcmp(id, "APIC", 4) || len < 4) return;
+        // encoding, MIME type (NUL-ended), picture type, description (NUL-ended, two NULs in UTF-16), the image
+        const uint8_t enc = body[0];
+        size_t i = 1;
+        while (i < len && body[i]) i++;
+        if (i + 2 >= len) return;
+        const bool cover = body[i + 1] == 3;  // "front cover"
+        i += 2;
+        if (enc == 1 || enc == 2) {
+            while (i + 1 < len && (body[i] || body[i + 1])) i += 2;
+            i += 2;
+        } else {
+            while (i < len && body[i]) i++;
+            i++;
+        }
+        if (i >= len || (best.second && !cover)) return;
+        best = {size_t(body + i - p), len - i};
+        front = cover;
+    });
+    return best;
 }
 
 std::string icy_stream_title(std::string_view meta)

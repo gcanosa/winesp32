@@ -110,6 +110,8 @@ inline constexpr int NASA_FADE_STEPS = 32;       // crossfade: 32 alpha steps (R
 inline constexpr int NASA_FADE_FRAME_MS = 100;   // x 32 = a 3.2 s fade (the SPI link redraws ~15 full frames a second)
 inline constexpr int ART_COVER_PX = 320;             // the cover saver: iTunes artwork asked at the screen height
 inline constexpr size_t ART_COVER_MAX_BYTES = 256 * 1024;
+// A card file's own cover (the MP3's ID3 picture, else cover/folder/front .jpg/.png beside it): read up to this size.
+inline constexpr size_t ART_LOCAL_MAX_BYTES = 1024 * 1024;
 // Cover art, radio with no song title: the station's logo (radio-browser's favicon URL, kept in the station list; the
 // picture itself is downloaded when the saver needs it and never stored). PNG or JPEG only, within these limits.
 inline constexpr size_t LOGO_MAX_BYTES = 128 * 1024;

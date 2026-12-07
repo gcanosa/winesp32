@@ -46,6 +46,9 @@ void play(const std::string &url, uint32_t start_ms = 0);
 // Plays an MP3 already in memory (a short clip); status().url reads "mem:". The data must stay valid until it ends.
 void play_memory(const uint8_t *data, size_t size);
 void stop();
+// The picture in an MP3's ID3 tag (JPEG or PNG bytes; the front cover if there are several), "" without one or
+// past app::ART_LOCAL_MAX_BYTES. path: "/sdcard/...". Reads the card: not on the LVGL task.
+std::string embedded_picture(const std::string &path);
 // A ringing alarm, rising from quiet over app::ALARM_RAMP_S and never below app::ALARM_MIN_VOLUME. With a tone it
 // sounds whatever the player is doing (stopped, buffering, paused, playing): music ducks to ALARM_DUCK_PERCENT under
 // it and glides back when the alarm stops. Without one the stream being played is the alarm, and it fades in.
