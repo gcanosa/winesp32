@@ -127,6 +127,8 @@ void play_station(int index);
 bool station_offline(const std::string &url);  // failed to start this boot: lists show it red
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
 void play_history(const std::string &url);
+void forget(const std::string &url);  // out of history, resume positions and the finished marks
+void restore_history(const char *json);  // {"history": [...]} as saved in resume.json, replaces the list
 
 bool finished(const std::string &episode_url);  // played to the end (and not listened to again since)
 

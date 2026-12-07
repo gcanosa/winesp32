@@ -606,6 +606,24 @@ void play_history(const std::string &url)
     play_episode({h.podcast, "", "", ""}, {Episode{h.title, url, "", "", 0}}, 0);
 }
 
+void forget(const std::string &url)
+{
+    std::lock_guard lock(s_mutex);
+    std::erase_if(s_db.history, [&](const HistoryItem &h) { return h.url == url; });
+    s_db.positions.erase(url);
+    std::erase(s_db.finished, url_hash(url));
+    mark(RESUME);
+}
+
+void restore_history(const char *json)
+{
+    ResumeDb db = resume_from_json(json);
+    std::lock_guard lock(s_mutex);
+    s_db.history = std::move(db.history);
+    if (s_db.history.size() > MAX_HISTORY) s_db.history.resize(MAX_HISTORY);
+    mark(RESUME);
+}
+
 std::vector<DirEntry> list_folder(const std::string &path)
 {
     std::vector<DirEntry> out;

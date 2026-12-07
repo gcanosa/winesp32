@@ -132,10 +132,13 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
             return r;
         }
         for (const auto &[k, v] : headers) esp_http_client_set_header(c, k.c_str(), v.c_str());
+        const int64_t tried_at = esp_timer_get_time();
         err = esp_http_client_perform(c);
         r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
         esp_http_client_cleanup(c);
         if (sink.no_memory || !transient(err, r.status)) break;
+        // A host that let the connect time out won't answer the next try either: it only held the net task 8 s more.
+        if (err == ESP_ERR_HTTP_CONNECT && esp_timer_get_time() - tried_at >= int64_t(app::STREAM_HTTP_TIMEOUT_MS) * 1000) break;
     }
     if (sink.no_memory) {
         r.status = 0;

@@ -115,6 +115,8 @@ void tab_wifi(const settings::Settings &)
 {
     lv_obj_t *st = row("STATUS");
     s_live_labels[0] = pill(st, "SSID");
+    lv_label_set_long_mode(s_live_labels[0], LV_LABEL_LONG_MODE_DOTS);  // a long SSID pushed the IP off the screen
+    lv_obj_set_size(s_live_labels[0], 88, lv_font_get_line_height(FONT_MONO));  // one line, cut with dots
     s_live_labels[1] = pill(st, "RSSI");
     s_live_labels[2] = pill(st, "IP");
     lv_obj_t *net = row("NETWORK");

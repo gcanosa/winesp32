@@ -515,7 +515,7 @@ esp_err_t post_sleep(httpd_req_t *req)
 }
 
 // POST /api/player {"cmd": "play_pause" | "stop" | "next" | "prev" | "seek" | "skip" | "volume" | "station" | "url" | "history" |
-//                   "favorite" | "add_station", "value": n, "url": "...", "station": {...}}
+//                   "forget" | "history_restore" | "favorite" | "add_station", "value": n, "url": "...", "station": {...}}
 esp_err_t post_player(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -532,6 +532,16 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
     else if (cmd == "history" && !str(j.get(), "url").empty()) media::play_history(str(j.get(), "url"));
+    else if (cmd == "forget" && !str(j.get(), "url").empty()) {  // undoes a test play (admin: it deletes)
+        if (!is_admin(req)) return admin_only(req);
+        media::forget(str(j.get(), "url"));
+    }
+    else if (cmd == "history_restore") {  // {"history": [...]} as GET /api/podcasts gave it, after a test sweep
+        if (!is_admin(req)) return admin_only(req);
+        char *text = cJSON_PrintUnformatted(j.get());
+        if (text) media::restore_history(text);
+        cJSON_free(text);
+    }
     else if (cmd == "playlist") media::play_playlist(value, num(j.get(), "item", 0));  // value: the list
     else if (cmd == "favorite") media::toggle_favorite();
     else if (cmd == "add_station") {  // a search result: {"station": {...}, "value": 1 to try it now (on trial), 0 to keep it}

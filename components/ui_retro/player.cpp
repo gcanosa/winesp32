@@ -174,6 +174,7 @@ void refresh(lv_timer_t *)
     std::string text = radio ? std::to_string(n.station + 1) + ". " + n.title
                        : n.mode == media::Mode::Music && !st.title.empty() ? st.title : n.title;
     if (st.state == S::Error) text += " - ERROR: " + st.error;
+    else if (st.state == S::Reconnecting && !st.error.empty()) text += " - " + st.error;
     else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
     set_text(s_marquee, text.c_str());
     if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", n.subtitle.c_str(), st.station.empty() ? n.title.c_str() : st.station.c_str());

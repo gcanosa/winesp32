@@ -223,6 +223,7 @@ async function poll() {
   const radio = n.mode === 'radio';
   let text = radio ? `${n.station + 1}. ${n.title}` : n.mode === 'music' && a.title ? a.title : n.title;
   if (a.state === 'error') text += ' - ERROR: ' + a.error;
+  else if (a.state === 'reconnecting' && a.error) text += ' - ' + a.error;
   else if (radio && a.title) text += ' - ' + a.title;
   if ($('marquee').textContent !== text) $('marquee').textContent = text;
   $('sub').textContent = radio ? `${n.subtitle} ${a.station ? '- ' + a.station : ''}` : n.subtitle;

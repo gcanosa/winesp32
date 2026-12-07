@@ -90,6 +90,8 @@ template <typename F> void edit_status(F f)
     f(s_status);
 }
 void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
+// Retrying: the screen says why ("cannot connect", "connection lost"), not only RECONNECTING.
+void set_reconnecting(const std::string &why) { edit_status([&](Status &s) { s.state = State::Reconnecting, s.error = why; }); }
 
 void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0)
 {
@@ -368,7 +370,7 @@ void run_hls(std::string url, std::string body)
     retry:
         if (s_has_request) return;
         ESP_LOGW(TAG, "HLS: %s, retry in %d ms", error.c_str(), backoff);
-        set_state(State::Reconnecting);
+        set_reconnecting(error);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoff));
         if (s_has_request) return;
         backoff = std::min(backoff * 2, app::STREAM_RECONNECT_MAX_MS);
@@ -545,7 +547,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             if (error.empty()) error = "connection lost";
         }
         ESP_LOGW(TAG, "%s, retry in %d ms", error.c_str(), backoff);
-        set_state(State::Reconnecting);
+        set_reconnecting(error);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoff));
         if (s_has_request) return;
         backoff = std::min(backoff * 2, app::STREAM_RECONNECT_MAX_MS);

@@ -41,11 +41,6 @@ void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
         lv_obj_t *frame = panel(now, RIGHT - k->flag_w * 3 - 2, 8, k->flag_w * 3 + 2, FLAG_H * 3 + 2, Bevel::Sunken);
         lv_obj_set_pos(flag(frame, *k, 3), 1, 1);
     }
-    lv_obj_t *city = label(now, name.c_str(), AMBER, FONT_BIG);
-    lv_label_set_long_mode(city, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-    lv_obj_set_style_text_align(city, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_width(city, WIDTH);
-    lv_obj_set_pos(city, RIGHT - WIDTH, 60);
     const char *land = country_name(c.country);
     const std::string where = std::string(c.home ? LV_SYMBOL_HOME "  " : "") + (land ? land : c.country.c_str());
     lv_obj_t *place = label(now, where.c_str(), LABEL, FONT_UI);
@@ -58,6 +53,13 @@ void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
     if (c.valid) snprintf(buf, sizeof buf, "%.1f^%c", double(to_unit(c.temp_c, f)), f ? 'F' : 'C');
     else snprintf(buf, sizeof buf, "--.-^%c", f ? 'F' : 'C');
     lv_obj_set_pos(seg7(now, 44, buf), 124, 24);
+    // The city takes the room left of the flag up to the temperature, so a name like BARCELONA fits without scrolling.
+    const int city_w = std::max(WIDTH, RIGHT - (124 + art::seg7(buf, 44, [](int, int, int, int, bool) {})) - 12);
+    lv_obj_t *city = label(now, name.c_str(), AMBER, FONT_BIG);
+    lv_label_set_long_mode(city, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(city, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_set_width(city, city_w);
+    lv_obj_set_pos(city, RIGHT - city_w, 60);
     lv_obj_set_pos(label(now, c.valid ? w.label : "NO DATA YET", GREEN, FONT_BIG), 124, 80);
     if (c.valid)
         lv_obj_set_pos(label(now, trf("FEELS LIKE %.1f %c", double(to_unit(c.feels_c, f)), f ? 'F' : 'C').c_str(), LABEL, FONT_SMALL), 124, 99);
