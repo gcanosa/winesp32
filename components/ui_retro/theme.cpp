@@ -982,6 +982,20 @@ struct Seg7Data {
 };
 }  // namespace
 
+void scroll_speed(lv_obj_t *label)
+{
+    // A plain lap time, not lv_anim_speed(): that one rounds to 10 px/s and caps a lap at 10.23 s, so any title long
+    // enough to scroll came out the same at every setting. A circular lap is the text plus 3 spaces
+    // (CONFIG_LV_LABEL_WAIT_CHAR_COUNT); call again after the text changes.
+    const lv_font_t *font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    lv_point_t size;
+    lv_text_get_size(&size, lv_label_get_text(label), font, lv_obj_get_style_text_letter_space(label, LV_PART_MAIN), 0,
+                     LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const int32_t lap = size.x + 3 * lv_font_get_glyph_width(font, ' ', ' ');
+    const uint32_t t = uint32_t(std::max<int32_t>(lap, 1) * 1000 / std::max(conf().scroll_speed, 1));
+    if (lv_obj_get_style_anim_duration(label, LV_PART_MAIN) != t) lv_obj_set_style_anim_duration(label, t, 0);
+}
+
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial)
 {
     lv_obj_t *o = canvas_obj(parent, 1, height);

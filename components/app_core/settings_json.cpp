@@ -90,6 +90,7 @@ std::string to_json(const Settings &s)
     cJSON *pal = cJSON_AddArrayToObject(r, "clock_palettes");
     for (int p : s.clock_palette) cJSON_AddItemToArray(pal, cJSON_CreateNumber(p));
     cJSON_AddNumberToObject(r, "visualizer", s.visualizer);
+    cJSON_AddNumberToObject(r, "scroll_speed", s.scroll_speed);
     cJSON *alarms = cJSON_AddArrayToObject(r, "alarms");
     for (const Alarm &a : s.alarms) {
         cJSON *o = cJSON_CreateObject();
@@ -209,6 +210,7 @@ Settings from_json(const char *json)
         s.clock_palette[pi++] = cJSON_IsNumber(pal) ? std::clamp(pal->valueint, 0, 15) : 0;
     }
     s.visualizer = get_int(r, "visualizer", 0, 0, 5);
+    s.scroll_speed = get_int(r, "scroll_speed", d.scroll_speed, 5, 100);
     const cJSON *a;
     cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(r, "alarms"))
     {

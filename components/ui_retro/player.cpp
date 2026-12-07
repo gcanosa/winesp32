@@ -177,6 +177,7 @@ void refresh(lv_timer_t *)
     else if (st.state == S::Reconnecting && !st.error.empty()) text += " - " + st.error;
     else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
     set_text(s_marquee, text.c_str());
+    scroll_speed(s_marquee);  // after the text: the lap time follows its width (and the setting)
     if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", n.subtitle.c_str(), st.station.empty() ? n.title.c_str() : st.station.c_str());
     else if (st.duration_ms) snprintf(buf, sizeof buf, "#FFB000 %s# %s / %s", n.subtitle.c_str(), clock(st.position_ms).c_str(), clock(st.duration_ms).c_str());
     else snprintf(buf, sizeof buf, "#FFB000 %s#", n.subtitle.c_str());

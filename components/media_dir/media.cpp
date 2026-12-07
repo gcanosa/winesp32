@@ -520,8 +520,15 @@ std::vector<HistoryItem> history()
 
 Now now()
 {
-    std::lock_guard lock(s_mutex);
-    return s_now;
+    Now n;
+    {
+        std::lock_guard lock(s_mutex);
+        n = s_now;
+    }
+    // a pasted URL: once the stream sends its icy-name, that is its title (and what FAV saves it as)
+    if (n.mode == Mode::Radio && n.station < 0)
+        if (const audio::Status st = audio::status(); !st.station.empty()) n.title = st.station;
+    return n;
 }
 
 std::vector<Episode> episodes()

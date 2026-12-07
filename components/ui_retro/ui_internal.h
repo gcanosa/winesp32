@@ -68,6 +68,7 @@ inline constexpr char MONO_CHECK[] = "\xE2\x88\x9A";  // U+221A
 inline constexpr char MONO_PLAY[] = "\xE2\x96\xBA";   // U+25BA
 inline constexpr char MONO_HEART[] = "\xE2\x99\xA5";  // U+2665
 lv_obj_t *icon(lv_obj_t *parent, const char *glyph);    // in the parent's text color, so it follows a button's states
+void scroll_speed(lv_obj_t *label);  // a scrolling label at settings.scroll_speed (call again after a change)
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial);  // '^' draws a degree sign
 void seg7_set(lv_obj_t *obj, const char *text);
 lv_obj_t *sprite(lv_obj_t *parent, int size, art::Icon icon);

@@ -84,7 +84,7 @@ const LANG = {
     'Scan': 'Buscar', 'SSID (hidden networks too)': 'SSID (también redes ocultas)', 'Password': 'Clave', 'Connect': 'Conectar',
     'Scanning...': 'Buscando...', 'open': 'abierta', 'No networks found.': 'No hay redes.',
     'Connecting... the device may get a new IP address.': 'Conectando... el equipo puede cambiar de dirección IP.',
-    'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO',
+    'SETTINGS (saved on change)': 'AJUSTES (se guardan al cambiar)', 'LANGUAGE': 'IDIOMA', 'BRIGHTNESS': 'BRILLO', 'SCROLL SPEED': 'VELOCIDAD TEXTO', 'Slow': 'Lenta', 'Medium': 'Media', 'Fast': 'Rápida',
     'AUDIO OUTPUT': 'SALIDA DE AUDIO', 'Onboard speaker': 'Parlante interno', 'External I2S': 'I2S externo',
     'BOOT SOUND': 'SONIDO AL INICIAR', 'chime while starting': 'melodía al arrancar', 'CHANNELS': 'CANALES', 'REPEAT': 'REPETIR', 'Off (stop after the last)': 'No (parar tras la última)', 'SHUFFLE': 'ALEATORIO', 'random order (SD music)': 'orden aleatorio (música SD)', 'Repeat folder': 'Repetir carpeta', 'Repeat track': 'Repetir pista', '(SD music)': '(música SD)', 'Stereo': 'Estéreo', 'Mono downmix': 'Mono', 'RING BUFFER': 'BÚFER', 'KB (after reboot)': 'KB (al reiniciar)',
     'ENCODER DIAL': 'PERILLA', 'Volume': 'Volumen', 'Station': 'Emisora', 'SCREENSAVER': 'SALVAPANTALLA', 'SCREEN OFF': 'APAGAR LCD', 'PIN LOCK': 'BLOQUEO PIN', '4 digits asked before a tap or the knob leaves the screensaver': '4 dígitos pedidos al tocar o girar la perilla para salir del salvapantalla', 'DIM': 'ATENUAR', 'Never': 'Nunca', 'SHOW': 'MOSTRAR', 'Off': 'No',
@@ -226,6 +226,7 @@ async function poll() {
   else if (a.state === 'reconnecting' && a.error) text += ' - ' + a.error;
   else if (radio && a.title) text += ' - ' + a.title;
   if ($('marquee').textContent !== text) $('marquee').textContent = text;
+  marqueeSpeed();
   $('sub').textContent = radio ? `${n.subtitle} ${a.station ? '- ' + a.station : ''}` : n.subtitle;
   $('dur').textContent = a.duration_ms ? `${clock(a.position_ms)} / ${clock(a.duration_ms)}` : '';
   $('kbps').textContent = a.bitrate_kbps ? a.bitrate_kbps + ' kbps' : '--- kbps';
@@ -566,9 +567,17 @@ $('nwRefreshNow').onclick = () => {
 $('nwRead').onclick = () => api('/api/news', { cmd: 'viewed' }).then(loadNews);
 
 // ----------------------------------------------------------------------------------------------- system
+// The title scrolls at settings.scroll_speed px/s, like the device; the span runs its own width (padding-left 100% included)
+let scrollSpeed = 25;
+// Measured on every poll: a hidden tab measures 0 (0 s left the text parked off to the right), and the same value is not re-set
+const marqueeSpeed = () => {
+  const w = $('marquee').offsetWidth, dur = (w / scrollSpeed).toFixed(1) + 's';
+  if (w && $('marquee').style.getPropertyValue('--dur') !== dur) $('marquee').style.setProperty('--dur', dur);
+};
 async function loadSettings() {
   fillPw();
   const s = await api('/api/settings');
+  scrollSpeed = s.scroll_speed || 25; marqueeSpeed();
   document.querySelectorAll('[data-set]').forEach(el => {
     const v = s[el.dataset.set];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
@@ -578,6 +587,7 @@ async function loadSettings() {
 document.querySelectorAll('[data-set]').forEach(el => el.onchange = () => {
   const v = el.type === 'checkbox' ? el.checked : el.type === 'range' || 'num' in el.dataset ? +el.value : el.value;
   settingsPost({ [el.dataset.set]: v });
+  if (el.dataset.set === 'scroll_speed') { scrollSpeed = v; marqueeSpeed(); }
 });
 document.querySelector('[data-set=brightness]').oninput = e => e.target.style.setProperty('--p', e.target.value + '%');
 $('wScan').onclick = async () => {

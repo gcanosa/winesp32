@@ -729,6 +729,8 @@ void vu_update(lv_timer_t *)
     const bool music = n.mode == media::Mode::Music;
     set_text(s_vu_name, music && !st.title.empty() ? st.title : n.title);  // a card track: its ID3 title, then the folder
     set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
+    scroll_speed(s_vu_name);
+    scroll_speed(s_vu_song);
     set_text(s_vu_time, clock_text());
 }
 
@@ -796,7 +798,7 @@ struct Want {  // what a cover is for
     std::string term, hint;
     bool podcast = false;
     std::string name, stream, logo;  // radio: the station's name, stream URL and logo URL ("" = not known): the fallback picture
-    // The logo is not part of what is wanted: looking it up fills it in the list, and that must not ask for the picture again.
+    // The logo is compared on its own (tick()): job() records the one a lookup found, so that fill-in asks nothing again.
     bool operator==(const Want &o) const { return term == o.term && hint == o.hint && podcast == o.podcast && name == o.name && stream == o.stream; }
 };
 struct Palette {
@@ -1006,7 +1008,7 @@ bool decode_logo(const std::string &d, Rgba &out)
     if (d.size() > 24 && !memcmp(b, "\x89PNG\r\n\x1a\n", 8)) {
         const auto be32 = [&](int at) { return uint32_t(b[at]) << 24 | uint32_t(b[at + 1]) << 16 | uint32_t(b[at + 2]) << 8 | b[at + 3]; };
         const uint32_t w = be32(16), h = be32(20);
-        if (!w || !h || w > 2048 || h > 2048 || uint64_t(w) * h > uint64_t(app::LOGO_MAX_AREA)) return false;
+        if (!w || !h || w > 2048 || h > 2048 || uint64_t(w) * h > uint64_t(app::LOGO_PNG_MAX_AREA)) return false;
         // LVGL's patched LodePNG does not return pixels: *out is an lv_draw_buf_t (RGBA bytes in ->data, rows of 4 * w).
         lv_draw_buf_t *decoded = nullptr;
         unsigned pw = 0, ph = 0;
@@ -1022,9 +1024,9 @@ bool decode_logo(const std::string &d, Rgba &out)
 
 // The station's logo (looked up in radio-browser once per boot when the list has none, and then kept in the list) on a
 // background taken from it, or, with no usable logo, a tile made from the station's name.
-Cover *station_cover(const Want &w)
+Cover *station_cover(Want &w)
 {
-    std::string url = w.logo;
+    std::string &url = w.logo;  // a radio-browser find goes back to job(): s_asked then knows the list has it
     if (url.empty() && !w.stream.empty() && !s_logo_asked.count(w.stream)) {
         bool answered = false;
         url = media::find_station_logo(w.stream, &answered);
@@ -1066,6 +1068,7 @@ void job(uint32_t session, Want w)
     ESP_LOGI("art", "%s: %s", w.term.c_str(), c ? "cover" : "no cover");
     if (!bsp::lock()) return drop(c);
     if (session == s_session) {
+        s_asked.logo = w.logo;  // the logo it was made with (or found): a different one in the list is an edit to show
         drop(s_in);
         s_in = c;
         c = nullptr;
@@ -1180,7 +1183,8 @@ void tick(lv_timer_t *)
     // no cover came: ask again now and then (the network may be back); a song that has its cover keeps it
     if (!s_busy && !s_in_ready && !s_cur && !s_asked.term.empty() && lv_tick_elaps(s_asked_at) > uint32_t(app::ART_RETRY_S) * 1000)
         s_asked = {};
-    if (!s_busy && !s_in_ready && !(L.want == s_asked)) request(L.want);
+    // a new song or station, or a logo edited in the Web Console
+    if (!s_busy && !s_in_ready && (!(L.want == s_asked) || L.want.logo != s_asked.logo)) request(L.want);
 }
 
 lv_obj_t *placeholder(lv_obj_t *scr)

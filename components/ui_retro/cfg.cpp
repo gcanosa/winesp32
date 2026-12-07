@@ -207,12 +207,16 @@ void screensaver_rows(const settings::Settings &s)
                         LV_EVENT_CLICKED, nullptr);
 }
 
+constexpr int SCROLL_SPEEDS[] = {15, 25, 40};  // px/s; 40 is LVGL's own default
+
 void tab_display(const settings::Settings &s)
 {
     range(row("BRIGHTNESS"), 5, 100, bsp::brightness(), [](int v) {
         bsp::set_brightness(v);
         set([v](settings::Settings &s) { s.brightness = v; });
     });
+    seg(row("SCROLL SPEED"), {"SLOW", "MEDIUM", "FAST"}, s.scroll_speed < 20 ? 0 : s.scroll_speed < 35 ? 1 : 2,
+        [](int i) { set([i](settings::Settings &s) { s.scroll_speed = SCROLL_SPEEDS[i]; }); });
     screensaver_rows(s);
     const bsp::PowerStatus p = bsp::power_status();
     lv_label_set_text(pill(row("POWER SOURCE"), "SRC"), tr(p.source == bsp::PowerSource::Battery ? "BATTERY" : "EXT 5V").c_str());
