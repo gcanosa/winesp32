@@ -30,6 +30,8 @@ int main()
     s.screensaver_cycle_s = 60;
     s.display_off_min = 60;
     s.dim_min = 2;
+    s.screen_lock = true;
+    s.screen_pin = "0420";
     s.alarms = {{6, 45, 0b0111110, true, "Work", "Groove Salad", "http://x/gs"}, {9, 0, 0, false, "", "", "", app::AlarmTone::Buzzer}};
     s.cities = {{"London", "GB", 51.5072, -0.1276}, {"Tokyo", "JP", 35.6895, 139.6917}};
     s.podcast_index_key = "key \"with\" quotes";
@@ -48,6 +50,7 @@ int main()
     const Settings c = from_json(R"({"volume": 250, "brightness": -3, "audio_output": "bogus", "unknown": 1,
         "cities": [{"name": "a"}, {"name": ""}, {"name": "b", "lat": 123}, {"name": "c"}, {"name": "d"}, {"name": "e"}]})");
     assert(from_json(R"({"language": "xx"})").language == "en");
+    assert(from_json(R"({"screen_pin": "12a4"})").screen_pin.empty() && from_json(R"({"screen_pin": "12345"})").screen_pin.empty());
     const Settings al = from_json(R"({"ntp_server": "", "clock_skin": "?", "alarms": [{"hour": 30, "minute": -1, "days": 999}]})");
     assert(al.ntp_server == app::NTP_SERVER && al.clock_skin == d.clock_skin);
     // A long reminder is cut to REMINDER_MAX_LEN bytes, never inside a character (here a 2-byte "é" at the edge).

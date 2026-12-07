@@ -91,6 +91,8 @@ struct Settings {
     int screensaver_cycle_s = app::DEFAULT_SCREENSAVER_CYCLE_S;
     SaverMode screensaver_mode = SaverMode::Weather;
     ComputerSaver screensaver_computer = ComputerSaver::Random;
+    bool screen_lock = false;  // with a screen_pin: a touch or the knob must type it to leave the screensaver
+    std::string screen_pin;    // 4 digits, kept while the lock is off; empty = none set
     // news
     bool news_enabled = true;          // false: nothing is fetched (feeds, podcast new-episode checks), what is cached stays
     std::vector<NewsFeed> news_feeds;  // at most app::NEWS_MAX_FEEDS

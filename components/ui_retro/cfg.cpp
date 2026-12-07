@@ -197,6 +197,14 @@ void screensaver_rows(const settings::Settings &s)
     check(row("CYCLE CITIES"), s.screensaver_cycle, [](bool on) { set([on](settings::Settings &s) { s.screensaver_cycle = on; }); });
     seg(row("EVERY"), {"20 S", "1 MIN", "5 MIN"}, index_of({20, 60, 300}, s.screensaver_cycle_s, 0),
         [](int i) { set([i](settings::Settings &s) { s.screensaver_cycle_s = cycle_s[i]; }); });
+    lv_obj_t *lock = row("PIN LOCK");  // asked before a touch or the knob leaves the screensaver; off keeps the PIN
+    check(lock, s.screen_lock && !s.screen_pin.empty(), [](bool on) {
+        if (on && settings::get().screen_pin.empty()) return pin_set([] { show_tab(DISPLAY); });  // nothing to lock with yet
+        set([on](settings::Settings &s) { s.screen_lock = on; });
+    });
+    lv_label_set_text(pill(lock, "PIN"), s.screen_pin.empty() ? "----" : "****");
+    lv_obj_add_event_cb(button(lock, "SET", 60, 20, FONT_SMALL), [](lv_event_t *) { pin_set([] { show_tab(DISPLAY); }); },
+                        LV_EVENT_CLICKED, nullptr);
 }
 
 void tab_display(const settings::Settings &s)

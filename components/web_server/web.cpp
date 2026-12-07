@@ -64,6 +64,7 @@ namespace {
 const char *TAG = "web";
 constexpr size_t MAX_BODY = 96 * 1024;  // JSON bodies (station lists, episode lists); OTA streams instead
 constexpr char SECRET_MASK[] = "********";
+constexpr char PIN_MASK[] = "****";  // never a valid PIN (digits only): posted back unchanged, it is skipped
 
 // ------------------------------------------------------------------------------------------------ helpers
 
@@ -934,6 +935,8 @@ esp_err_t get_settings(httpd_req_t *req)
     Json j(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     if (cJSON *secret = cJSON_GetObjectItemCaseSensitive(j.get(), "podcast_index_secret"); cJSON_IsString(secret) && *secret->valuestring)
         cJSON_SetValuestring(secret, SECRET_MASK);  // write-only from the browser's point of view
+    if (cJSON *pin = cJSON_GetObjectItemCaseSensitive(j.get(), "screen_pin"); cJSON_IsString(pin) && *pin->valuestring)
+        cJSON_SetValuestring(pin, PIN_MASK);  // write-only too: the browser only learns that one is set
     cJSON *zones = cJSON_AddArrayToObject(j.get(), "time_zones");  // read-only: the choices for "timezone"
     for (const app::TimeZone &z : app::TIME_ZONES) {
         cJSON *o = cJSON_CreateObject();
@@ -958,6 +961,7 @@ esp_err_t post_settings(httpd_req_t *req)
     Json merged(cJSON_Parse(settings::to_json(settings::get()).c_str()), cJSON_Delete);
     for (cJSON *item = patch->child; item; item = item->next) {
         if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
+        if (!strcmp(item->string, "screen_pin") && cJSON_IsString(item) && !strcmp(item->valuestring, PIN_MASK)) continue;
         if (!strcmp(item->string, "cities") || !strcmp(item->string, "news_feeds") || !strcmp(item->string, "time_zones")) continue;  // edited through /api/weather, /api/news
         cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, cJSON_Duplicate(item, true));
     }

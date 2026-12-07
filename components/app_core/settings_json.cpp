@@ -123,6 +123,8 @@ std::string to_json(const Settings &s)
     cJSON_AddNumberToObject(r, "screensaver_cycle_s", s.screensaver_cycle_s);
     cJSON_AddStringToObject(r, "screensaver_mode", SAVER_NAMES[int(s.screensaver_mode)]);
     cJSON_AddStringToObject(r, "screensaver_computer", COMPUTER_NAMES[int(s.screensaver_computer)]);
+    cJSON_AddBoolToObject(r, "screen_lock", s.screen_lock);
+    cJSON_AddStringToObject(r, "screen_pin", s.screen_pin.c_str());
     cJSON *feeds = cJSON_AddArrayToObject(r, "news_feeds");
     for (const NewsFeed &f : s.news_feeds) {
         cJSON *o = cJSON_CreateObject();
@@ -233,6 +235,9 @@ Settings from_json(const char *json)
     s.screensaver_cycle_s = get_int(r, "screensaver_cycle_s", d.screensaver_cycle_s, 10, 3600);
     s.screensaver_mode = get_enum(r, "screensaver_mode", d.screensaver_mode, SAVER_NAMES);
     s.screensaver_computer = get_enum(r, "screensaver_computer", d.screensaver_computer, COMPUTER_NAMES);
+    s.screen_lock = get_bool(r, "screen_lock", d.screen_lock);
+    s.screen_pin = get_str(r, "screen_pin", "");
+    if (s.screen_pin.size() != 4 || s.screen_pin.find_first_not_of("0123456789") != std::string::npos) s.screen_pin.clear();
     cJSON_ArrayForEach(c, cJSON_GetObjectItemCaseSensitive(r, "news_feeds"))
     {
         if (s.news_feeds.size() == size_t(app::NEWS_MAX_FEEDS)) break;

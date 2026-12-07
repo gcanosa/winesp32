@@ -140,6 +140,13 @@ lv_obj_t *clock_menu_open();
 void wake_screensaver();
 void screensaver_now();  // start the configured screensaver without waiting for the idle time
 bool screensaver_on();
+// PIN keypad on the top layer (pin_lock.cpp). pin_ask: checks settings.screen_pin, on_ok after the right one, on_cancel
+// on X, 10 s without a touch, or the third wrong PIN in a row (then pin_blocked() for 10 s). pin_set: saves 4 new digits as the PIN and turns the lock on; on_done either way.
+void pin_ask(std::function<void()> on_ok, std::function<void()> on_cancel);
+void pin_set(std::function<void()> on_done);
+bool pin_open();
+bool pin_blocked();
+void pin_close();
 lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 lv_obj_t *nasa_saver_open();  // the same screen, a NASA photo slideshow
 lv_obj_t *art_saver_open();   // the cover of what plays, with artist and song beside it (needs the network)

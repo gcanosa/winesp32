@@ -34,6 +34,7 @@ bool s_dim;              // backlight at DIM_BRIGHTNESS after dim_min idle, over
 lv_obj_t *s_dim_catcher;
 
 void wake();
+void wake_tap();
 
 // A transparent layer over everything: the tap that wakes the device must not also press a button.
 lv_obj_t *catcher()
@@ -41,7 +42,7 @@ lv_obj_t *catcher()
     lv_obj_t *c = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(c);
     lv_obj_set_size(c, 480, 320);
-    lv_obj_add_event_cb(c, [](lv_event_t *) { lv_async_call([](void *) { wake(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
+    lv_obj_add_event_cb(c, [](lv_event_t *) { lv_async_call([](void *) { wake_tap(); }, nullptr); }, LV_EVENT_PRESSED, nullptr);
     return c;
 }
 
@@ -59,6 +60,7 @@ void wake()
 {
     undim();
     if (!s_saver) return;
+    pin_close();
     s_saver = false;
     s_last_input = lv_tick_get();
     if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
@@ -78,6 +80,19 @@ void wake()
     show_tile(0);
 }
 
+// A touch or the knob on a screensaver: with a PIN set, the keypad first (pin_lock.cpp). The Web Console, an alarm
+// and the display-off timer still call wake() directly.
+void wake_tap()
+{
+    if (!s_saver || !conf().screen_lock || conf().screen_pin.empty()) return wake();
+    undim();
+    if (pin_open() || pin_blocked()) return;  // three wrong PINs: taps do nothing for a while
+    if (s_blank) bsp::set_brightness(settings::get().brightness);  // light up for the keypad
+    pin_ask(wake, [] {
+        if (s_blank) bsp::set_brightness(0);
+    });
+}
+
 void start_saver(bool blank)
 {
     s_saver = true;
@@ -94,7 +109,7 @@ void run_actions(void *)
     const bool click = s_click, long_press = s_long;
     s_steps = 0;
     s_click = s_long = false;
-    if (s_saver || s_dim) return wake();
+    if (s_saver || s_dim) return wake_tap();
     if (clock_ringing()) return clock_ring_encoder(steps, click, long_press);
     switch (page()) {
     case Page::Player: player_encoder(steps, click, long_press); break;
