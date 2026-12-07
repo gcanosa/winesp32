@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Renders the metallic chassis texture (480x320, RGB565 little endian) every screen uses as its background:
 a lit plate that darkens toward its rim (like a cylindrical brushed-metal faceplate), faint mottling, brushed
-streaks and a little grain. Stdlib only; the seed is fixed so the output is reproducible.
-    tools/gen_chassis.py        -> components/ui_retro/images/chassis.rgb565 (committed, embedded by CMake)
+streaks and a little grain. Stdlib only; the seed is fixed so the output is reproducible. Stored zlib-packed (the grain
+keeps it at ~62 KB instead of 300); window() in theme.cpp unpacks it into PSRAM once.
+    tools/gen_chassis.py        -> components/ui_retro/images/chassis.rgb565.z (committed, embedded by CMake)
 """
 import math
 import os
 import random
 import struct
+import zlib
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'components', 'ui_retro', 'images', 'chassis.rgb565')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'components', 'ui_retro', 'images', 'chassis.rgb565.z')
 W, H = 480, 320
 SHEEN = 0.12      # leftover mottling on top of the plate shading, about +-SHEEN/2 of the brightness
 ANGLE = math.radians(-28)
@@ -62,8 +64,8 @@ def main():
                 px.append(max(0, min(255, round(v))))
             out += struct.pack('<H', (px[0] >> 3) << 11 | (px[1] >> 2) << 5 | px[2] >> 3)
     with open(OUT, 'wb') as f:
-        f.write(out)
-    print(f'{OUT}: {len(out)} bytes')
+        f.write(zlib.compress(out, 9))
+    print(f'{OUT}: {len(out)} bytes, {os.path.getsize(OUT)} packed')
 
 
 if __name__ == '__main__':

@@ -21,9 +21,12 @@
 #include "ui_internal.h"
 #include "wifi.h"
 
-LV_IMAGE_DECLARE(logo_splash);
-LV_IMAGE_DECLARE(logo_about);
 LV_IMAGE_DECLARE(logo_small);
+extern "C" {  // zlib-packed (tools/gen_logo.py): .data is set when unpacked
+extern lv_image_dsc_t logo_splash, logo_about;
+extern const uint8_t logo_splash_z[], logo_about_z[];
+extern const unsigned logo_splash_z_size, logo_about_z_size;
+}
 
 namespace ui {
 namespace {
@@ -252,8 +255,16 @@ void fetch_jingle()
 lv_obj_t *app_logo(lv_obj_t *parent, Logo size)
 {
     lv_obj_t *logo = lv_image_create(parent);
-    lv_image_set_src(logo, size == Logo::Large ? &logo_splash : size == Logo::Medium ? &logo_about : &logo_small);
-    if (size == Logo::Small) return logo;  // always on screen in the Player: static, no redraws
+    if (size == Logo::Small) {
+        lv_image_set_src(logo, &logo_small);
+        return logo;  // always on screen in the Player: static, no redraws
+    }
+    // ponytail: unpacked once and kept (splash 136 KB, About 31 KB of PSRAM); free the splash's after boot if PSRAM gets tight
+    lv_image_dsc_t &img = size == Logo::Large ? logo_splash : logo_about;
+    if (!img.data)
+        img.data = size == Logo::Large ? inflate_psram(logo_splash_z, logo_splash_z_size, img.data_size)
+                                       : inflate_psram(logo_about_z, logo_about_z_size, img.data_size);
+    if (img.data) lv_image_set_src(logo, &img);
     lv_obj_set_style_image_recolor(logo, rgb(WHITE), 0);  // a lightning flash: the emblem flickers toward white
     lv_obj_set_style_image_recolor_opa(logo, LV_OPA_TRANSP, 0);
     s_t0 = lv_tick_get();
@@ -296,11 +307,19 @@ lv_obj_t *about_open()
     lv_obj_t *info = panel(scr, 160, 29, 315, 216, Bevel::Sunken, 2);
     lv_obj_set_flex_flow(info, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(info, 8, 0);
+    lv_obj_set_style_pad_right(info, 4, 0);  // the text runs almost to the right border
     lv_obj_set_style_pad_row(info, 4, 0);
     const esp_app_desc_t *app = esp_app_get_description();
-    text_line(info, "WINESP32", GREEN, FONT_BIG);
-    text_line(info, (std::string("FIRMWARE ") + app->version).c_str(), AMBER, FONT_MONO);
-    text_line(info, app->date, AMBER, FONT_MONO);  // its own line: a long version string left no room for it
+    // Name, version and build date right-aligned on the panel's right edge.
+    lv_obj_t *head = hbox(info, 0);
+    lv_obj_set_width(head, LV_PCT(100));
+    lv_obj_set_flex_flow(head, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(head, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_row(head, 4, 0);
+    for (lv_obj_t *l : {text_line(head, "WINESP32", GREEN, FONT_BIG),
+                        text_line(head, (std::string("FIRMWARE ") + app->version).c_str(), AMBER, FONT_MONO),
+                        text_line(head, app->date, WHITE, FONT_MONO)})  // its own line: a long version left no room
+        lv_obj_set_width(l, LV_SIZE_CONTENT);
     lv_obj_t *desc = label(info, "Internet radio, podcasts, weather, news and clocks for the ESP32-S3, with a 90s desktop player look.", LABEL, FONT_UI);
     lv_obj_set_width(desc, LV_PCT(100));
     lv_label_set_long_mode(desc, LV_LABEL_LONG_MODE_WRAP);

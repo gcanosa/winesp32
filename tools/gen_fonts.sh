@@ -7,21 +7,47 @@
 #                           options LVGL used for lv_font_unscii_8/16 (16 is unscii-8 doubled), so the pixels match.
 #                           Unscii lacks a few glyphs (single guillemets); those chain on to font_latin_*. Also three
 #                           CP437 pixel marks for list columns (LV_SYMBOL_* aren't in Unscii): check, play, heart.
+#   Cyrillic in all of them (Greek only in unscii: Montserrat has none).
+#   font_cjk_12: Fusion Pixel 12 px (SIL OFL, fonts/fusion-pixel/), the last fallback behind font_latin_*: common Chinese
+#                (GB2312 + Big5 level 1), Japanese (JIS X 0208 kanji, kana), Korean (KS X 1001 Hangul), CJK punctuation,
+#                fullwidth forms, Greek and ASCII (for the code rain saver, matching the katakana), ~13k glyphs, ~310 KB.
+#                Downloaded once into a cache (needs curl, python3).
+#                Rollback-able: drop it (and its --lv-fallback) if flash gets short.
 set -e
 cd "$(dirname "$0")/.."
 LATIN=0xA0-0x17F,0x218-0x21B,0x2013-0x2014,0x2018-0x201E,0x2020-0x2022,0x2026,0x2030,0x20AC,0x2122
 OUT=components/ui_retro/fonts
 mkdir -p "$OUT"
+FPF_VER=2026.11.10
+CACHE=${TMPDIR:-/tmp}/winesp32_fonts
+CJK_FONT=$CACHE/fusion-pixel-12px-proportional-zh_hans.ttf.woff
+if [ ! -f "$CJK_FONT" ]; then
+    mkdir -p "$CACHE"
+    curl -sL -o "$CACHE/fpf.zip" "https://github.com/TakWolf/fusion-pixel-font/releases/download/$FPF_VER/fusion-pixel-font-12px-proportional-ttf.woff-v$FPF_VER.zip"
+    unzip -o -q "$CACHE/fpf.zip" -d "$CACHE"
+fi
+CJK_CHARS=$(python3 -c '
+s = set()
+for enc, rows, cols in [("gb2312", (0xB0, 0xF7), (0xA1, 0xFE)), ("big5", (0xA4, 0xC6), (0x40, 0xFE)),
+                        ("euc_jp", (0xB0, 0xF4), (0xA1, 0xFE)), ("euc_kr", (0xB0, 0xC8), (0xA1, 0xFE))]:
+    for a in range(rows[0], rows[1] + 1):
+        for b in range(cols[0], cols[1] + 1):
+            try: s.add(bytes([a, b]).decode(enc))
+            except UnicodeDecodeError: pass
+for lo, hi in [(0x21, 0x7E), (0x3000, 0x303F), (0x3040, 0x30FF), (0x3131, 0x318E), (0xFF00, 0xFFEF), (0x370, 0x3FF)]:
+    s.update(map(chr, range(lo, hi + 1)))
+print("".join(sorted(c for c in s if len(c) == 1 and c.isprintable())), end="")')
 conv() { npx --yes lv_font_conv@1.5.3 --format lvgl --lv-include lvgl.h --no-compress "$@"; }
 for size in 10 12 16; do
-    conv --font fonts/Montserrat-Medium.ttf -r "$LATIN,0x2039-0x203A" --size "$size" --bpp 4 \
-        --lv-font-name "font_latin_$size" -o "$OUT/font_latin_$size.c"
+    conv --font fonts/Montserrat-Medium.ttf -r "$LATIN,0x2039-0x203A,0x400-0x4FF" --size "$size" --bpp 4 \
+        --lv-fallback font_cjk_12 --lv-font-name "font_latin_$size" -o "$OUT/font_latin_$size.c"
 done
 for size in 8 16; do
     fallback=font_latin_$([ "$size" = 8 ] && echo 10 || echo 16)
-    conv --font fonts/unscii-8.ttf -r "$LATIN,0x221A,0x25BA,0x2665" --size "$size" --bpp 1 --no-prefilter --force-fast-kern-format \
+    conv --font fonts/unscii-8.ttf -r "$LATIN,0x221A,0x25BA,0x2665,0x370-0x3FF,0x400-0x4FF" --size "$size" --bpp 1 --no-prefilter --force-fast-kern-format \
         --lv-fallback "$fallback" --lv-font-name "font_unscii_latin_$size" -o "$OUT/font_unscii_latin_$size.c"
 done
+conv --font "$CJK_FONT" --symbols "$CJK_CHARS" --size 12 --bpp 1 --no-prefilter --lv-font-name font_cjk_12 -o "$OUT/font_cjk_12.c"
 # Clock skins (flip cards, nixie tubes): digits, colon and dash only, Montserrat-Medium.
 conv --font fonts/Montserrat-Medium.ttf -r 0x2D,0x30-0x3A --size 120 --bpp 4 --lv-font-name font_clock_120 -o "$OUT/font_clock_120.c"
 # Player icons LVGL's symbol set lacks: heart (favorite, U+F004) and moon (sleep, U+F186), from the same FontAwesome 5

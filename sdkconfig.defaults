@@ -62,3 +62,13 @@ CONFIG_FATFS_API_ENCODING_UTF_8=y
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=64
 # PNG decoder (LodePNG): the cover saver decodes radio station logos (radio-browser favicons are mostly PNG)
 CONFIG_LV_USE_LODEPNG=y
+
+# Decoders nothing plays (radio, podcasts and card files are MP3 / AAC / M4A / OGG / FLAC / HLS): ~flash only
+# CONFIG_AUDIO_DECODER_G711_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_AMRNB_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_AMRWB_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_ADPCM_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_SBC_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_LC3_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_G722_SUPPORT is not set
+# CONFIG_AUDIO_SIMPLE_DEC_WAV_SUPPORT is not set

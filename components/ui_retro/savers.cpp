@@ -29,6 +29,8 @@
 #include "timekeep.h"
 #include "ui_internal.h"
 
+LV_FONT_DECLARE(font_cjk_12)  // fonts/font_cjk_12.c: the code rain glyphs
+
 // LVGL's own PNG decoder (CONFIG_LV_USE_LODEPNG); its header is not on the include path.
 extern "C" unsigned lodepng_decode32(unsigned char **out, unsigned *w, unsigned *h, const unsigned char *in, size_t insize);
 
@@ -109,11 +111,12 @@ void frame()
 // ------------------------------------------------------------------------------------------------ code rain
 namespace rain {
 
-// 5x7 LED glyphs at 1.5x (dots 2-1-2-1-2 px wide, 2-1-2-... high) in 9 x 12 cells: 53 x 26 of them.
-constexpr int CW = 9, CH = 12, COLS = W / CW, ROWS = H / CH;
-constexpr uint8_t DOT_X[6] = {0, 2, 3, 5, 6, 8}, DOT_Y[8] = {0, 2, 3, 5, 6, 8, 9, 11};  // dot i spans [i], [i + 1]
-constexpr char GLYPHS[] = "0123456789ABCDEFGHJKLMNPQRSTUVXYZ:=+*<>";
-constexpr int NGLYPHS = sizeof GLYPHS - 1;
+// The film's rain: mirrored half-width katakana with digits and a few symbols, drawn 1:1 from the 12 px pixel font
+// (font_cjk_12; the katakana are at most 5 x 11 px) in 7 x 12 cells: 68 x 26 of them.
+constexpr int CW = 7, CH = 12, COLS = W / CW, ROWS = H / CH, BASE = 10;  // BASE: the baseline row in a cell
+constexpr char32_t SYMBOLS[] = U"0123456789Z:.=*+-<>|\"";
+constexpr int NKANA = 0xFF9D - 0xFF66 + 1, NGLYPHS = NKANA + int(std::size(SYMBOLS)) - 1;
+uint8_t mask[NGLYPHS][CH];  // a glyph's rows, bit x = pixel x; mirrored when drawn for katakana
 struct Column {
     float head, speed;  // head row (negative: waiting to fall), rows per frame
     int fade;           // brightness lost per frame: the trail length
@@ -121,6 +124,26 @@ struct Column {
 Column col[COLS];
 uint8_t bright[ROWS][COLS], glyph[ROWS][COLS], shown[ROWS][COLS];  // glyph: index * 2 + mirrored
 uint16_t pal[16];
+
+void make_masks()
+{
+    static bool made;
+    if (made) return;
+    made = true;
+    const auto *fd = static_cast<const lv_font_fmt_txt_dsc_t *>(font_cjk_12.dsc);
+    for (int i = 0; i < NGLYPHS; i++) {
+        const uint32_t cp = i < NKANA ? 0xFF66 + i : SYMBOLS[i - NKANA];
+        lv_font_glyph_dsc_t g = {};
+        if (!lv_font_get_glyph_dsc(&font_cjk_12, &g, cp, 0) || g.resolved_font != &font_cjk_12) continue;
+        const lv_font_fmt_txt_glyph_dsc_t &d = fd->glyph_dsc[g.gid.index];
+        const uint8_t *bits = fd->glyph_bitmap + d.bitmap_index;  // 1 bpp, rows packed back to back, MSB first
+        const int top = BASE - (d.ofs_y + d.box_h), left = (CW - 1 - d.box_w) / 2;
+        for (int y = 0; y < d.box_h; y++)
+            for (int x = 0; x < d.box_w; x++)
+                if (const int n = y * d.box_w + x; bits[n >> 3] >> (7 - (n & 7)) & 1 && top + y >= 0 && top + y < CH && left + x < 8)
+                    mask[i][top + y] |= uint8_t(1 << (left + x));
+    }
+}
 
 void reset(Column &k, int delay)
 {
@@ -131,6 +154,7 @@ void reset(Column &k, int delay)
 
 void start()
 {
+    make_masks();
     for (Column &k : col) reset(k, ROWS * 2);
     memset(bright, 0, sizeof bright);
     memset(shown, 0, sizeof shown);
@@ -144,12 +168,17 @@ void draw(int r, int c)
     shown[r][c] = uint8_t(q);
     rect(x, y, CW, CH, 0);
     if (!q) return;
-    const uint8_t *cols = art::led_glyph(GLYPHS[glyph[r][c] >> 1]);
-    const bool mirror = glyph[r][c] & 1;  // mirrored letters read as an alien script
-    for (int i = 0; i < 5; i++)
-        for (int j = 0; j < 7; j++)
-            if (cols[mirror ? 4 - i : i] >> j & 1)
-                rect(x + DOT_X[i], y + DOT_Y[j], DOT_X[i + 1] - DOT_X[i], DOT_Y[j + 1] - DOT_Y[j], pal[q]);
+    const int g = glyph[r][c] >> 1;
+    const bool mirror = (glyph[r][c] & 1) && g < NKANA;  // as in the film: the katakana mostly mirrored
+    for (int j = 0; j < CH; j++)
+        for (int i = 0; i < CW - 1;) {  // runs of lit pixels as one rect each
+            const auto lit = [&](int k) { return k < CW - 1 && (mask[g][j] >> (mirror ? CW - 2 - k : k) & 1); };
+            if (!lit(i)) { i++; continue; }
+            int e = i;
+            while (lit(e)) e++;
+            rect(x + i, y + j, e - i, 1, pal[q]);
+            i = e;
+        }
 }
 
 void frame()

@@ -47,12 +47,12 @@
 #include "weather.h"
 #include "wifi.h"
 
-extern const uint8_t console_html_start[] asm("_binary_console_html_start");
-extern const uint8_t console_html_end[] asm("_binary_console_html_end");
-extern const uint8_t console_js_start[] asm("_binary_console_js_start");
-extern const uint8_t console_js_end[] asm("_binary_console_js_end");
-extern const uint8_t retro_css_start[] asm("_binary_retro_css_start");
-extern const uint8_t retro_css_end[] asm("_binary_retro_css_end");
+extern const uint8_t console_html_start[] asm("_binary_console_html_gz_start");
+extern const uint8_t console_html_end[] asm("_binary_console_html_gz_end");
+extern const uint8_t console_js_start[] asm("_binary_console_js_gz_start");
+extern const uint8_t console_js_end[] asm("_binary_console_js_gz_end");
+extern const uint8_t retro_css_start[] asm("_binary_retro_css_gz_start");
+extern const uint8_t retro_css_end[] asm("_binary_retro_css_gz_end");
 extern const uint8_t manifest_start[] asm("_binary_manifest_webmanifest_start");
 extern const uint8_t manifest_end[] asm("_binary_manifest_webmanifest_end");
 extern const uint8_t icon_start[] asm("_binary_icon_192_png_start");
@@ -373,16 +373,17 @@ media::Episode episode_from(const cJSON *o)
 
 // ------------------------------------------------------------------------------------------- static files
 
-esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, const char *type)
+esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, const char *type, bool gz = false)
 {
     httpd_resp_set_type(req, type);
+    if (gz) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");  // gzipped at build time (CMakeLists.txt)
     httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
     return httpd_resp_send(req, reinterpret_cast<const char *>(start), end - start);
 }
 
-esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8"); }
-esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript"); }
-esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css"); }
+esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8", true); }
+esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript", true); }
+esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css", true); }
 esp_err_t get_manifest(httpd_req_t *req) { return asset(req, manifest_start, manifest_end, "application/manifest+json"); }
 esp_err_t get_icon(httpd_req_t *req) { return asset(req, icon_start, icon_end, "image/png"); }
 
@@ -593,13 +594,15 @@ esp_err_t put_stations(httpd_req_t *req)
 }
 
 // GET /api/stations/search?q=name&tag=jazz&country=BR&order=popular|trending|votes (all optional): radio-browser.info,
-// playable codecs only. No parameters = the most played stations worldwide.
+// playable codecs only. No parameters = the most played stations worldwide. &source=shoutcast asks SHOUTcast's
+// directory instead (name, else genre, else its top list; country and order don't apply there).
 esp_err_t get_station_search(httpd_req_t *req)
 {
     const std::string order = query(req, "order");
     media::StationQuery q{query(req, "q"), query(req, "tag"), query(req, "country"),
                           order == "votes" ? media::StationOrder::Votes : order == "trending" ? media::StationOrder::Trending
-                                                                                               : media::StationOrder::Popular};
+                                                                                               : media::StationOrder::Popular,
+                          query(req, "source") == "shoutcast"};
     return async_json(req, [q] {
         std::string error;
         const std::vector<media::Station> found = media::find_stations(q, &error);
@@ -900,7 +903,7 @@ esp_err_t get_news(httpd_req_t *req)
     return send(req, j);
 }
 
-// POST /api/news {"cmd": "add", "url": "..."} | {"cmd": "remove", "index": n} | {"cmd": "feed", "index": n, "enabled": bool} | {"cmd": "refresh"} | {"cmd": "viewed"}
+// POST /api/news {"cmd": "add", "url": "..."} | {"cmd": "remove", "index": n} | {"cmd": "feed", "index": n, "enabled": bool} | {"cmd": "refresh"} | {"cmd": "viewed"} | {"cmd": "clear"}
 esp_err_t post_news(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -924,6 +927,7 @@ esp_err_t post_news(httpd_req_t *req)
     else if (cmd == "feed") news::set_feed_enabled(num(j.get(), "index", -1), cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "enabled")));
     else if (cmd == "refresh") news::refresh();
     else if (cmd == "viewed") news::mark_viewed();
+    else if (cmd == "clear") news::clear();
     else return fail(req, "400 Bad Request", "unknown cmd");
     return ok(req);
 }

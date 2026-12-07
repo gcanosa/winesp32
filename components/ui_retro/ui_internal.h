@@ -166,7 +166,8 @@ void pod_show_podcast(int subscription);  // PL > Podcasts: open POD on that sho
 lv_obj_t *diag_open();
 lv_obj_t *about_open();  // CFG > ABOUT
 enum class Logo : uint8_t { Small, Medium, Large };  // 46 px (Player), 110 px (About), 230 px (splash)
-lv_obj_t *app_logo(lv_obj_t *parent, Logo size);    // the emblem; Medium and Large flicker now and then like lightning
+lv_obj_t *app_logo(lv_obj_t *parent, Logo size);
+const uint8_t *inflate_psram(const uint8_t *z, size_t z_len, size_t out_len);  // a zlib asset into PSRAM, or nullptr    // the emblem; Medium and Large flicker now and then like lightning
 void wifi_back();          // encoder long press inside the Wi-Fi setup
 void input_init();           // encoder filter + idle screensaver
 

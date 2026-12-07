@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "audio.h"
+#include "esp_heap_caps.h"
+#include "miniz.h"
 #include "board_config.h"
 #include "bsp.h"
 #include "settings.h"
@@ -173,6 +175,32 @@ void draw_sd(lv_event_t *e)
     for (int i = 0; i < 3; i++) fill(L, x0 + 3 + i * 2, y0 + 2, 1, 3, pins);
 }
 
+// 12x12 pixel-art icons for the title bar's page buttons, drawn in the button's text color.
+using NavIcon = char[12][13];
+constexpr NavIcon ICON_EQ = {".#...#...#..", ".#..###..#..", ".#..###..#..", ".#...#...#..", ".#...#..###.", ".#...#..###.",
+                             ".#...#...#..", "###..#...#..", "###..#...#..", ".#...#...#..", ".#...#...#..", ".#...#...#.."};
+constexpr NavIcon ICON_POD = {"....####....", "...######...", "...#....#...", "...######...", "...#....#...", "...######...",
+                              ".#..####..#.", ".#........#.", "..##....##..", "....####....", ".....##.....", "...######..."};  // studio mic
+constexpr NavIcon ICON_SUN = {".....##.....", ".#...##...#.", "..#......#..", "....####....", "...######...", "##.######.##",
+                              "##.######.##", "...######...", "....####....", "..#......#..", ".#...##...#.", ".....##....."};
+constexpr NavIcon ICON_NEWS = {"############", "#..........#", "#.####.###.#", "#.####.....#", "#.####.###.#", "#.####.....#",
+                               "#......###.#", "#.########.#", "#..........#", "#.########.#", "#..........#", "############"};
+constexpr NavIcon ICON_CLOCK = {"...######...", ".##......##.", ".#...##...#.", "#....##....#", "#....##....#", "#....####..#",
+                                "#....####..#", "#..........#", "#..........#", ".#........#.", ".##......##.", "...######..."};
+constexpr NavIcon ICON_GEAR = {".....##.....", "..#..##..#..", ".##########.", "..###..###..", ".###....###.", "####....####",
+                               "####....####", ".###....###.", "..###..###..", ".##########.", "..#..##..#..", ".....##....."};
+
+void draw_nav_icon(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_current_target_obj(e);
+    const auto &icon = *static_cast<const NavIcon *>(lv_event_get_user_data(e));
+    const uint32_t col = lv_obj_has_state(lv_obj_get_parent(o), LV_STATE_CHECKED) || lv_obj_has_state(lv_obj_get_parent(o), LV_STATE_PRESSED) ? GREEN : LABEL;
+    const lv_area_t a = coords(e);
+    for (int y = 0; y < 12; y++)
+        for (int x = 0; x < 12; x++)
+            if (icon[y][x] == '#') fill(lv_event_get_layer(e), a.x1 + x, a.y1 + y, 1, 1, col);
+}
+
 // Crescent moon (amber): the sleep timer is armed, whatever page is up.
 void draw_sleep(lv_event_t *e)
 {
@@ -184,13 +212,10 @@ void draw_sleep(lv_event_t *e)
 
 lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
 {
-    lv_obj_t *box = canvas_obj(parent, LV_SIZE_CONTENT, 16);
-    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_color(box, rgb(LCD), 0);
+    lv_obj_t *box = canvas_obj(parent, LV_SIZE_CONTENT, 16);  // the tray's background and bevel show through
     lv_obj_set_flex_flow(box, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_right(box, 3, 0);
-    bevel(box, Bevel::Sunken);
+    lv_obj_set_style_pad_right(box, 1, 0);
     lv_obj_t *g = canvas_obj(box, glyph_w, 16);
     lv_obj_add_event_cb(g, draw, LV_EVENT_DRAW_MAIN, nullptr);
     if (draw == draw_sleep) lv_obj_set_user_data(g, g), lv_obj_set_hidden(box, !s_icons.sleep);
@@ -775,9 +800,28 @@ void init_fonts()
 
 lv_obj_t *screen() { return window(nullptr); }
 
-// The metallic chassis texture (tools/gen_chassis.py): a flash-mapped 480x320 RGB565 image, so drawing it is a plain blit.
-extern const uint8_t chassis_start[] asm("_binary_chassis_rgb565_start");
+// The metallic chassis texture (tools/gen_chassis.py): a 480x320 RGB565 image stored zlib-packed (62 KB of flash instead of
+// 300), inflated once into PSRAM by the ROM's tinfl, so drawing it is still a plain blit.
+extern const uint8_t chassis_start[] asm("_binary_chassis_rgb565_z_start");
+extern const uint8_t chassis_end[] asm("_binary_chassis_rgb565_z_end");
 static lv_image_dsc_t s_chassis;  // filled on first use (-Werror=missing-field-initializers rules out a constant)
+
+const uint8_t *inflate_psram(const uint8_t *z, size_t z_len, size_t out_len)
+{
+    auto *out = static_cast<uint8_t *>(heap_caps_malloc(out_len, MALLOC_CAP_SPIRAM));
+    // ~11 KB of state: on the heap, not the LVGL task's stack
+    auto *inf = static_cast<tinfl_decompressor *>(heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM));
+    bool ok = out && inf;
+    if (ok) {
+        tinfl_init(inf);
+        size_t in = z_len, got = out_len;
+        ok = tinfl_decompress(inf, z, &in, out, out, &got, TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) ==
+                 TINFL_STATUS_DONE && got == out_len;
+    }
+    heap_caps_free(inf);
+    if (!ok) heap_caps_free(out), out = nullptr;
+    return out;
+}
 
 lv_obj_t *window(lv_obj_t *parent)
 {
@@ -789,7 +833,9 @@ lv_obj_t *window(lv_obj_t *parent)
     lv_obj_set_style_bg_color(s, rgb(CHASSIS), 0);
     lv_obj_set_style_bg_grad_color(s, rgb(CHASSIS_DK), 0);
     lv_obj_set_style_bg_grad_dir(s, LV_GRAD_DIR_VER, 0);
-    if (!s_chassis.data) {
+    static bool tried;
+    if (!tried) {
+        tried = true;
         s_chassis.header = {};
         s_chassis.header.magic = LV_IMAGE_HEADER_MAGIC;
         s_chassis.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -797,9 +843,9 @@ lv_obj_t *window(lv_obj_t *parent)
         s_chassis.header.h = 320;
         s_chassis.header.stride = 480 * 2;
         s_chassis.data_size = 480 * 320 * 2;
-        s_chassis.data = chassis_start;
+        s_chassis.data = inflate_psram(chassis_start, size_t(chassis_end - chassis_start), s_chassis.data_size);
     }
-    lv_obj_set_style_bg_image_src(s, &s_chassis, 0);  // the gradient above shows only if the image can't be drawn
+    if (s_chassis.data) lv_obj_set_style_bg_image_src(s, &s_chassis, 0);  // the gradient above shows only if the image can't be drawn
     lv_obj_set_style_text_font(s, FONT_UI, 0);
     lv_obj_set_style_text_color(s, rgb(LABEL), 0);
     lv_obj_set_scrollable(s, false);
@@ -1241,15 +1287,11 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
             for (int y = 0; y < 7; y++) fill(lv_event_get_layer(e), a.x1, a.y1 + y, lv_area_get_width(&a), 1, y % 2 ? GRIP_LO : GRIP_HI);
         }, LV_EVENT_DRAW_MAIN, nullptr);
     };
-    mini(bar, 22, draw_wifi);
-    mini(bar, s_icons.battery ? 22 : 9, draw_power);
-    mini(bar, 12, draw_sd);
-    mini(bar, 8, draw_sleep);
     const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);
     lv_obj_set_style_text_letter_space(t, 1, 0);
-    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 108, 0);  // menu pages: what the buttons leave
+    lv_obj_set_style_max_width(t, card || active == Page::WiFi ? 300 : 180, 0);  // menu pages: what the buttons leave
     lv_label_set_long_mode(t, LV_LABEL_LONG_MODE_DOTS);
     ridge();
 
@@ -1257,17 +1299,35 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
         const char *text;
         Page page;
         int width;
+        const NavIcon *icon = nullptr;  // drawn instead of the text
     };
-    static const Nav menu[] = {{"PL", Page::PL, 32}, {"EQ", Page::EQ, 32}, {"POD", Page::POD, 38},
-                               {"WTH", Page::Weather, 40}, {"NEWS", Page::News, 44}, {"CLK", Page::Clock, 36}, {"CFG", Page::CFG, 38}};
+    static const Nav menu[] = {{"PL", Page::PL, 32},         {"EQ", Page::EQ, 26, &ICON_EQ},         {"POD", Page::POD, 26, &ICON_POD},
+                               {"WTH", Page::Weather, 26, &ICON_SUN}, {"NEWS", Page::News, 26, &ICON_NEWS}, {"CLK", Page::Clock, 26, &ICON_CLOCK},
+                               {"CFG", Page::CFG, 26, &ICON_GEAR}};
     static const Nav player[] = {{"PLAYER", Page::Player, 62}};
-    if (active == Page::WiFi) return bar;  // the Wi-Fi setup manages its own exits
-    for (const Nav &n : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
-        lv_obj_t *b = button(bar, n.text, n.width, 20, FONT_UI);
+    // the Wi-Fi setup manages its own exits
+    for (const Nav &n : active == Page::WiFi ? std::span<const Nav>() : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
+        lv_obj_t *b = button(bar, n.icon ? nullptr : n.text, n.width, 20, FONT_UI);
+        if (n.icon) {
+            lv_obj_t *g = canvas_obj(b, 12, 12);
+            lv_obj_center(g);
+            lv_obj_add_event_cb(g, draw_nav_icon, LV_EVENT_DRAW_MAIN, const_cast<NavIcon *>(n.icon));
+        }
         if (n.page == active || (active == Page::Story && n.page == Page::News) || (active == Page::Alarms && n.page == Page::Clock)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));
     }
+    lv_obj_t *tray = canvas_obj(bar, LV_SIZE_CONTENT, 16);  // status icons at the right end, on one LCD strip, Wi-Fi last
+    lv_obj_set_style_bg_opa(tray, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(tray, rgb(LCD), 0);
+    lv_obj_set_flex_flow(tray, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(tray, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_right(tray, 2, 0);
+    bevel(tray, Bevel::Sunken);
+    mini(tray, s_icons.battery ? 22 : 9, draw_power);
+    mini(tray, 12, draw_sd);
+    mini(tray, 8, draw_sleep);
+    mini(tray, 22, draw_wifi);
     return bar;
 }
 
