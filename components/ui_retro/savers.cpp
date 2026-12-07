@@ -629,7 +629,8 @@ void frame()
 
 // ------------------------------------------------------------------------------------------------ the screen
 
-// What plays, in one dim line; hidden when nothing does.
+// What plays, dim, bottom right: the station (or show / track), then the artist and the song on lines of their own;
+// hidden when nothing plays.
 void update_title(lv_timer_t *)
 {
     const audio::Status st = audio::status();
@@ -639,8 +640,11 @@ void update_title(lv_timer_t *)
         const media::Now n = media::now();
         const bool radio = n.mode == media::Mode::Radio, music = n.mode == media::Mode::Music;
         text = LV_SYMBOL_AUDIO "  " + (music && !st.title.empty() ? st.title : n.title);  // a track's ID3 title
-        const std::string &more = radio ? st.title : n.subtitle;
-        if (!more.empty()) text += "  -  " + more;
+        if (radio) {
+            const auto [artist, song] = media::detail::split_title(st.title);  // "Artist - Song"
+            for (const std::string &line : {artist, song})
+                if (!line.empty()) text += "\n" + line;
+        } else if (!n.subtitle.empty()) text += "\n" + n.subtitle;
     }
     lv_obj_set_hidden(s_title, text.empty());
     if (!text.empty() && text != lv_label_get_text(s_title)) lv_label_set_text(s_title, text.c_str());
@@ -701,8 +705,9 @@ lv_obj_t *open_screen()
     lv_obj_set_style_pad_ver(s_title, 2, 0);
     lv_obj_set_style_max_width(s_title, W - 16, 0);
     lv_label_set_long_mode(s_title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_text(s_title, "");
-    lv_obj_align(s_title, LV_ALIGN_BOTTOM_LEFT, 8, -6);
+    lv_obj_align(s_title, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
     update_title(nullptr);
     s_title_timer = lv_timer_create(update_title, 2000, nullptr);
     lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
