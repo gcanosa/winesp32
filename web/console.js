@@ -32,7 +32,7 @@ const LANG = {
     'Only 8 custom presets: delete one first.': 'Solo 8 presets propios: borra uno primero.',
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
     'Save list': 'Guardar lista', '+ Add': '+ Agregar', 'Export M3U': 'Exportar M3U', 'Export JSON': 'Exportar JSON',
-    'Import': 'Importar', 'Favorite': 'Favorita', 'Favorites': 'Favoritas', 'No favorites: press FAV while a station plays.': 'Sin favoritas: pulsa FAV mientras suena una emisora.', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
+    'Import': 'Importar', 'Favorite': 'Favorita', 'Favorites': 'Favoritas', 'Logo URL (PNG/JPEG)': 'URL del logo (PNG/JPEG)', 'No favorites: press FAV while a station plays.': 'Sin favoritas: pulsa FAV mientras suena una emisora.', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
     'New station': 'Nueva emisora', 'Playlists': 'Listas', 'Playlist name': 'Nombre de la lista', 'Delete': 'Borrar',
     'No playlists yet': 'Sin listas', 'FILE': 'ARCHIVO', 'New playlist': 'Nueva lista', 'Delete this playlist?': '¿Borrar esta lista?',
     'ADD TO THE PLAYLIST': 'AÑADIR A LA LISTA', '+ Station': '+ Emisora', '+ Stream': '+ Emisión', '+ File': '+ Archivo', '+ New': '+ Nueva',
@@ -299,6 +299,7 @@ function drawStations() {
     <td><input type="text" data-k="name" value="${esc(s.name)}"></td>
     <td><input type="text" data-k="url" value="${esc(s.url)}"></td>
     <td style="width:90px"><input type="text" data-k="genre" value="${esc(s.genre)}"></td>
+    <td style="width:130px"><input type="url" data-k="logo" value="${esc(s.logo || '')}" placeholder="${t('Logo URL (PNG/JPEG)')}"></td>
     <td style="width:20px" class="admin"><button class="check ${s.favorite ? 'on' : ''}" data-act="fav" title="Favorite"></button></td>
     <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><span class="admin"><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></span></td></tr>`).join('');
 }

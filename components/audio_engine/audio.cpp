@@ -242,20 +242,53 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
     return nullptr;
 }
 
+// HLS (stream task only): one keep-alive connection carries the playlist reloads and every segment, so the TLS
+// handshake (CPU on core 0, at a priority above LVGL: the screen stalled) happens once per session, not about three
+// times every target duration. A connection the server dropped, or that answers anything but 200, is replaced by a
+// fresh one from connect(), which also follows redirects.
+esp_http_client_handle_t s_hls_conn;
+
+void hls_drop()
+{
+    if (s_hls_conn) close_client(s_hls_conn);
+    s_hls_conn = nullptr;
+}
+
+esp_http_client_handle_t hls_get(std::string &url, Headers &h, std::string *error)
+{
+    if (s_hls_conn) {
+        h = {};
+        esp_http_client_set_user_data(s_hls_conn, &h);  // the handler still pointed at the last caller's Headers
+        if (esp_http_client_set_url(s_hls_conn, url.c_str()) == ESP_OK && esp_http_client_open(s_hls_conn, 0) == ESP_OK &&
+            esp_http_client_fetch_headers(s_hls_conn) >= 0 && esp_http_client_get_status_code(s_hls_conn) == 200)
+            return s_hls_conn;
+        hls_drop();
+    }
+    int code;
+    int64_t length;
+    bool permanent;
+    s_hls_conn = connect(url, 0, h, code, length, error, &permanent, nullptr, true);
+    if (s_hls_conn) ESP_LOGI(TAG, "HLS: new connection");
+    return s_hls_conn;
+}
+
+// After a response: kept open only when it was read to the end and the server keeps the connection.
+void hls_done(bool complete)
+{
+    if (!complete || !esp_http_client_is_persistent_connection(s_hls_conn)) hls_drop();
+}
+
 // Downloads a text file (HLS playlist reloads). url is updated if redirected.
 bool fetch_text(std::string &url, std::string &body, std::string *error)
 {
     Headers h;
-    int code;
-    int64_t length;
-    bool permanent;
-    esp_http_client_handle_t c = connect(url, 0, h, code, length, error, &permanent, nullptr, true);
+    esp_http_client_handle_t c = hls_get(url, h, error);
     if (!c) return false;
     body.clear();
     char buf[512];
     int n = 0;
     while (body.size() < app::PLAYLIST_MAX_BYTES && (n = esp_http_client_read(c, buf, sizeof buf)) > 0) body.append(buf, n);
-    close_client(c);
+    hls_done(n == 0 && esp_http_client_is_complete_data_received(c));
     if (n < 0) *error = "playlist read failed";
     return n >= 0;
 }
@@ -287,10 +320,7 @@ uint8_t s_net_buf[4096];
 bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string *error)
 {
     Headers h;
-    int code;
-    int64_t length;
-    bool permanent;
-    esp_http_client_handle_t c = connect(url, 0, h, code, length, error, &permanent, nullptr, true);
+    esp_http_client_handle_t c = hls_get(url, h, error);
     if (!c) return false;
     if (!started) {
         started = true;
@@ -307,7 +337,7 @@ bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string 
         while (sent < n && !s_has_request) sent += int(xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100)));
     }
     const bool complete = n == 0 && esp_http_client_is_complete_data_received(c);
-    close_client(c);
+    hls_done(complete);
     if (!complete && !s_has_request) *error = "segment download failed";
     return complete;
 }
@@ -324,6 +354,9 @@ void run_hls(std::string url, std::string body)
             s.error = why;
         });
     };
+    struct Drop {
+        ~Drop() { hls_drop(); }  // every return: a new session starts on a clean slate
+    } drop;
     HlsPlaylist pl = parse_hls(body, url);
     int bitrate_kbps = 0;
     uint64_t next = UINT64_MAX;  // sequence number of the next segment to fetch
