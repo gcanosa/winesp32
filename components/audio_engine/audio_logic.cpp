@@ -261,6 +261,13 @@ size_t id3v2_size(const uint8_t *p, size_t n)
     return 10 + body + ((p[5] & 0x10) ? 10 : 0);
 }
 
+size_t id3v2_run(const uint8_t *p, size_t n)
+{
+    size_t at = 0;
+    for (size_t t; at < n && (t = id3v2_size(p + at, n - at)) > 0;) at += t;
+    return at;
+}
+
 namespace {
 
 void put_utf8(std::string &out, uint32_t c)

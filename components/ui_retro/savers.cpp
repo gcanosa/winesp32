@@ -1094,15 +1094,25 @@ void find_logo(Want &w)
 }
 
 // Downloads and decodes a logo (the download is freed on return, the pixels with img). A URL that downloads but won't
-// decode is remembered, and not fetched again this boot.
-bool fetch_logo(const std::string &url, Rgba &img)
+// decode is remembered, and not fetched again this boot. A fallback that works becomes the station's logo URL.
+bool fetch_logo(Want &w, Rgba &img)
 {
-    if (url.empty() || s_logo_bad.count(url)) return false;
-    const net::Response r = net::get(url, app::LOGO_MAX_BYTES);
-    if (r.ok() && decode_logo(r.body, img)) return true;
-    if (r.ok()) {
-        if (s_logo_bad.size() > 32) s_logo_bad.clear();
-        s_logo_bad.insert(url);
+    const std::string url = w.logo;
+    // ponytail: WebP isn't decoded (no libwebp); a site rule finds the original JPEG behind some resized ones
+    for (const std::string &u : {url, media::detail::webp_original_url(url)}) {
+        if (u.empty() || s_logo_bad.count(u)) continue;
+        const net::Response r = net::get(u, app::LOGO_MAX_BYTES);
+        if (r.ok() && decode_logo(r.body, img)) {
+            if (u != url) {
+                w.logo = u;  // job() records it, so the list's change isn't taken for an edit
+                if (!w.stream.empty()) media::set_station_logo(w.stream, u);
+            }
+            return true;
+        }
+        if (r.ok()) {
+            if (s_logo_bad.size() > 32) s_logo_bad.clear();
+            s_logo_bad.insert(u);
+        }
     }
     return false;
 }
@@ -1117,7 +1127,7 @@ uint16_t *station_badge(Want &w)
     if (w.logo.empty()) return nullptr;
     if (w.logo != made_from) {
         Rgba img;
-        if (!fetch_logo(w.logo, img)) return nullptr;
+        if (!fetch_logo(w, img)) return nullptr;
         if (!made) made = static_cast<uint16_t *>(psram(size_t(BADGE) * BADGE * 2));
         if (!made) return nullptr;
         logo::compose(made, BADGE, img.p, img.w, img.h, logo::pick_bg(img.p, img.w, img.h), {3, 3, BADGE - 6, BADGE - 6}, 3.f);
@@ -1146,7 +1156,7 @@ Cover *station_cover(Want &w)
     auto *px = static_cast<uint16_t *>(psram(size_t(PX) * PX * 2));
     if (!px) return nullptr;
     Rgba img;
-    const bool drawn = fetch_logo(w.logo, img);
+    const bool drawn = fetch_logo(w, img);
     if (drawn) logo::compose(px, PX, img.p, img.w, img.h, logo::pick_bg(img.p, img.w, img.h), LOGO_ZONE, 3.f);
     else logo::tile(px, PX, w.name, LOGO_ZONE);
     ESP_LOGI("art", "%s: %s", w.name.c_str(), drawn ? "logo" : "tile");

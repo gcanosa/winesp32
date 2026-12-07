@@ -61,6 +61,8 @@ static void test_id3()
     assert(id3v2_size(footer, 10) == 25);
     const uint8_t mp3[10] = {0xFF, 0xFB, 0x90, 0x64, 0, 0, 0, 0, 0, 0};
     assert(id3v2_size(mp3, 10) == 0 && id3v2_size(tag, 5) == 0);
+    uint8_t two[40] = {'I', 'D', '3', 4, 0, 0, 0, 0, 0, 2, 0, 0, 'I', 'D', '3', 4, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0xFF, 0xF1};
+    assert(id3v2_run(two, sizeof two) == 25 && id3v2_run(mp3, 10) == 0 && id3v2_run(two, 12) == 12);
 
     // Titles: a tag of frames (id, body) with 2.3 (plain) or 2.4 (syncsafe) sizes, and some padding.
     const auto make = [](int version, std::vector<std::pair<std::string, std::string>> frames) {

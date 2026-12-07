@@ -37,6 +37,16 @@ std::string clean_logo(std::string url)
     return is_stream_url(url) && url.size() <= app::LOGO_URL_MAX && it == url.end() ? url : "";
 }
 
+std::string webp_original_url(std::string_view url)
+{
+    const size_t at = url.find("/files/webp_");
+    if (at == std::string_view::npos) return "";
+    size_t i = at + 12;  // past "/files/webp_": digits "_" digits "/"
+    const auto digits = [&] { const size_t from = i; while (i < url.size() && std::isdigit((unsigned char)url[i])) i++; return i > from; };
+    if (!digits() || i >= url.size() || url[i++] != '_' || !digits() || i >= url.size() || url[i] != '/') return "";
+    return std::string(url.substr(0, at)) + "/files/image_" + std::string(url.substr(at + 12));
+}
+
 std::string compose_accents(std::string_view text)
 {
     struct Mark {

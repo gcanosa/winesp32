@@ -244,8 +244,8 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
 
 // HLS (stream task only): one keep-alive connection carries the playlist reloads and every segment, so the TLS
 // handshake (CPU on core 0, at a priority above LVGL: the screen stalled) happens once per session, not about three
-// times every target duration. A connection the server dropped, or that answers anything but 200, is replaced by a
-// fresh one from connect(), which also follows redirects.
+// times every target duration. Redirects are followed on it; a connection the server dropped, or that answers anything
+// else, is replaced by a fresh one from connect().
 esp_http_client_handle_t s_hls_conn;
 
 void hls_drop()
@@ -257,11 +257,27 @@ void hls_drop()
 esp_http_client_handle_t hls_get(std::string &url, Headers &h, std::string *error)
 {
     if (s_hls_conn) {
-        h = {};
         esp_http_client_set_user_data(s_hls_conn, &h);  // the handler still pointed at the last caller's Headers
-        if (esp_http_client_set_url(s_hls_conn, url.c_str()) == ESP_OK && esp_http_client_open(s_hls_conn, 0) == ESP_OK &&
-            esp_http_client_fetch_headers(s_hls_conn) >= 0 && esp_http_client_get_status_code(s_hls_conn) == 200)
-            return s_hls_conn;
+        // Redirects are followed on the same connection too: ad-inserting servers (Rock FM) 301 every segment to
+        // another path on the same host, and a fresh TLS connection for each cut the audio.
+        for (int hop = 0; hop <= app::STREAM_MAX_REDIRECTS; hop++) {
+            h = {};
+            if (esp_http_client_set_url(s_hls_conn, url.c_str()) != ESP_OK || esp_http_client_open(s_hls_conn, 0) != ESP_OK ||
+                esp_http_client_fetch_headers(s_hls_conn) < 0)
+                break;
+            const int code = esp_http_client_get_status_code(s_hls_conn);
+            if (code == 200) return s_hls_conn;
+            const bool absolute = h.location.rfind("http", 0) == 0, rooted = h.location.rfind("/", 0) == 0 && h.location.rfind("//", 0) != 0;
+            if ((code != 301 && code != 302 && code != 307 && code != 308) || !(absolute || rooted)) break;
+            int discarded = 0;
+            if (esp_http_client_flush_response(s_hls_conn, &discarded) != ESP_OK || !esp_http_client_is_persistent_connection(s_hls_conn)) break;
+            if (rooted) {
+                const size_t slash = url.find('/', url.find("://") + 3);
+                if (slash == std::string::npos) break;
+                url = url.substr(0, slash) + h.location;
+            } else
+                url = h.location;
+        }
         hls_drop();
     }
     int code;
@@ -333,7 +349,7 @@ bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string 
     int n = 0;
     for (bool first = true; !s_has_request && (n = esp_http_client_read(c, reinterpret_cast<char *>(buf), BUF)) > 0; first = false) {
         // Packed audio segments start with an ID3 timestamp tag; keep it out of the AAC/MP3 decoder.
-        int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_size(buf, size_t(n)), size_t(n))) : 0;
+        int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_run(buf, size_t(n)), size_t(n))) : 0;
         while (sent < n && !s_has_request) sent += int(xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100)));
     }
     const bool complete = n == 0 && esp_http_client_is_complete_data_received(c);

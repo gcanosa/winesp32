@@ -13,6 +13,7 @@
 namespace media {
 namespace detail {
 std::pair<std::string, std::string> split_title(std::string_view text);  // "Artist - Song"; media_logic.h
+std::string webp_original_url(std::string_view url);  // a WebP logo's JPEG twin on some sites; media_logic.h
 }
 
 struct Station {

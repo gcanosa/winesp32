@@ -60,6 +60,9 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url);
 // Size of an ID3v2 tag at the start of an MP3 file (header + body + footer), 0 if there is none. Byte-offset
 // seeking starts counting audio after it: a tag with cover art can hold seconds' worth of bytes.
 size_t id3v2_size(const uint8_t *p, size_t n);
+// Bytes taken by ID3v2 tags back to back at p (HLS packed-audio segments may carry two: Apple's and Elemental's
+// timestamps; the second one reaching the AAC decoder cut the audio every segment). May be more than n.
+size_t id3v2_run(const uint8_t *p, size_t n);
 
 // "Artist - Title" from the TPE1 / TIT2 frames of an ID3v2.3 or 2.4 tag at p (the title alone without an artist, ""
 // without a title or a tag). Reads only what is in p[0..n), so frames after cover art in a big tag are missed. Text

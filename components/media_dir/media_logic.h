@@ -105,7 +105,11 @@ std::string parse_cover(const char *json, std::string_view term);
 std::string cover_sized(std::string_view url, int px);  // iTunes and Deezer artwork URLs (Deezer serves any size)
 // Deezer (no key) as the second source for songs: the search URL, and the cover (px x px) of the first result whose artist
 // is in the term, "" if none.
-std::string clean_logo(std::string url);  // a logo URL as kept in the list: http(s), no spaces, at most app::LOGO_URL_MAX, else ""
+std::string clean_logo(std::string url);
+// A logo that came as WebP (not decoded here): the same size as a baseline JPEG, ".../files/webp_185_185/uploads/x.jpeg"
+// -> ".../files/image_185_185/uploads/x.jpeg" (rockfm.fm's CMS; its full-size original is a 1080 px progressive JPEG,
+// too big to decode while playing); "" when the URL has no such part.
+std::string webp_original_url(std::string_view url);  // a logo URL as kept in the list: http(s), no spaces, at most app::LOGO_URL_MAX, else ""
 std::string deezer_search_url(const std::string &term);
 std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 // radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".
