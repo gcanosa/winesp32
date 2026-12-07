@@ -124,6 +124,7 @@ struct Now {
 Now now();
 std::vector<Episode> episodes();  // the episode list the current episode was started from
 void play_station(int index);
+void play_url(const std::string &url);  // a pasted stream: radio mode, no station until FAV adds it
 bool station_offline(const std::string &url);  // failed to start this boot: lists show it red
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
 void play_history(const std::string &url);
@@ -143,7 +144,7 @@ void next();          // next station (radio) or next older episode (podcast)
 void prev();
 void play_pause();    // starts the current item if nothing is playing
 void stop();          // saves the resume position first
-void toggle_favorite();  // current station
+void toggle_favorite();  // current station, or saves a pasted URL as a favorite station
 
 // ---- playlists: named lists of streams and card files, edited in the Web Console, played like SD music (loop, shuffle,
 // next/prev all work). A stream needs no card; a card file does. Kept in playlists.json with the other data files.

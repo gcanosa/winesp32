@@ -531,7 +531,7 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "skip") audio::seek(uint32_t(std::max<int64_t>(0, int64_t(audio::status().position_ms) + int64_t(value) * 1000)));
     else if (cmd == "volume") audio::set_volume(value);
     else if (cmd == "station") media::play_station(value);
-    else if (cmd == "url" && !str(j.get(), "url").empty()) audio::play(str(j.get(), "url"));
+    else if (cmd == "url" && !str(j.get(), "url").empty()) media::play_url(str(j.get(), "url"));
     else if (cmd == "history" && !str(j.get(), "url").empty()) media::play_history(str(j.get(), "url"));
     else if (cmd == "forget" && !str(j.get(), "url").empty()) {  // undoes a test play (admin: it deletes)
         if (!is_admin(req)) return admin_only(req);

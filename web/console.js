@@ -32,7 +32,7 @@ const LANG = {
     'Only 8 custom presets: delete one first.': 'Solo 8 presets propios: borra uno primero.',
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
     'Save list': 'Guardar lista', '+ Add': '+ Agregar', 'Export M3U': 'Exportar M3U', 'Export JSON': 'Exportar JSON',
-    'Import': 'Importar', 'Favorite': 'Favorita', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
+    'Import': 'Importar', 'Favorite': 'Favorita', 'Favorites': 'Favoritas', 'No favorites: press FAV while a station plays.': 'Sin favoritas: pulsa FAV mientras suena una emisora.', 'unsaved changes': 'cambios sin guardar', 'saved': 'guardado',
     'New station': 'Nueva emisora', 'Playlists': 'Listas', 'Playlist name': 'Nombre de la lista', 'Delete': 'Borrar',
     'No playlists yet': 'Sin listas', 'FILE': 'ARCHIVO', 'New playlist': 'Nueva lista', 'Delete this playlist?': '¿Borrar esta lista?',
     'ADD TO THE PLAYLIST': 'AÑADIR A LA LISTA', '+ Station': '+ Emisora', '+ Stream': '+ Emisión', '+ File': '+ Archivo', '+ New': '+ Nueva',
@@ -221,7 +221,7 @@ async function poll() {
   $('state').textContent = t(a.state.toUpperCase());
   $('state').className = a.state === 'playing' ? 'green' : a.state === 'error' ? 'red' : active ? 'amber' : 'label';
   const radio = n.mode === 'radio';
-  let text = radio ? `${n.station + 1}. ${n.title}` : n.mode === 'music' && a.title ? a.title : n.title;
+  let text = radio ? (n.station >= 0 ? `${n.station + 1}. ` : "") + n.title : n.mode === 'music' && a.title ? a.title : n.title;
   if (a.state === 'error') text += ' - ERROR: ' + a.error;
   else if (a.state === 'reconnecting' && a.error) text += ' - ' + a.error;
   else if (radio && a.title) text += ' - ' + a.title;
@@ -266,13 +266,18 @@ async function poll() {
   if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); }
 }
 
-let quickEpisodes = [], quickPodcast = null;
+let quickEpisodes = [], quickPodcast = null, favOnly = localStorage.favOnly === '1';
+$('quickFav').classList.toggle('on', favOnly);
+$('quickFav').onclick = () => { favOnly = !favOnly; localStorage.favOnly = favOnly ? '1' : '0'; $('quickFav').classList.toggle('on', favOnly); loadQuick(); };
 async function loadQuick() {
   const n = dev.now;
   if (n.mode === 'radio') {
     const list = (await api('/api/stations')).stations || [];
-    $('quick').innerHTML = list.map((s, i) => row(i + 1, s.name, (s.favorite ? '&#9733; ' : '') + esc(s.genre), '', i === n.station ? 'sel' : '')).join('');
-    $('quick').onclick = e => { const r = e.target.closest('.row'); r && player({ cmd: 'station', value: [...r.parentNode.children].indexOf(r) }); };
+    // ★ Favorites shows only favorites, like the device's Favorites tab; rows keep the station's own number
+    const shown = list.map((s, i) => [s, i]).filter(([s]) => !favOnly || s.favorite);
+    $('quick').innerHTML = shown.map(([s, i]) => row(i + 1, s.name, (s.favorite ? '&#9733; ' : '') + esc(s.genre), '', i === n.station ? 'sel' : '')).join('')
+      || (favOnly ? `<div class="row label">${t('No favorites: press FAV while a station plays.')}</div>` : '');
+    $('quick').onclick = e => { const r = e.target.closest('.row'); const k = r ? [...r.parentNode.children].indexOf(r) : -1; shown[k] && player({ cmd: 'station', value: shown[k][1] }); };
   } else if (n.mode === 'music') {  // the card's folders are browsed on the device
     $('quick').innerHTML = ''; $('quick').onclick = null;
   } else {

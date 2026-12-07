@@ -171,7 +171,7 @@ void refresh(lv_timer_t *)
     if (st.url.empty()) n = {}, n.mode = media::Mode::Music;
     const bool radio = n.mode == media::Mode::Radio;
     // a card track: its ID3 "Artist - Title" when it has one, else the file name
-    std::string text = radio ? std::to_string(n.station + 1) + ". " + n.title
+    std::string text = radio ? (n.station >= 0 ? std::to_string(n.station + 1) + ". " : "") + n.title
                        : n.mode == media::Mode::Music && !st.title.empty() ? st.title : n.title;
     if (st.state == S::Error) text += " - ERROR: " + st.error;
     else if (st.state == S::Reconnecting && !st.error.empty()) text += " - " + st.error;
@@ -181,7 +181,7 @@ void refresh(lv_timer_t *)
     else if (st.duration_ms) snprintf(buf, sizeof buf, "#FFB000 %s# %s / %s", n.subtitle.c_str(), clock(st.position_ms).c_str(), clock(st.duration_ms).c_str());
     else snprintf(buf, sizeof buf, "#FFB000 %s#", n.subtitle.c_str());
     set_text(s_station, buf);
-    lv_obj_set_state(s_fav, LV_STATE_DISABLED, !radio || n.station < 0);
+    lv_obj_set_state(s_fav, LV_STATE_DISABLED, !radio);
     lv_obj_set_state(s_fav, LV_STATE_CHECKED, radio && n.favorite);
     const bool eq_on = audio::eq().on;
     lv_obj_set_state(s_eq, LV_STATE_CHECKED, eq_on);

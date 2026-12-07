@@ -538,6 +538,19 @@ bool station_offline(const std::string &url)
 
 void play_station(int index) { play_station_at(index, false); }
 
+void play_url(const std::string &url)
+{
+    {
+        std::lock_guard lock(s_mutex);
+        remember_position(audio::status());
+        s_now = {};
+        s_now.mode = Mode::Radio;  // station -1: not in the list until FAV saves it
+        s_now.title = url;
+        s_revision++;
+    }
+    audio::play(url);
+}
+
 namespace {
 
 void play_station_at(int index, bool skipping)
@@ -862,7 +875,16 @@ void stop()
 void toggle_favorite()
 {
     const Now n = now();
-    if (n.mode != Mode::Radio || n.station < 0) return;
+    if (n.mode != Mode::Radio) return;
+    if (n.station < 0) {  // a pasted URL: save it as a favorite station, named after its icy-name when it sends one
+        const audio::Status st = audio::status();
+        if (st.url.empty()) return;
+        const int index = add_station({st.station.empty() ? st.url : st.station, st.url, "", "", true});
+        set_favorite(st.url, true);  // it may already be in the list
+        std::lock_guard lock(s_mutex);
+        if (index < int(s_stations.size())) set_now_station(index);
+        return;
+    }
     const std::vector<Station> list = stations();
     if (n.station < int(list.size())) set_favorite(list[n.station].url, !list[n.station].favorite);
 }
