@@ -242,6 +242,25 @@ lv_obj_t *slider_row(lv_obj_t *parent, int y, const char *name, int min, int max
 
 }  // namespace
 
+std::string time_text(uint32_t ms) { return clock(ms); }
+
+void player_control(Control c)
+{
+    const audio::State st = audio::status().state;
+    switch (c) {
+    case Control::Prev: s_selected = -1, media::prev(); break;
+    case Control::Play:
+        if (st == audio::State::Paused) audio::resume();
+        else if (st == audio::State::Stopped || st == audio::State::Error) media::play_pause();
+        break;
+    case Control::Pause:
+        if (st != audio::State::Paused) media::play_pause();
+        break;
+    case Control::Stop: media::stop(); break;
+    case Control::Next: s_selected = -1, media::next(); break;
+    }
+}
+
 void player_build(lv_obj_t *tile)
 {
     titlebar(tile, "WINESP32", Page::Player);
@@ -327,17 +346,11 @@ void player_build(lv_obj_t *tile)
 
     // Transport bar: square steel buttons, eject (opens the station list or the podcasts), favorite, logo (About).
     lv_obj_t *bar = panel(tile, 0, 187, 480, 44, Bevel::Raised);
-    transport(bar, 6, LV_SYMBOL_PREV, 36, [](lv_event_t *) { s_selected = -1, media::prev(); });
-    s_play = transport(bar, 44, LV_SYMBOL_PLAY, 36, [](lv_event_t *) {
-        const audio::State st = audio::status().state;
-        if (st == audio::State::Paused) audio::resume();
-        else if (st == audio::State::Stopped || st == audio::State::Error) media::play_pause();
-    });
-    s_pause = transport(bar, 82, LV_SYMBOL_PAUSE, 36, [](lv_event_t *) {
-        if (audio::status().state != audio::State::Paused) media::play_pause();
-    });
-    transport(bar, 120, LV_SYMBOL_STOP, 36, [](lv_event_t *) { media::stop(); });
-    transport(bar, 158, LV_SYMBOL_NEXT, 36, [](lv_event_t *) { s_selected = -1, media::next(); });
+    transport(bar, 6, LV_SYMBOL_PREV, 36, [](lv_event_t *) { player_control(Control::Prev); });
+    s_play = transport(bar, 44, LV_SYMBOL_PLAY, 36, [](lv_event_t *) { player_control(Control::Play); });
+    s_pause = transport(bar, 82, LV_SYMBOL_PAUSE, 36, [](lv_event_t *) { player_control(Control::Pause); });
+    transport(bar, 120, LV_SYMBOL_STOP, 36, [](lv_event_t *) { player_control(Control::Stop); });
+    transport(bar, 158, LV_SYMBOL_NEXT, 36, [](lv_event_t *) { player_control(Control::Next); });
     transport(bar, 202, LV_SYMBOL_EJECT, 36, [](lv_event_t *) {
         const media::Mode m = media::now().mode;
         if (m == media::Mode::Music) return pl_show_music();

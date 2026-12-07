@@ -1,6 +1,7 @@
 // PL (playlist: favorites, stations, saved podcasts, Browse the radio-browser.info directory, Music on the SD card) and POD (podcast search, feeds, episodes) submenus, plus the
 // Diagnostics screen used for board bring-up. Network work (search, RSS) runs as net jobs; results come back
 // under the LVGL lock and are dropped if the screen was closed or moved on meanwhile (s_gen).
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <functional>
@@ -46,13 +47,13 @@ void later(std::function<void()> fn)
     }, new std::function<void()>(std::move(fn)));
 }
 
-lv_obj_t *tab_bar(lv_obj_t *parent, std::initializer_list<const char *> names, int active, void (*on_pick)(int))
+lv_obj_t *tab_bar(lv_obj_t *parent, int x, int w, std::initializer_list<const char *> names, int active, void (*on_pick)(int))
 {
     lv_obj_t *bar = hbox(parent, 2);
-    lv_obj_set_pos(bar, 5, 29);
+    lv_obj_set_pos(bar, x, 29);
     int i = 0;
     for (const char *n : names) {
-        lv_obj_t *b = button(bar, n, 92, 20, FONT_SMALL);
+        lv_obj_t *b = button(bar, n, w, 20, FONT_SMALL);
         if (i == active) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_set_user_data(b, reinterpret_cast<void *>(on_pick));
         lv_obj_add_event_cb(b, [](lv_event_t *e) {
@@ -547,6 +548,118 @@ void confirm_remove_station(int index)
 
 namespace {
 
+// ---- The playlist's bottom buttons: ADD / REM / MISC open a small menu above the button, SEL shows what plays.
+struct MenuItem {
+    std::string text;  // translated
+    std::function<void()> run;
+};
+lv_obj_t *s_popup;
+std::vector<MenuItem> s_popup_items;
+
+void popup_close()
+{
+    if (s_popup) lv_obj_delete(s_popup);
+    s_popup = nullptr;
+}
+
+void popup(lv_obj_t *anchor, std::vector<MenuItem> items)
+{
+    popup_close();
+    if (items.empty()) return;
+    s_popup_items = std::move(items);
+    s_popup = lv_obj_create(lv_layer_top());  // a touch outside the menu closes it
+    lv_obj_remove_style_all(s_popup);
+    lv_obj_set_size(s_popup, 480, 320);
+    lv_obj_add_flag(s_popup, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_popup, [](lv_event_t *) { later(popup_close); }, LV_EVENT_CLICKED, nullptr);
+    const int n = int(s_popup_items.size()), h = n * 26 + 8;
+    lv_area_t a;
+    lv_obj_get_coords(anchor, &a);
+    lv_obj_t *p = panel(s_popup, a.x1, a.y1 - h - 2, 190, h, Bevel::Raised, 2);
+    lv_group_set_default(s_pl_group);
+    for (int i = 0; i < n; i++) {
+        lv_obj_t *b = button(p, s_popup_items[i].text.c_str(), 182, 24, FONT_SMALL);
+        lv_obj_set_pos(b, 4, 4 + i * 26);
+        lv_obj_add_event_cb(b, [](lv_event_t *e) {
+            const int i = int(uintptr_t(lv_event_get_user_data(e)));
+            later([i] {
+                std::function<void()> run = s_popup_items[i].run;
+                popup_close();
+                run();
+            });
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+        if (i == 0) lv_group_focus_obj(b);
+    }
+    lv_group_set_default(nullptr);
+}
+
+void play_url_entry()
+{
+    lv_group_set_default(s_pl_group);
+    s_pl_entry = box(s_pl_scr, 5, 29, 470, 251);
+    lv_obj_set_style_bg_opa(s_pl_entry, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_pl_entry, rgb(CHASSIS), 0);
+    text_entry(s_pl_entry, "Stream URL (https://...)", "https://", [](const std::string *text) {
+        lv_obj_delete(s_pl_entry);
+        s_pl_entry = nullptr;
+        if (text && text->rfind("http", 0) == 0 && text->size() > 10) media::play_url(*text);
+        pl_fill(s_pl_tab);
+    });
+    lv_group_set_default(nullptr);
+}
+
+std::vector<MenuItem> add_items()
+{
+    const media::Now n = media::now();
+    std::vector<MenuItem> m = {{tr("Play URL..."), play_url_entry}, {tr("Find stations"), [] { pl_fill(BROWSE); }}};
+    if (n.mode == media::Mode::Radio && !n.favorite && audio::status().state != audio::State::Stopped)
+        m.push_back({tr("Playing to favorites"), [] { media::toggle_favorite(); pl_fill(s_pl_tab); }});
+    return m;
+}
+
+std::vector<MenuItem> rem_items()
+{
+    const media::Now n = media::now();
+    std::vector<MenuItem> m;
+    if (n.mode == media::Mode::Radio && n.favorite) m.push_back({tr("Playing from favorites"), [] { media::toggle_favorite(); pl_fill(s_pl_tab); }});
+    if (n.mode == media::Mode::Radio && n.station >= 0) m.push_back({tr("Remove playing station"), [s = n.station] { confirm_remove_station(s); }});
+    if (!media::queue().empty())
+        m.push_back({tr("Clear queue"), [] { ask("Clear the queue?", "", "Clear", "Cancel", [] { media::queue_clear(); pl_fill(s_pl_tab); }); }});
+    return m;
+}
+
+std::vector<MenuItem> misc_items()
+{
+    std::vector<MenuItem> m = {
+        {tr(conf().shuffle ? "Shuffle: on" : "Shuffle: off"), [] { settings::update([](settings::Settings &s) { s.shuffle = !s.shuffle; }); }},
+        {tr("Sort stations A-Z"), [] {
+             ask("Sort the stations by name?", "", "Sort", "Cancel", [] {
+                 std::vector<media::Station> list = media::stations();
+                 const auto key = [](std::string s) {
+                     for (char &c : s) c = char(std::tolower((unsigned char)c));
+                     return s;
+                 };
+                 std::stable_sort(list.begin(), list.end(), [&](const media::Station &a, const media::Station &b) { return key(a.name) < key(b.name); });
+                 media::set_stations(std::move(list));
+                 pl_fill(s_pl_tab);
+             });
+         }}};
+    if (!media::queue().empty()) m.push_back({tr("Save as playlist"), [] { media::playlist_from_queue(); }});
+    return m;
+}
+
+// SEL: the tab (and folder) of what plays, scrolled to it.
+void show_playing()
+{
+    const media::Now n = media::now();
+    if (n.mode == media::Mode::Music) {
+        if (!n.folder.empty()) s_music_dir = n.folder;
+        return pl_fill(MUSIC);
+    }
+    if (n.mode == media::Mode::Podcast) return pl_fill(PODCASTS);
+    pl_fill(s_pl_tab == FAVORITES && n.favorite ? FAVORITES : STATIONS);
+}
+
 void pl_fill(int tab)
 {
     s_pl_tab = PlTab(tab);
@@ -799,16 +912,53 @@ lv_obj_t *pl_open()
     s_pl_group = lv_group_create();
     titlebar(scr, "PLAYLIST", Page::PL);
     lv_group_set_default(s_pl_group);
-    s_pl_tabs = tab_bar(scr, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse", LV_SYMBOL_SD_CARD " Music"}, s_pl_tab, [](int tab) {
+    lv_obj_t *player = button(scr, LV_SYMBOL_LEFT " Player", 66, 20, FONT_SMALL);  // back, top left
+    lv_obj_set_pos(player, 5, 29);
+    lv_obj_add_event_cb(player, [](lv_event_t *) { back(); }, LV_EVENT_CLICKED, nullptr);
+    s_pl_tabs = tab_bar(scr, 73, 78, {"Favorites", "Stations", "Podcasts", LV_SYMBOL_AUDIO " Browse", LV_SYMBOL_SD_CARD " Music"}, s_pl_tab, [](int tab) {
         if (tab == BROWSE && s_pl_tab == BROWSE) s_bview = BView::Home;  // the lit tab goes back to the top
         pl_fill(tab);
     });
     s_pl_list = list(scr, 5, 54, 470, 226);
-    bottom_back(scr);
+    // Bottom bar: ADD / REM / SEL / MISC, a green LCD with the time played (/ the length), mini transport buttons,
+    // the item count.
+    lv_obj_t *actions = hbox(scr, 2);
+    lv_obj_set_pos(actions, 5, 289);
+    static const char *const ACTIONS[] = {"ADD", "REM", "SEL", "MISC"};  // the classic labels, untranslated
+    for (int i = 0; i < 4; i++)
+        lv_obj_add_event_cb(button(actions, ACTIONS[i], 38, 22, FONT_SMALL), [](lv_event_t *e) {
+            lv_obj_t *b = lv_event_get_target_obj(e);
+            switch (uintptr_t(lv_event_get_user_data(e))) {
+            case 0: return popup(b, add_items());
+            case 1: return popup(b, rem_items());
+            case 2: return later(show_playing);
+            default: return popup(b, misc_items());
+            }
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    lv_obj_t *lcd = panel(scr, 167, 287, 104, 26, Bevel::Sunken);
+    lv_obj_t *time = label(lcd, "", GREEN, FONT_MONO);
+    lv_obj_center(time);
+    lv_obj_t *mini = hbox(scr, 2);
+    lv_obj_set_pos(mini, 275, 290);
+    static const char *const SYMBOLS[] = {LV_SYMBOL_PREV, LV_SYMBOL_PLAY, LV_SYMBOL_PAUSE, LV_SYMBOL_STOP, LV_SYMBOL_NEXT};
+    for (int i = 0; i < 5; i++)
+        lv_obj_add_event_cb(button(mini, SYMBOLS[i], 22, 20, FONT_SMALL), [](lv_event_t *e) {
+            player_control(Control(uintptr_t(lv_event_get_user_data(e))));
+        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     s_pl_count = corner_pill(scr, "ITEMS");
-    lv_obj_add_event_cb(scr, [](lv_event_t *) {
+    lv_timer_t *tick = lv_timer_create([](lv_timer_t *t) {
+        const audio::Status st = audio::status();
+        const bool on = st.state != audio::State::Stopped && st.state != audio::State::Error;
+        const std::string text = !on ? "--:--" : st.duration_ms ? time_text(st.position_ms) + "/" + time_text(st.duration_ms) : time_text(st.position_ms);
+        lv_obj_t *l = static_cast<lv_obj_t *>(lv_timer_get_user_data(t));
+        if (text != lv_label_get_text(l)) lv_label_set_text(l, text.c_str());
+    }, 500, time);
+    lv_timer_ready(tick);
+    lv_obj_add_event_cb(scr, [](lv_event_t *e) {
+        lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e)));
+        popup_close();
         s_pl_scr = s_pl_entry = nullptr;
-    }, LV_EVENT_DELETE, nullptr);
+    }, LV_EVENT_DELETE, tick);
     pl_fill(s_pl_tab);
     submenu_opened(scr, s_pl_group);
     return scr;

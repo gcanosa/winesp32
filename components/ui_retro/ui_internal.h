@@ -116,6 +116,9 @@ lv_obj_t *main_screen();
 
 // ---------------------------------------------------------------------------------------------- screens
 void player_build(lv_obj_t *tile);
+enum class Control { Prev, Play, Pause, Stop, Next };
+void player_control(Control c);  // the Player's transport buttons (also the playlist's mini ones)
+std::string time_text(uint32_t ms);  // "m:ss", "h:mm:ss"
 void player_encoder(int steps, bool click, bool long_press);
 void weather_build(lv_obj_t *tile);
 void weather_encoder(int steps, bool click, bool long_press);
