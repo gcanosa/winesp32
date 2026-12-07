@@ -629,6 +629,51 @@ void frame()
 
 // ------------------------------------------------------------------------------------------------ the screen
 
+// The station's logo above that text (radio with a usable logo only): fetched on the net task with the Art saver's
+// lookup and cache, SAVER_LOGO px square. s_logo_for: the stream it was asked for; s_logo_job: bumped by each ask and on
+// close, so a late answer for a closed screen or another station is dropped.
+constexpr int SAVER_LOGO = 44;
+uint16_t *station_logo_px(const std::string &name, const std::string &stream, const std::string &logo);  // in cover::, below
+lv_obj_t *s_logo;
+lv_image_dsc_t s_logo_dsc;
+uint16_t *s_logo_px;
+std::string s_logo_for;
+uint32_t s_logo_job;
+
+void show_logo(uint16_t *px)  // takes px (nullptr: none); LVGL locked
+{
+    heap_caps_free(s_logo_px);
+    s_logo_px = px;
+    if (!s_logo) return;
+    if (px) {
+        s_logo_dsc.header = {};
+        s_logo_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        s_logo_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+        s_logo_dsc.header.w = s_logo_dsc.header.h = SAVER_LOGO;
+        s_logo_dsc.header.stride = SAVER_LOGO * 2;
+        s_logo_dsc.data_size = SAVER_LOGO * SAVER_LOGO * 2;
+        s_logo_dsc.data = reinterpret_cast<const uint8_t *>(px);
+        lv_image_set_src(s_logo, &s_logo_dsc);
+    }
+    lv_obj_set_hidden(s_logo, !px);
+}
+
+void ask_logo(const std::string &name, const std::string &stream, const std::string &logo)
+{
+    if (stream == s_logo_for) return;
+    s_logo_for = stream;
+    show_logo(nullptr);
+    if (stream.empty()) return;
+    const uint32_t job = ++s_logo_job;
+    net::post([=] {
+        uint16_t *px = station_logo_px(name, stream, logo);
+        if (!bsp::lock()) return heap_caps_free(px);
+        if (job == s_logo_job) show_logo(px);
+        else heap_caps_free(px);
+        bsp::unlock();
+    });
+}
+
 // What plays, dim, bottom right: the station (or show / track), then the artist and the song on lines of their own;
 // hidden when nothing plays.
 void update_title(lv_timer_t *)
@@ -639,15 +684,23 @@ void update_title(lv_timer_t *)
     if (st.state != S::Stopped && st.state != S::Paused && st.state != S::Error) {
         const media::Now n = media::now();
         const bool radio = n.mode == media::Mode::Radio, music = n.mode == media::Mode::Music;
-        text = LV_SYMBOL_AUDIO "  " + (music && !st.title.empty() ? st.title : n.title);  // a track's ID3 title
+        if (radio) {
+            const media::Station sn = media::station(n.station);
+            ask_logo(n.title, sn.url.empty() ? st.url : sn.url, sn.logo);
+        }
+        // the logo, when one is shown, stands for the note
+        text = (s_logo_px ? "" : LV_SYMBOL_AUDIO "  ") + (music && !st.title.empty() ? st.title : n.title);  // a track's ID3 title
         if (radio) {
             const auto [artist, song] = media::detail::split_title(st.title);  // "Artist - Song"
             for (const std::string &line : {artist, song})
                 if (!line.empty()) text += "\n" + line;
         } else if (!n.subtitle.empty()) text += "\n" + n.subtitle;
     }
+    if (text.empty()) ask_logo("", "", "");  // nothing plays: no logo
     lv_obj_set_hidden(s_title, text.empty());
     if (!text.empty() && text != lv_label_get_text(s_title)) lv_label_set_text(s_title, text.c_str());
+    lv_obj_update_layout(s_title);
+    if (s_logo) lv_obj_align_to(s_logo, s_title, LV_ALIGN_OUT_TOP_RIGHT, 0, -4);
 }
 
 settings::ComputerSaver s_kind;
@@ -672,6 +725,10 @@ void cleanup(lv_event_t *)
     if (s_nasa) nasa::stop();
     if (s_kind == settings::ComputerSaver::Pipes) pipes::stop();
     if (s_kind == settings::ComputerSaver::Maze) maze::stop();
+    s_logo = nullptr;
+    s_logo_job++;
+    s_logo_for.clear();
+    show_logo(nullptr);
     heap_caps_free(s_px);  // the canvas only drops its cache entry when deleted: it no longer reads the pixels
     s_px = nullptr;
     s_canvas = s_title = nullptr;
@@ -708,6 +765,12 @@ lv_obj_t *open_screen()
     lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_text(s_title, "");
     lv_obj_align(s_title, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    s_logo = lv_image_create(scr);
+    lv_obj_set_size(s_logo, SAVER_LOGO, SAVER_LOGO);
+    lv_obj_set_style_radius(s_logo, 4, 0);  // rounded like the Art saver's badge
+    lv_obj_set_style_clip_corner(s_logo, true, 0);
+    lv_obj_set_clickable(s_logo, false);  // a tap wakes
+    lv_obj_set_hidden(s_logo, true);
     update_title(nullptr);
     s_title_timer = lv_timer_create(update_title, 2000, nullptr);
     lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
@@ -1436,6 +1499,14 @@ void closed(lv_event_t *)
 }
 
 }  // namespace cover
+
+uint16_t *station_logo_px(const std::string &name, const std::string &stream, const std::string &logo)
+{
+    static_assert(SAVER_LOGO == cover::BADGE);
+    cover::Want w;
+    w.name = name, w.stream = stream, w.logo = logo;
+    return cover::station_badge(w);
+}
 }  // namespace
 
 lv_obj_t *art_saver_open()
