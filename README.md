@@ -4,10 +4,12 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
 (ESP32-S3-N16R8, 4.0" 480 × 320 ST7796S, FT6336 touch, ES8311 codec), with a rotary encoder and a browser Web Console.
 
 - Radio: MP3 / AAC / AAC+ / OGG streams, `.m3u` / `.pls` playlists, HLS (`.m3u8`, packed AAC or MPEG-TS), ICY titles, favorites.
+  Station search in radio-browser.info or SHOUTcast; station logos found automatically when missing or broken.
 - Podcasts: search iTunes, Podcast Index (free key) or Fyyd, or paste an RSS URL. Subscriptions, resume positions, history.
 - Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities.
 - News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
-  view with a QR code to open the article on a phone. Accented Latin text renders (Latin-1 and Latin Extended-A fonts).
+  view with a QR code to open the article on a phone. Text renders in Latin (with accents), Cyrillic, Greek, Chinese,
+  Japanese and Korean (a 12 px pixel font for the last three).
 - Clock: a fourth card with seven skins (RGB LED, grey LCD, flip cards, Nixie tubes, a weather station with forecast,
   analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable as the screensaver.
   Up to 8 alarms (once or on chosen weekdays) that play a station or one of three tones (classic, chime, buzzer; rising from quiet, over any music, which ducks under it), snooze, and a countdown timer. An alarm or the timer can carry a reminder text, shown full-screen when it goes off, with or without sound. Time from NTP
@@ -36,12 +38,12 @@ preset list.
 
 ### Screensavers
 
-| Cover art (what plays, tinted from the cover) | VU meter (the Player's visualizer, full screen) |
+| Cover art (what plays, tinted from the cover) | VU meter (the Player's visualizer, full screen, with the station logo) |
 |---|---|
 | ![Cover art screensaver](docs/screenshots/saver-cover.png) | ![VU meter screensaver](docs/screenshots/saver-vu.png) |
 | **NASA Image of the Day slideshow** | **PC screensaver: pipes** |
 | ![NASA slideshow screensaver](docs/screenshots/saver-nasa.png) | ![Pipes screensaver](docs/screenshots/saver-pipes.png) |
-| **PC screensaver: 3D maze** | **PC screensaver: code rain** (the playing title shows dimly at the bottom) |
+| **PC screensaver: 3D maze** | **PC screensaver: code rain** (mirrored katakana; the station logo and what plays in the corner) |
 | ![3D maze screensaver](docs/screenshots/saver-maze.png) | ![Code rain screensaver](docs/screenshots/saver-matrix.png) |
 
 Captured from a running board with `GET /api/screenshot` (`?page=player|weather|news|clock|pl|eq|pod|cfg|about|saver`,

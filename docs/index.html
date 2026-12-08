@@ -193,11 +193,11 @@ footer { text-align: center; font-size: 12px; padding: 18px 16px 30px; }
       <figure><img src="screenshots/weather.png" alt="Weather" loading="lazy" width="480" height="320"><figcaption><b>Weather</b>: Open-Meteo, Home plus 3 cities</figcaption></figure>
       <figure><img src="screenshots/news.png" alt="News" loading="lazy" width="480" height="320"><figcaption><b>News</b>: your RSS / Atom feeds, merged by date</figcaption></figure>
       <figure><img src="screenshots/saver-cover.png" alt="Cover art screensaver" loading="lazy" width="480" height="320"><figcaption><b>Cover art saver</b>: tinted from the album or show art</figcaption></figure>
-      <figure><img src="screenshots/saver-vu.png" alt="VU meter screensaver" loading="lazy" width="480" height="320"><figcaption><b>VU saver</b>: the visualizer full screen</figcaption></figure>
+      <figure><img src="screenshots/saver-vu.png" alt="VU meter screensaver" loading="lazy" width="480" height="320"><figcaption><b>VU saver</b>: the visualizer full screen, with the station logo</figcaption></figure>
       <figure><img src="screenshots/saver-nasa.png" alt="NASA image screensaver" loading="lazy" width="480" height="320"><figcaption><b>NASA Image of the Day</b> slideshow</figcaption></figure>
       <figure><img src="screenshots/saver-pipes.png" alt="Pipes screensaver" loading="lazy" width="480" height="320"><figcaption><b>Pipes</b>: one of four PC-style savers</figcaption></figure>
       <figure><img src="screenshots/saver-maze.png" alt="Maze screensaver" loading="lazy" width="480" height="320"><figcaption><b>3D maze</b></figcaption></figure>
-      <figure><img src="screenshots/saver-matrix.png" alt="Code rain screensaver" loading="lazy" width="480" height="320"><figcaption><b>Code rain</b>, with the playing title</figcaption></figure>
+      <figure><img src="screenshots/saver-matrix.png" alt="Code rain screensaver" loading="lazy" width="480" height="320"><figcaption><b>Code rain</b>: mirrored katakana, the station logo and song in the corner</figcaption></figure>
       <figure><img src="screenshots/clock-led.png" alt="RGB LED clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: RGB LED</figcaption></figure>
       <figure><img src="screenshots/clock-nixie.png" alt="Nixie clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: Nixie tubes</figcaption></figure>
       <figure><img src="screenshots/clock-flip.png" alt="Flip clock" loading="lazy" width="480" height="252"><figcaption><b>Clock</b>: flip cards</figcaption></figure>
@@ -224,8 +224,8 @@ footer { text-align: center; font-size: 12px; padding: 18px 16px 30px; }
       </ul>
       <h3>Sources</h3>
       <ul>
-        <li>Stations with favorites, logos, offline detection</li>
-        <li>Radio directory (radio-browser.info): popular, trending, genres, country</li>
+        <li>Stations with favorites, logos (found automatically when missing or broken), offline detection</li>
+        <li>Radio directories: radio-browser.info (popular, trending, genres, country) and SHOUTcast</li>
         <li>Podcasts: iTunes, Podcast Index, Fyyd or any RSS URL; resume and history</li>
         <li>Music from the microSD card: folders, loop / repeat / shuffle, queue</li>
         <li>Playlists mixing streams and card files</li>
@@ -238,9 +238,9 @@ footer { text-align: center; font-size: 12px; padding: 18px 16px 30px; }
         <li>News: up to 8 RSS / Atom feeds, deduplicated, QR code to open a story on a phone</li>
         <li>Clock: seven skins, up to 8 alarms (station or tone), snooze, timer, reminders</li>
         <li>NTP time, time zone from the Home city or any POSIX TZ</li>
-        <li>Screensavers: weather, clock, tour, cover art, VU, NASA, pipes, maze, stars, code rain</li>
+        <li>Screensavers: weather, clock, tour, cover art, VU, NASA, pipes, maze, stars, code rain; the station logo and song shown on them</li>
         <li>4-digit screen PIN lock</li>
-        <li>English and Spanish; accented Latin text</li>
+        <li>English and Spanish; names and titles in Latin, Cyrillic, Greek, Chinese, Japanese and Korean</li>
       </ul>
       <h3>System</h3>
       <ul>
@@ -325,6 +325,28 @@ esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 winesp32-full.bin</pre>
 <section class="win" id="changelog">
   <div class="bar"><h2>Changelog</h2></div>
   <div class="body">
+    <div class="ver"><h3>v1.4.3</h3><span>2026-12-08</span></div>
+    <ul>
+      <li>VU saver: the station's logo bottom left, the station and song after it, the clock bottom right</li>
+    </ul>
+    <div class="ver"><h3>v1.4.2</h3><span>2026-12-08</span></div>
+    <ul>
+      <li>A screensaver changed in the Web Console while one shows replaces it at once</li>
+    </ul>
+    <div class="ver"><h3>v1.4.1</h3><span>2026-12-08</span></div>
+    <ul>
+      <li>Station logos: a broken link falls back to the site's favicon, then to an image proxy for WebP, ICO, SVG or oversized pictures</li>
+      <li>Downloads behind a redirect no longer start with the redirect's own page</li>
+      <li>PC screensavers: the station logo in the corner, the station, artist and song beside it</li>
+    </ul>
+    <div class="ver"><h3>v1.4.0</h3><span>2026-12-08</span></div>
+    <ul>
+      <li>Chinese, Japanese, Korean, Cyrillic and Greek station names and titles on the screen (no more squares)</li>
+      <li>Code rain saver in the film's style: mirrored katakana, finer columns</li>
+      <li>Station search can ask SHOUTcast's directory as well as radio-browser.info</li>
+      <li>News: Clear button; Weather clock face cycles through your cities</li>
+      <li>Lighter firmware: packed images, gzipped Web Console, unused decoders removed (about 640 KB saved)</li>
+    </ul>
     <div class="ver"><h3>v1.3.0</h3><span>2026-12-07</span></div>
     <ul>
       <li>Screen PIN lock: 4-digit keypad over the screensaver, 3 wrong tries lock it for 10 s</li>
