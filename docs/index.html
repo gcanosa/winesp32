@@ -136,6 +136,7 @@ td.m, td code { font-family: var(--mono); }
 .ver { display: flex; gap: 10px; align-items: baseline; margin-top: 14px; }
 .ver h3 { margin: 0; font-family: var(--mono); font-size: 15px; letter-spacing: 0; color: var(--green); text-transform: none; }
 .ver span { font: 12px var(--mono); }
+b.amber { color: var(--amber); }
 figure img { cursor: zoom-in; }
 #zoom { outline: none; padding: 3px; border: 1px solid var(--edge); background: var(--chassis); max-width: 98vw; max-height: 98vh; }
 #zoom::backdrop { background: rgba(0, 0, 0, .8); }
@@ -505,14 +506,16 @@ tools/host_tests.sh      # parser / JSON / HLS tests on the host</pre>
       rels = rels.filter(function (r) { return !r.draft && !r.prerelease; });
       if (!rels.length) return;
       var esc = function (s) { var d = document.createElement("div"); d.textContent = s; return d.innerHTML; };
-      document.getElementById("rel").innerHTML = rels.map(function (r) {
+      // the latest and the two before it; older ones stay on GitHub
+      document.getElementById("rel").innerHTML = rels.slice(0, 3).map(function (r, i) {
         var files = r.assets.filter(function (a) { return /\.bin$/.test(a.name); }).map(function (a) {
           return '<a href="' + esc(a.browser_download_url) + '"><code>' + esc(a.name) + "</code></a> " +
                  (a.size / 1048576).toFixed(2) + " MB";
         }).join("<br>") || "building…";
-        return '<tr><td class="m"><a href="' + esc(r.html_url) + '">' + esc(r.tag_name) + "</a></td><td class=\"m\">" +
+        return '<tr><td class="m"><a href="' + esc(r.html_url) + '">' + esc(r.tag_name) + "</a><br><small>" +
+               (i ? "previous" : '<b class="amber">LATEST</b>') + "</small></td><td class=\"m\">" +
                r.published_at.slice(0, 10) + "</td><td>" + files + "</td></tr>";
-      }).join("");
+      }).join("") + (rels.length > 3 ? '<tr><td colspan="3">Older versions: <a href="https://github.com/gcanosa/winesp32/releases">all releases on GitHub</a></td></tr>' : "");
       var last = rels[0];
       document.getElementById("latest").textContent = last.tag_name;
       var full = last.assets.find(function (a) { return a.name === "winesp32-full.bin"; }) ||
