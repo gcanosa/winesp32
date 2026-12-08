@@ -55,6 +55,9 @@ void test_cover()
     assert(clean_logo("https://x.org/" + std::string(300, 'a')).empty());
     assert(webp_original_url("https://www.rockfm.fm/files/webp_185_185/uploads/2024/12/10/a.jpeg") == "https://www.rockfm.fm/files/image_185_185/uploads/2024/12/10/a.jpeg");
     assert(webp_original_url("https://x.org/files/webp_a_1/b.jpg").empty() && webp_original_url("https://x.org/l.png").empty());
+    assert(favicon_url("https://theranchradio.org/favicon.ico") == std::string(app::FAVICON_URL) + "theranchradio.org&sz=128");
+    assert(favicon_url("http://radio.example.es:8000/x?y") == std::string(app::FAVICON_URL) + "radio.example.es&sz=128");
+    assert(favicon_url("").empty() && favicon_url("https://localhost/a.png").empty());
     assert(radio_by_url_url("http://a/b?c=d") == std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=http%3A%2F%2Fa%2Fb%3Fc%3Dd");
     const char *rb = R"([{"name":"A","favicon":""},{"name":"B","favicon":"x y"},{"name":"C","favicon":"http://i/logo.png"},{"name":"D","favicon":"http://i/other.png"}])";
     assert(parse_radio_logo(rb) == "http://i/logo.png" && parse_radio_logo("[]").empty() && parse_radio_logo("oops").empty());

@@ -110,6 +110,9 @@ std::string clean_logo(std::string url);
 // -> ".../files/image_185_185/uploads/x.jpeg" (rockfm.fm's CMS; its full-size original is a 1080 px progressive JPEG,
 // too big to decode while playing); "" when the URL has no such part.
 std::string webp_original_url(std::string_view url);  // a logo URL as kept in the list: http(s), no spaces, at most app::LOGO_URL_MAX, else ""
+// The site's icon from a favicon service (by the logo URL's host), 128 px when it has one: a last try when a logo URL
+// is broken or not a picture (favicon.ico links that answer 404 or a web page). "" without a host.
+std::string favicon_url(std::string_view logo_url);
 std::string deezer_search_url(const std::string &term);
 std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 // radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".

@@ -179,6 +179,8 @@ inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // fre
 
 // ---------------------------------------------------------------- podcasts
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
+// Google's favicon service, no key: answers 404 (with a generic globe) for a site it has no icon for, and that is skipped.
+inline constexpr char FAVICON_URL[] = "https://www.google.com/s2/favicons?domain=";
 inline constexpr char DEEZER_SEARCH_URL[] = "https://api.deezer.com/search";  // no key; the cover when iTunes has none
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";

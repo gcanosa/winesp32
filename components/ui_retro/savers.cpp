@@ -629,7 +629,7 @@ void frame()
 
 // ------------------------------------------------------------------------------------------------ the screen
 
-// The station's logo above that text (radio with a usable logo only): fetched on the net task with the Art saver's
+// The station's logo in the corner, that text to its left (radio with a usable logo only): fetched on the net task with the Art saver's
 // lookup and cache, SAVER_LOGO px square. s_logo_for: the stream it was asked for; s_logo_job: bumped by each ask and on
 // close, so a late answer for a closed screen or another station is dropped.
 constexpr int SAVER_LOGO = 44;
@@ -658,6 +658,8 @@ void show_logo(uint16_t *px)  // takes px (nullptr: none); LVGL locked
     lv_obj_set_hidden(s_logo, !px);
 }
 
+void update_title(lv_timer_t *);
+
 void ask_logo(const std::string &name, const std::string &stream, const std::string &logo)
 {
     if (stream == s_logo_for) return;
@@ -668,7 +670,7 @@ void ask_logo(const std::string &name, const std::string &stream, const std::str
     net::post([=] {
         uint16_t *px = station_logo_px(name, stream, logo);
         if (!bsp::lock()) return heap_caps_free(px);
-        if (job == s_logo_job) show_logo(px);
+        if (job == s_logo_job) show_logo(px), update_title(nullptr);  // lays the text out beside it now
         else heap_caps_free(px);
         bsp::unlock();
     });
@@ -699,8 +701,11 @@ void update_title(lv_timer_t *)
     if (text.empty()) ask_logo("", "", "");  // nothing plays: no logo
     lv_obj_set_hidden(s_title, text.empty());
     if (!text.empty() && text != lv_label_get_text(s_title)) lv_label_set_text(s_title, text.c_str());
-    lv_obj_update_layout(s_title);
-    if (s_logo) lv_obj_align_to(s_logo, s_title, LV_ALIGN_OUT_TOP_RIGHT, 0, -4);
+    // the logo in the corner and the lines to its left, their bottoms level; without one, the lines take the corner
+    const bool logo = s_logo && s_logo_px;
+    lv_obj_set_style_max_width(s_title, W - 16 - (logo ? SAVER_LOGO + 6 : 0), 0);
+    if (logo) lv_obj_align_to(s_title, s_logo, LV_ALIGN_OUT_LEFT_BOTTOM, -6, 0);
+    else lv_obj_align(s_title, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
 }
 
 settings::ComputerSaver s_kind;
@@ -771,6 +776,7 @@ lv_obj_t *open_screen()
     lv_obj_set_style_clip_corner(s_logo, true, 0);
     lv_obj_set_clickable(s_logo, false);  // a tap wakes
     lv_obj_set_hidden(s_logo, true);
+    lv_obj_align(s_logo, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
     update_title(nullptr);
     s_title_timer = lv_timer_create(update_title, 2000, nullptr);
     lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
@@ -1195,8 +1201,9 @@ void find_logo(Want &w)
 bool fetch_logo(Want &w, Rgba &img)
 {
     const std::string url = w.logo;
-    // ponytail: WebP isn't decoded (no libwebp); a site rule finds the original JPEG behind some resized ones
-    for (const std::string &u : {url, media::detail::webp_original_url(url)}) {
+    // ponytail: WebP and ICO aren't decoded. A site rule finds the original JPEG behind some resized WebP ones, and a
+    // favicon service is the last try (most failing logos are favicon.ico links that answer 404 or a web page).
+    for (const std::string &u : {url, media::detail::webp_original_url(url), media::detail::favicon_url(url)}) {
         if (u.empty() || s_logo_bad.count(u)) continue;
         const net::Response r = net::get(u, app::LOGO_MAX_BYTES);
         if (r.ok() && decode_logo(r.body, img)) {

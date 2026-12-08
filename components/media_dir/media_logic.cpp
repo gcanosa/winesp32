@@ -47,6 +47,17 @@ std::string webp_original_url(std::string_view url)
     return std::string(url.substr(0, at)) + "/files/image_" + std::string(url.substr(at + 12));
 }
 
+std::string favicon_url(std::string_view logo_url)
+{
+    size_t at = logo_url.find("://");
+    if (at == std::string_view::npos) return "";
+    at += 3;
+    const size_t end = logo_url.find_first_of("/?#:", at);
+    const std::string_view host = logo_url.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at);
+    if (host.find('.') == std::string_view::npos) return "";
+    return std::string(app::FAVICON_URL) + std::string(host) + "&sz=128";
+}
+
 std::string compose_accents(std::string_view text)
 {
     struct Mark {

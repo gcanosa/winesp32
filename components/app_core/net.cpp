@@ -62,6 +62,9 @@ esp_err_t on_event(esp_http_client_event_t *e)
         if (s->chunks) (*s->chunks)({});
     }
     if (e->event_id != HTTP_EVENT_ON_DATA || s->no_memory) return ESP_OK;
+    // A redirect's own page: with automatic redirects HTTP_EVENT_REDIRECT never fires, and that body (Google's favicon
+    // 301 sends 341 bytes of HTML) landed in front of the real one, so a picture behind a redirect never decoded.
+    if (const int st = esp_http_client_get_status_code(e->client); st >= 300 && st < 400) return ESP_OK;
     const char *data = static_cast<const char *>(e->data);
     if (s->chunks) {
         const size_t take = std::min<size_t>(e->data_len, s->max - std::min(s->max, s->passed));
