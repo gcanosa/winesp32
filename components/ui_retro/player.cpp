@@ -263,7 +263,13 @@ void player_control(Control c)
 
 void player_build(lv_obj_t *tile)
 {
-    titlebar(tile, "WINESP32", Page::Player);
+    // Power off, first in the title bar: asks first (Clock > Sleep's "Off now" doesn't), then clock_sleep_now().
+    lv_obj_t *off = button(titlebar(tile, "WINESP32", Page::Player), LV_SYMBOL_POWER, 22, 20, FONT_SMALL);
+    lv_obj_move_to_index(off, 0);
+    lv_obj_add_event_cb(off, [](lv_event_t *) {
+        ask(LV_SYMBOL_WARNING " Power off?", tr("The board turns off and the music stops. Tap the screen or press the knob to wake it."),
+            LV_SYMBOL_POWER " Off now", "Cancel", [] { clock_sleep_now(); });
+    }, LV_EVENT_CLICKED, nullptr);
 
     // Left LCD: state glyph, elapsed time, state text, status letters, visualizer.
     lv_obj_t *lcd = panel(tile, 5, 29, 210, 135, Bevel::Sunken, 2);
