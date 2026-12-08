@@ -677,8 +677,8 @@ void ask_logo(const std::string &name, const std::string &stream, const std::str
     });
 }
 
-// The logo's square in the bottom right corner of a saver screen, hidden until a logo comes; gone with the screen.
-void make_logo(lv_obj_t *scr, lv_timer_cb_t relayout)
+// The logo's square in a bottom corner of a saver screen, hidden until a logo comes; gone with the screen.
+void make_logo(lv_obj_t *scr, lv_timer_cb_t relayout, bool left = false)
 {
     s_logo_relayout = relayout;
     s_logo = lv_image_create(scr);
@@ -687,7 +687,7 @@ void make_logo(lv_obj_t *scr, lv_timer_cb_t relayout)
     lv_obj_set_style_clip_corner(s_logo, true, 0);
     lv_obj_set_clickable(s_logo, false);  // a tap wakes
     lv_obj_set_hidden(s_logo, true);
-    lv_obj_align(s_logo, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    lv_obj_align(s_logo, left ? LV_ALIGN_BOTTOM_LEFT : LV_ALIGN_BOTTOM_RIGHT, left ? 8 : -8, -6);
     lv_obj_add_event_cb(scr, [](lv_event_t *) {
         s_logo = nullptr;
         s_logo_job++;  // a logo still on its way is dropped
@@ -819,11 +819,12 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
 
 // ------------------------------------------------------------------------------------------------ VU meter
 // The Player's visualizer, whichever is picked there, over most of the screen (no canvas: it draws itself). Bottom
-// right, what plays: the station on one line, the stream's "artist - song" under it, left of the station's logo when it
-// has one (as on the PC savers); bottom left, a dim clock.
+// left, the station's logo when it has one, then what plays beside it: the station on one line, the stream's
+// "artist - song" under it; bottom right, a dim clock.
 namespace {
 
 lv_obj_t *s_vu_name, *s_vu_song, *s_vu_time;
+constexpr int VU_TEXT_W = W - 96;  // what the clock leaves
 lv_timer_t *s_vu_timer;
 
 void set_text(lv_obj_t *l, const std::string &t)
@@ -854,10 +855,10 @@ void vu_update(lv_timer_t *)
     set_text(s_vu_name, music && !st.title.empty() ? st.title : n.title);  // a card track: its ID3 title, then the folder
     set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
     ask_playing_logo(st, n, playing);
-    const int beside = s_logo_px ? SAVER_LOGO + 8 : 0;  // the lines move left of the logo
-    for (lv_obj_t *l : {s_vu_name, s_vu_song}) lv_obj_set_width(l, W - 96 - beside);
-    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_RIGHT, -8 - beside, -24);
-    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_RIGHT, -8 - beside, -6);
+    const int beside = s_logo_px ? SAVER_LOGO + 8 : 0;  // the lines start right of the logo
+    for (lv_obj_t *l : {s_vu_name, s_vu_song}) lv_obj_set_width(l, VU_TEXT_W - beside);
+    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_LEFT, 8 + beside, -24);
+    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_LEFT, 8 + beside, -6);
     scroll_speed(s_vu_name);
     scroll_speed(s_vu_song);
     set_text(s_vu_time, clock_text());
@@ -869,9 +870,9 @@ lv_obj_t *vu_label(lv_obj_t *scr, const lv_font_t *font, uint32_t color, int wid
     lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, rgb(color), 0);
     lv_label_set_text(l, "");
-    if (width) {  // right-aligned, scrolling round when it doesn't fit: the whole name, never cut
+    if (width) {  // left-aligned, scrolling round when it doesn't fit: the whole name, never cut
         lv_obj_set_width(l, width);
-        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_LEFT, 0);
         lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     }
     return l;
@@ -881,19 +882,18 @@ lv_obj_t *vu_label(lv_obj_t *scr, const lv_font_t *font, uint32_t color, int wid
 
 lv_obj_t *vu_saver_open()
 {
-    constexpr int TEXT_W = W - 96;  // what the clock leaves
     lv_obj_t *scr = lv_obj_create(nullptr);
     lv_obj_remove_style_all(scr);
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_set_clickable(spectrum(scr, 8, 8, W - 16, 258), false);  // a tap wakes, not cycles
-    s_vu_name = vu_label(scr, FONT_BIG, GREEN, TEXT_W);
-    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_RIGHT, -8, -24);
-    s_vu_song = vu_label(scr, FONT_UI, LABEL, TEXT_W);
-    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    s_vu_name = vu_label(scr, FONT_BIG, GREEN, VU_TEXT_W);
+    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_LEFT, 8, -24);
+    s_vu_song = vu_label(scr, FONT_UI, LABEL, VU_TEXT_W);
+    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_LEFT, 8, -6);
     s_vu_time = vu_label(scr, FONT_SMALL, BEV_HI, 0);
-    lv_obj_align(s_vu_time, LV_ALIGN_BOTTOM_LEFT, 8, -6);
-    make_logo(scr, vu_update);
+    lv_obj_align(s_vu_time, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    make_logo(scr, vu_update, true);
     vu_update(nullptr);
     s_vu_timer = lv_timer_create(vu_update, 1000, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) { lv_timer_delete(s_vu_timer); }, LV_EVENT_DELETE, nullptr);
