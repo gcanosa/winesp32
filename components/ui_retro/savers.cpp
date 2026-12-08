@@ -659,6 +659,7 @@ void show_logo(uint16_t *px)  // takes px (nullptr: none); LVGL locked
 }
 
 void update_title(lv_timer_t *);
+lv_timer_cb_t s_logo_relayout;  // the screen's own update, run when a logo arrives (PC savers: update_title; VU: vu_update)
 
 void ask_logo(const std::string &name, const std::string &stream, const std::string &logo)
 {
@@ -670,10 +671,37 @@ void ask_logo(const std::string &name, const std::string &stream, const std::str
     net::post([=] {
         uint16_t *px = station_logo_px(name, stream, logo);
         if (!bsp::lock()) return heap_caps_free(px);
-        if (job == s_logo_job) show_logo(px), update_title(nullptr);  // lays the text out beside it now
+        if (job == s_logo_job) show_logo(px), s_logo_relayout(nullptr);  // lays the text out beside it now
         else heap_caps_free(px);
         bsp::unlock();
     });
+}
+
+// The logo's square in the bottom right corner of a saver screen, hidden until a logo comes; gone with the screen.
+void make_logo(lv_obj_t *scr, lv_timer_cb_t relayout)
+{
+    s_logo_relayout = relayout;
+    s_logo = lv_image_create(scr);
+    lv_obj_set_size(s_logo, SAVER_LOGO, SAVER_LOGO);
+    lv_obj_set_style_radius(s_logo, 4, 0);  // rounded like the Art saver's badge
+    lv_obj_set_style_clip_corner(s_logo, true, 0);
+    lv_obj_set_clickable(s_logo, false);  // a tap wakes
+    lv_obj_set_hidden(s_logo, true);
+    lv_obj_align(s_logo, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    lv_obj_add_event_cb(scr, [](lv_event_t *) {
+        s_logo = nullptr;
+        s_logo_job++;  // a logo still on its way is dropped
+        s_logo_for.clear();
+        show_logo(nullptr);
+    }, LV_EVENT_DELETE, nullptr);
+}
+
+// The radio station playing, for the logo: asked when it changes, cleared when nothing plays.
+void ask_playing_logo(const audio::Status &st, const media::Now &n, bool playing)
+{
+    if (!playing || n.mode != media::Mode::Radio) return ask_logo("", "", "");
+    const media::Station sn = media::station(n.station);
+    ask_logo(n.title, sn.url.empty() ? st.url : sn.url, sn.logo);
 }
 
 // What plays, dim, bottom right: the station (or show / track), then the artist and the song on lines of their own;
@@ -686,10 +714,7 @@ void update_title(lv_timer_t *)
     if (st.state != S::Stopped && st.state != S::Paused && st.state != S::Error) {
         const media::Now n = media::now();
         const bool radio = n.mode == media::Mode::Radio, music = n.mode == media::Mode::Music;
-        if (radio) {
-            const media::Station sn = media::station(n.station);
-            ask_logo(n.title, sn.url.empty() ? st.url : sn.url, sn.logo);
-        }
+        ask_playing_logo(st, n, true);
         // the logo, when one is shown, stands for the note
         text = (s_logo_px ? "" : LV_SYMBOL_AUDIO "  ") + (music && !st.title.empty() ? st.title : n.title);  // a track's ID3 title
         if (radio) {
@@ -730,10 +755,6 @@ void cleanup(lv_event_t *)
     if (s_nasa) nasa::stop();
     if (s_kind == settings::ComputerSaver::Pipes) pipes::stop();
     if (s_kind == settings::ComputerSaver::Maze) maze::stop();
-    s_logo = nullptr;
-    s_logo_job++;
-    s_logo_for.clear();
-    show_logo(nullptr);
     heap_caps_free(s_px);  // the canvas only drops its cache entry when deleted: it no longer reads the pixels
     s_px = nullptr;
     s_canvas = s_title = nullptr;
@@ -770,13 +791,7 @@ lv_obj_t *open_screen()
     lv_obj_set_style_text_align(s_title, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_text(s_title, "");
     lv_obj_align(s_title, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
-    s_logo = lv_image_create(scr);
-    lv_obj_set_size(s_logo, SAVER_LOGO, SAVER_LOGO);
-    lv_obj_set_style_radius(s_logo, 4, 0);  // rounded like the Art saver's badge
-    lv_obj_set_style_clip_corner(s_logo, true, 0);
-    lv_obj_set_clickable(s_logo, false);  // a tap wakes
-    lv_obj_set_hidden(s_logo, true);
-    lv_obj_align(s_logo, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
+    make_logo(scr, update_title);
     update_title(nullptr);
     s_title_timer = lv_timer_create(update_title, 2000, nullptr);
     lv_obj_add_event_cb(scr, cleanup, LV_EVENT_DELETE, nullptr);
@@ -804,7 +819,8 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
 
 // ------------------------------------------------------------------------------------------------ VU meter
 // The Player's visualizer, whichever is picked there, over most of the screen (no canvas: it draws itself). Bottom
-// right, what plays: the station on one line, the stream's "artist - song" under it; bottom left, a dim clock.
+// right, what plays: the station on one line, the stream's "artist - song" under it, left of the station's logo when it
+// has one (as on the PC savers); bottom left, a dim clock.
 namespace {
 
 lv_obj_t *s_vu_name, *s_vu_song, *s_vu_time;
@@ -837,6 +853,11 @@ void vu_update(lv_timer_t *)
     const bool music = n.mode == media::Mode::Music;
     set_text(s_vu_name, music && !st.title.empty() ? st.title : n.title);  // a card track: its ID3 title, then the folder
     set_text(s_vu_song, !playing ? "" : n.mode == media::Mode::Radio ? st.title : n.subtitle);
+    ask_playing_logo(st, n, playing);
+    const int beside = s_logo_px ? SAVER_LOGO + 8 : 0;  // the lines move left of the logo
+    for (lv_obj_t *l : {s_vu_name, s_vu_song}) lv_obj_set_width(l, W - 96 - beside);
+    lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_RIGHT, -8 - beside, -24);
+    lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_RIGHT, -8 - beside, -6);
     scroll_speed(s_vu_name);
     scroll_speed(s_vu_song);
     set_text(s_vu_time, clock_text());
@@ -872,6 +893,7 @@ lv_obj_t *vu_saver_open()
     lv_obj_align(s_vu_song, LV_ALIGN_BOTTOM_RIGHT, -8, -6);
     s_vu_time = vu_label(scr, FONT_SMALL, BEV_HI, 0);
     lv_obj_align(s_vu_time, LV_ALIGN_BOTTOM_LEFT, 8, -6);
+    make_logo(scr, vu_update);
     vu_update(nullptr);
     s_vu_timer = lv_timer_create(vu_update, 1000, nullptr);
     lv_obj_add_event_cb(scr, [](lv_event_t *) { lv_timer_delete(s_vu_timer); }, LV_EVENT_DELETE, nullptr);
