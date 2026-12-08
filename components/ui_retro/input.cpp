@@ -6,6 +6,8 @@
 // The filter runs inside the encoder's read in the LVGL task; actions run right after via lv_async_call, so they
 // can change screens and groups freely.
 #include <algorithm>
+#include <optional>
+#include <utility>
 
 #include "app_config.h"
 #include "audio.h"
@@ -27,6 +29,9 @@ bool s_click, s_long, s_action_pending;
 bool s_saver;
 bool s_blank;  // the saver is the backlight switched off (the Player's LCD button or the Blank screensaver)
 uint32_t s_saver_cycled_at;
+// The settings the shown screensaver was started from (none: the display-off blank). Changed while it shows (the Web
+// Console), it is swapped for the new one at once.
+std::optional<std::pair<settings::SaverMode, settings::ComputerSaver>> s_saver_for;
 int s_tour_step;
 lv_obj_t *s_saver_catcher;
 lv_obj_t *s_pc_screen;  // a PC screensaver's screen, shown instead of the cards
@@ -62,6 +67,7 @@ void wake()
     if (!s_saver) return;
     pin_close();
     s_saver = false;
+    s_saver_for.reset();
     s_last_input = lv_tick_get();
     if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
     s_saver_catcher = nullptr;
@@ -218,8 +224,14 @@ void idle_tick(lv_timer_t *)
         s_dim_catcher = catcher();
     }
     if (s_saver) {
-        if (s_blank) return;
         const settings::Settings &conf = ui::conf();
+        if (s_saver_for && (conf.screensaver_mode != s_saver_for->first || conf.screensaver_computer != s_saver_for->second)) {
+            const uint32_t last = s_last_input;  // still idle: the new one dims and blanks on the old schedule
+            wake();
+            s_last_input = last;
+            return screensaver_now();
+        }
+        if (s_blank) return;
         if (now - s_saver_cycled_at < uint32_t(conf.screensaver_cycle_s) * 1000) return;
         s_saver_cycled_at = now;
         if (conf.screensaver_mode == settings::SaverMode::Tour) tour_next();
@@ -243,6 +255,7 @@ void screensaver_now()
 {
     if (s_saver || clock_ringing()) return;
     settings::Settings conf = settings::get();
+    s_saver_for = {{conf.screensaver_mode, conf.screensaver_computer}};  // as configured, before the fallbacks below
     const audio::State st = audio::status().state;
     if ((conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art) &&
         (st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error))
