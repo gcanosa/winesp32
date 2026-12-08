@@ -1196,14 +1196,16 @@ void find_logo(Want &w)
     if (!w.logo.empty()) media::set_station_logo(w.stream, w.logo);
 }
 
-// Downloads and decodes a logo (the download is freed on return, the pixels with img). A URL that downloads but won't
+// Downloads and decodes a logo (the download is freed on return, the pixels with img). A URL that answers 4xx or won't
 // decode is remembered, and not fetched again this boot. A fallback that works becomes the station's logo URL.
 bool fetch_logo(Want &w, Rgba &img)
 {
     const std::string url = w.logo;
-    // ponytail: WebP and ICO aren't decoded. A site rule finds the original JPEG behind some resized WebP ones, and a
-    // favicon service is the last try (most failing logos are favicon.ico links that answer 404 or a web page).
-    for (const std::string &u : {url, media::detail::webp_original_url(url), media::detail::favicon_url(url)}) {
+    // WebP, ICO and SVG aren't decoded here, nor pictures over LOGO_MAX_BYTES / LOGO_PNG_MAX_AREA. In order: the link,
+    // a site rule's JPEG twin of some resized WebP ones, the site's favicon (most broken logos are favicon.ico links that
+    // answer 404 or a web page), and last an image proxy that resizes and re-encodes whatever the link holds.
+    for (const std::string &u : {url, media::detail::webp_original_url(url), media::detail::favicon_url(url),
+                                 media::detail::proxy_logo_url(url)}) {
         if (u.empty() || s_logo_bad.count(u)) continue;
         const net::Response r = net::get(u, app::LOGO_MAX_BYTES);
         if (r.ok() && decode_logo(r.body, img)) {
@@ -1213,7 +1215,7 @@ bool fetch_logo(Want &w, Rgba &img)
             }
             return true;
         }
-        if (r.ok()) {
+        if (r.ok() || (r.status >= 400 && r.status < 500)) {  // won't decode, or not there: not asked again this boot
             if (s_logo_bad.size() > 32) s_logo_bad.clear();
             s_logo_bad.insert(u);
         }

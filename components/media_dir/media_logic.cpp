@@ -47,8 +47,23 @@ std::string webp_original_url(std::string_view url)
     return std::string(url.substr(0, at)) + "/files/image_" + std::string(url.substr(at + 12));
 }
 
-std::string favicon_url(std::string_view logo_url)
+std::string logo_source(std::string_view url)
 {
+    const std::string_view pre = app::LOGO_PROXY_URL;
+    if (url.substr(0, pre.size()) != pre) return std::string(url);
+    const auto hex = [](char c) { return c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0'; };
+    std::string out;
+    for (size_t i = pre.size(); i < url.size() && url[i] != '&'; i++)
+        if (url[i] == '%' && i + 2 < url.size() && std::isxdigit((unsigned char)url[i + 1]) && std::isxdigit((unsigned char)url[i + 2]))
+            out += char(hex(url[i + 1]) << 4 | hex(url[i + 2])), i += 2;
+        else out += url[i];
+    return out;
+}
+
+std::string favicon_url(std::string_view url)
+{
+    const std::string source = logo_source(url);  // a proxy link: the original site's icon, not the proxy's
+    const std::string_view logo_url = source;
     size_t at = logo_url.find("://");
     if (at == std::string_view::npos) return "";
     at += 3;
@@ -691,6 +706,12 @@ std::string encode(const std::string &query)
     return q;
 }
 }  // namespace
+
+std::string proxy_logo_url(std::string_view url)
+{
+    if (url.find("://") == std::string_view::npos || logo_source(url) != url) return "";  // already through the proxy
+    return std::string(app::LOGO_PROXY_URL) + encode(std::string(url)) + "&w=192&h=192&output=png&af&l=9";
+}
 
 std::string search_url(Directory dir, const std::string &query)
 {

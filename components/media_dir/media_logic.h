@@ -113,6 +113,11 @@ std::string webp_original_url(std::string_view url);  // a logo URL as kept in t
 // The site's icon from a favicon service (by the logo URL's host), 128 px when it has one: a last try when a logo URL
 // is broken or not a picture (favicon.ico links that answer 404 or a web page). "" without a host.
 std::string favicon_url(std::string_view logo_url);
+// The last try for a logo nothing else gave: an image proxy (wsrv.nl) fetches it and sends a PNG of at most 192 x 192,
+// for WebP, ICO, SVG or pictures too big to decode here. "" for a link that is already through it. logo_source: the
+// original behind such a link (else the link itself), so its site's favicon is still asked for, not the proxy's.
+std::string proxy_logo_url(std::string_view url);
+std::string logo_source(std::string_view url);
 std::string deezer_search_url(const std::string &term);
 std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 // radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".

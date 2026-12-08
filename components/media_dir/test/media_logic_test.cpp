@@ -58,6 +58,14 @@ void test_cover()
     assert(favicon_url("https://theranchradio.org/favicon.ico") == std::string(app::FAVICON_URL) + "theranchradio.org&sz=128");
     assert(favicon_url("http://radio.example.es:8000/x?y") == std::string(app::FAVICON_URL) + "radio.example.es&sz=128");
     assert(favicon_url("").empty() && favicon_url("https://localhost/a.png").empty());
+    {
+        const std::string big = "https://theranchradio.org/images/Ranch%20website%20logo.png";
+        const std::string px = proxy_logo_url(big);
+        assert(px == std::string(app::LOGO_PROXY_URL) + "https%3A%2F%2Ftheranchradio.org%2Fimages%2FRanch%2520website%2520logo.png&w=192&h=192&output=png&af&l=9");
+        assert(logo_source(px) == big && logo_source(big) == big);
+        assert(proxy_logo_url(px).empty() && proxy_logo_url("").empty());
+        assert(favicon_url(px) == std::string(app::FAVICON_URL) + "theranchradio.org&sz=128");  // the site's, not wsrv.nl's
+    }
     assert(radio_by_url_url("http://a/b?c=d") == std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=http%3A%2F%2Fa%2Fb%3Fc%3Dd");
     const char *rb = R"([{"name":"A","favicon":""},{"name":"B","favicon":"x y"},{"name":"C","favicon":"http://i/logo.png"},{"name":"D","favicon":"http://i/other.png"}])";
     assert(parse_radio_logo(rb) == "http://i/logo.png" && parse_radio_logo("[]").empty() && parse_radio_logo("oops").empty());

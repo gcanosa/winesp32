@@ -181,6 +181,9 @@ inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // fre
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
 // Google's favicon service, no key: answers 404 (with a generic globe) for a site it has no icon for, and that is skipped.
 inline constexpr char FAVICON_URL[] = "https://www.google.com/s2/favicons?domain=";
+// wsrv.nl (open source, free, no key; logs IPs 7 days): the last resort for a logo nothing else could give, resized and
+// re-encoded as PNG. Only asked after the station's own link and the favicon service failed.
+inline constexpr char LOGO_PROXY_URL[] = "https://wsrv.nl/?url=";
 inline constexpr char DEEZER_SEARCH_URL[] = "https://api.deezer.com/search";  // no key; the cover when iTunes has none
 inline constexpr char PODCAST_INDEX_URL[] = "https://api.podcastindex.org/api/1.0";
 inline constexpr char FYYD_URL[] = "https://api.fyyd.de/0.2";
