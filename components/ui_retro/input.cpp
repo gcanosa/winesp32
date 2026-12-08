@@ -13,6 +13,7 @@
 #include "audio.h"
 #include "bsp.h"
 #include "esp_system.h"
+#include "esp_wifi.h"
 #include "net.h"
 #include "news.h"
 #include "settings.h"
@@ -203,9 +204,22 @@ void storage_question()
     }
 }
 
+// Screen off and nothing playing: Wi-Fi modem sleep (wifi.cpp keeps it off for the audio stream). Checked every tick,
+// so a stream started while blank (Web Console, alarm) gets full Wi-Fi back within a second.
+void wifi_power_save()
+{
+    static bool s_ps;
+    const audio::State st = audio::status().state;
+    const bool want = s_blank && (st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error);
+    if (want == s_ps) return;
+    s_ps = want;
+    esp_wifi_set_ps(want ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
+}
+
 void idle_tick(lv_timer_t *)
 {
     storage_question();
+    wifi_power_save();
     const uint32_t now = lv_tick_get();
     const uint32_t idle = std::min(lv_display_get_inactive_time(nullptr), now - s_last_input);
     // Nobody around for display_off_min: backlight off, over a screensaver or the playing player alike.
