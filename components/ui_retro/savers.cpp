@@ -823,13 +823,21 @@ lv_obj_t *computer_saver_open(settings::ComputerSaver kind)
 // "artist - song" under it; bottom right, a dim clock.
 namespace {
 
-lv_obj_t *s_vu_name, *s_vu_song, *s_vu_time;
+lv_obj_t *s_vu_name, *s_vu_song, *s_vu_time, *s_vu_track, *s_vu_fill;
+constexpr int VU_BAR_W = W - 16;
 constexpr int VU_TEXT_W = W - 96;  // what the clock leaves
 lv_timer_t *s_vu_timer;
 
 void set_text(lv_obj_t *l, const std::string &t)
 {
     if (t != lv_label_get_text(l)) lv_label_set_text(l, t.c_str());  // the same text would still redraw it
+}
+
+// The savers' buffer bar on a stream: how full (0..1) by seconds of audio, -1 when there is nothing to show.
+float buffer_fill(const audio::Status &st)
+{
+    if (st.duration_ms || st.buffer_ms < 0 || st.state == audio::State::Stopped || st.state == audio::State::Error) return -1;
+    return std::min(1.0f, float(st.buffer_ms) / app::SAVER_BUFFER_FULL_MS);
 }
 
 std::string clock_text()
@@ -862,6 +870,21 @@ void vu_update(lv_timer_t *)
     scroll_speed(s_vu_name);
     scroll_speed(s_vu_song);
     set_text(s_vu_time, clock_text());
+    const float f = buffer_fill(st);
+    lv_obj_set_hidden(s_vu_track, f < 0);
+    lv_obj_set_hidden(s_vu_fill, f < 0);
+    if (f >= 0) lv_obj_set_width(s_vu_fill, int(VU_BAR_W * f));
+}
+
+lv_obj_t *vu_bar(lv_obj_t *scr, uint32_t color)
+{
+    lv_obj_t *o = lv_obj_create(scr);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_pos(o, 8, 267);  // between the visualizer (8..266) and the logo (270..)
+    lv_obj_set_size(o, VU_BAR_W, 2);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(o, rgb(color), 0);
+    return o;
 }
 
 lv_obj_t *vu_label(lv_obj_t *scr, const lv_font_t *font, uint32_t color, int width)
@@ -887,6 +910,8 @@ lv_obj_t *vu_saver_open()
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_set_clickable(spectrum(scr, 8, 8, W - 16, 258), false);  // a tap wakes, not cycles
+    s_vu_track = vu_bar(scr, scale(GREEN, 0.22f));
+    s_vu_fill = vu_bar(scr, GREEN);
     s_vu_name = vu_label(scr, FONT_BIG, GREEN, VU_TEXT_W);
     lv_obj_align(s_vu_name, LV_ALIGN_BOTTOM_LEFT, 8, -24);
     s_vu_song = vu_label(scr, FONT_UI, LABEL, VU_TEXT_W);
@@ -1460,9 +1485,12 @@ void tick(lv_timer_t *)
         show_text(L);
     }
     const audio::Status st = audio::status();
-    lv_obj_set_width(s_fill, st.duration_ms ? int(int64_t(TEXT_W) * std::min(st.position_ms, st.duration_ms) / st.duration_ms) : 0);
-    lv_obj_set_hidden(s_track, st.duration_ms == 0);
-    lv_obj_set_hidden(s_fill, st.duration_ms == 0);
+    const float buf = buffer_fill(st);  // a stream: the bar shows the buffer instead of the position
+    const bool bar = st.duration_ms || buf >= 0;
+    lv_obj_set_width(s_fill, st.duration_ms ? int(int64_t(TEXT_W) * std::min(st.position_ms, st.duration_ms) / st.duration_ms)
+                                            : int(TEXT_W * std::max(0.0f, buf)));
+    lv_obj_set_hidden(s_track, !bar);
+    lv_obj_set_hidden(s_fill, !bar);
     if (s_in_ready && !s_fading) swap_in();
     // no cover came: ask again now and then (the network may be back); a song that has its cover keeps it
     if (!s_busy && !s_in_ready && !s_cur && !s_asked.term.empty() && lv_tick_elaps(s_asked_at) > uint32_t(app::ART_RETRY_S) * 1000)
@@ -1628,7 +1656,7 @@ lv_obj_t *art_saver_open()
     s_fill = bar(s_scr, 0);
     s_time = lv_label_create(s_scr);
     lv_obj_set_style_text_font(s_time, FONT_SMALL, 0);
-    lv_obj_set_pos(s_time, TEXT_X, H - 20);
+    lv_obj_align(s_time, LV_ALIGN_TOP_RIGHT, -(W - TEXT_X - TEXT_W), H - 20);  // under the bar's right end
     lv_label_set_text(s_time, "");
     apply(palette_for(nullptr));
     lv_obj_set_hidden(s_track, true);
