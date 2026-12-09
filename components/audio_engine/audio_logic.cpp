@@ -217,6 +217,7 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
     HlsPlaylist p;
     std::string audio;  // EXT-X-MEDIA audio rendition (DEFAULT=YES wins)
     bool audio_default = false;
+    float extinf = 0;
     long long best = -1, stream_bw = -1;  // stream_bw: BANDWIDTH of the STREAM-INF waiting for its URI line
     while (!body.empty()) {
         const size_t eol = body.find_first_of("\r\n");
@@ -234,6 +235,8 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
             p.target_duration = atoi(std::string(line.substr(22)).c_str());
         } else if (starts(line, "#EXT-X-MEDIA-SEQUENCE:")) {
             p.media_sequence = strtoull(std::string(line.substr(22)).c_str(), nullptr, 10);
+        } else if (starts(line, "#EXTINF:")) {
+            extinf = strtof(std::string(line.substr(8)).c_str(), nullptr);
         } else if (starts(line, "#EXT-X-ENDLIST")) {
             p.endlist = true;
         } else if (starts(line, "#EXT-X-KEY:")) {
@@ -246,12 +249,21 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
                 stream_bw = -1;
             } else if (!p.master) {
                 p.segments.push_back(resolve_url(base_url, line));
+                p.durations.push_back(extinf);
+                extinf = 0;
             }
         }
     }
     if (!audio.empty()) p.variant = audio, best = 0;  // its bandwidth isn't listed separately
     p.bandwidth = best > 0 ? int(best) : 0;
     return p;
+}
+
+size_t hls_live_start(const HlsPlaylist &p, float min_seconds)
+{
+    size_t i = p.segments.size();
+    for (float ahead = 0; i > 0 && ahead < min_seconds;) ahead += p.durations[--i];
+    return i;
 }
 
 size_t id3v2_size(const uint8_t *p, size_t n)

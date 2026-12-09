@@ -51,11 +51,16 @@ struct HlsPlaylist {
     int target_duration = 0;  // seconds
     uint64_t media_sequence = 0;            // sequence number of segments[0]
     std::vector<std::string> segments;      // absolute URLs
+    std::vector<float> durations;           // #EXTINF seconds, one per segment (0 if missing)
     bool endlist = false;     // VOD / finished event: no more segments will appear
     bool encrypted = false;   // EXT-X-KEY with a METHOD other than NONE (unsupported)
     bool fmp4 = false;        // EXT-X-MAP: fragmented MP4 segments (unsupported)
 };
 HlsPlaylist parse_hls(std::string_view body, std::string_view base_url);
+// Index of the segment a live playlist starts at: back from the newest until at least min_seconds of audio
+// (counted by #EXTINF) lie ahead, or the oldest one in a shorter window. Counting segments instead left only
+// ~5 s on a station whose session opens with 2 s ad segments: every late segment was a cut.
+size_t hls_live_start(const HlsPlaylist &p, float min_seconds);
 
 // Size of an ID3v2 tag at the start of an MP3 file (header + body + footer), 0 if there is none. Byte-offset
 // seeking starts counting audio after it: a tag with cover art can hold seconds' worth of bytes.

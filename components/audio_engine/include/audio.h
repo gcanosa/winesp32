@@ -26,6 +26,7 @@ struct Status {
     int sample_rate = 0;
     int channels = 0;
     int buffer_percent = 0;    // ring buffer fill
+    int buffer_ms = -1;        // the same in seconds of audio (by bitrate_kbps), -1 while the bitrate is unknown
     uint32_t position_ms = 0;
     uint32_t duration_ms = 0;  // 0 for live streams or when unknown
     bool seekable = false;     // a file (Content-Length known) in MP3 or AAC: seek() and resume positions work

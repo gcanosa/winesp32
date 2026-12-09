@@ -217,6 +217,16 @@ void test_hls()
     const HlsPlaylist e = parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\na.m4s\n#EXT-X-ENDLIST\n", "http://h/l.m3u8");
     assert(e.encrypted && e.fmp4 && e.endlist && e.segments.size() == 1);
     assert(!parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").encrypted);
+
+    // Live start: 18 s back by #EXTINF, not 3 segments (Rock FM opens with 2 s ad segments, then 6 s ones).
+    assert(p.durations.size() == 3 && p.durations[0] == 6.0f);
+    assert(hls_live_start(p, 12) == 1 && hls_live_start(p, 18) == 0 && hls_live_start(p, 30) == 0);
+    std::string ads = "#EXTM3U\n#EXT-X-TARGETDURATION:7\n";
+    for (int i = 0; i < 7; i++) ads += "#EXTINF:2.005,\na" + std::to_string(i) + ".aac\n";
+    assert(hls_live_start(parse_hls(ads, "http://h/l.m3u8"), 21) == 0);  // 14 s window: all of it, not the last 3
+    std::string many = "#EXTM3U\n";
+    for (int i = 0; i < 20; i++) many += "#EXTINF:2.0,\na" + std::to_string(i) + ".aac\n";
+    assert(hls_live_start(parse_hls(many, "http://h/l.m3u8"), 21) == 9);  // 11 x 2 s = 22 s ahead
 }
 
 // RMS of the second half (filters settled) of a stereo sine run through the EQ.

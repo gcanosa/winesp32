@@ -310,12 +310,12 @@ bool fetch_text(std::string &url, std::string &body, std::string *error)
 }
 
 // Sets the session's format, prebuffer and status once the first data is about to arrive.
-void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total)
+void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total, int prebuffer_ms = app::STREAM_PREBUFFER_MS)
 {
     s_format = f == Format::Unknown ? Format::MP3 : f;  // most untyped radio streams are MP3
     // STREAM_PREBUFFER_MS of audio when the bitrate is known (FLAC radio runs ~1.4 Mbps: ~350 KB), else a fixed amount;
     // within half the ring either way.
-    const size_t two_s = size_t(bitrate_kbps) * 125 * app::STREAM_PREBUFFER_MS / 1000;
+    const size_t two_s = size_t(bitrate_kbps) * 125 * prebuffer_ms / 1000;
     const size_t unknown = s_format == Format::FLAC ? s_ring_size / 2 : app::STREAM_PREBUFFER_BYTES;
     s_prebuffer = std::min(bitrate_kbps ? std::max<size_t>(two_s, 8192) : unknown, s_ring_size / 2);
     s_total = total;
@@ -333,7 +333,7 @@ void begin_feeding(Format f, const Headers &h, int bitrate_kbps, uint32_t total)
 uint8_t s_net_buf[4096];
 
 // Streams one HLS segment into the ring buffer. False (with *error) if it could not be fetched completely.
-bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string *error)
+bool feed_segment(std::string url, int bitrate_kbps, int prebuffer_ms, bool &started, std::string *error)
 {
     Headers h;
     esp_http_client_handle_t c = hls_get(url, h, error);
@@ -342,7 +342,7 @@ bool feed_segment(std::string url, int bitrate_kbps, bool &started, std::string 
         started = true;
         const Format f = detect_format(h.content_type, url);
         // Packed audio segments (.aac/.mp3) decode as they are; anything else is taken as MPEG-TS.
-        begin_feeding(f == Format::AAC || f == Format::MP3 ? f : Format::TS, h, bitrate_kbps, 0);
+        begin_feeding(f == Format::AAC || f == Format::MP3 ? f : Format::TS, h, bitrate_kbps, 0, prebuffer_ms);
     }
     uint8_t *const buf = s_net_buf;
     constexpr size_t BUF = sizeof s_net_buf;
@@ -394,12 +394,14 @@ void run_hls(std::string url, std::string body)
         {
             const uint64_t first = pl.media_sequence, end = first + pl.segments.size();
             if (next == UINT64_MAX) {
-                const size_t back = pl.endlist ? pl.segments.size() : size_t(app::HLS_LIVE_START_SEGMENTS);
-                next = end - std::min(back, pl.segments.size());
+                next = first + (pl.endlist ? 0 : hls_live_start(pl, app::HLS_LIVE_START_TARGETS * std::max(1, pl.target_duration)));
             }
             if (next < first) next = first;  // fell behind the live window: skip ahead
             for (; next < end; next++) {
-                if (!feed_segment(pl.segments[next - first], bitrate_kbps, started, &error)) goto retry;
+                // Live segments only arrive in real time: the cushion is whatever playback waits for, at the start and
+                // after an underrun (one longer gap instead of a cut at every late segment).
+                const int prebuffer_ms = pl.endlist ? app::STREAM_PREBUFFER_MS : app::HLS_LIVE_PREBUFFER_MS;
+                if (!feed_segment(pl.segments[next - first], bitrate_kbps, prebuffer_ms, started, &error)) goto retry;
                 if (s_has_request) return;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
             }
@@ -1041,7 +1043,11 @@ Status status()
 {
     std::lock_guard lock(s_mutex);
     Status st = s_status;
-    if (s_ring) st.buffer_percent = int(xStreamBufferBytesAvailable(s_ring) * 100 / s_ring_size);
+    if (s_ring) {
+        const size_t bytes = xStreamBufferBytesAvailable(s_ring);
+        st.buffer_percent = int(bytes * 100 / s_ring_size);
+        if (st.bitrate_kbps > 0) st.buffer_ms = int(bytes * 8 / size_t(st.bitrate_kbps));
+    }
     return st;
 }
 
