@@ -69,6 +69,13 @@ std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitr
 std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
 std::atomic<float> s_fade{1.f};
+// farewell(): set before s_farewell, not changed after.
+struct {
+    const int16_t *pcm;
+    size_t frames;
+    uint32_t fade_ms, at_ms;  // the music's fade, and when the clip comes in over it
+} s_bye;
+std::atomic<bool> s_farewell;
 settings::Eq s_eq;                 // under s_mutex
 std::atomic<uint32_t> s_eq_rev;    // bumped by set_eq(); the audio task reconfigures when it changes
 constexpr int ALARM_OFF = -1, ALARM_STREAM = -2;
@@ -82,6 +89,7 @@ struct {
     uint32_t started = 0;  // s_alarm_at it was started for
     float duck = 1;        // music gain under the tone, gliding
     float fade = 1;        // set_fade(), gliding
+    uint32_t bye = 0;      // frames since farewell()
 } s_mix;
 
 template <typename F> void edit_status(F f)
@@ -663,11 +671,23 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
     }
     const float fade_to = s_fade, fade_step = 1.f / rate;  // a full swing takes a second: no steps in a slow fade
     const float tone_gain = loud * 32767;
+    const bool bye = s_farewell;
+    const float bye_gain = vol ? volume_gain_q15(std::max(vol, app::OFF_CHIME_MIN_VOLUME)) / 32768.f : 0;  // muted stays muted
     for (size_t i = 0; i < frames; i++) {
         s_mix.duck += std::clamp(duck_to - s_mix.duck, -step, step);
         s_mix.fade += std::clamp(fade_to - s_mix.fade, -fade_step, fade_step);
-        const float add = tone ? s_mix.tone.next() * tone_gain : 0;
-        const float g = music * s_mix.duck * s_mix.fade;
+        float add = tone ? s_mix.tone.next() * tone_gain : 0;
+        float g = music * s_mix.duck * s_mix.fade;
+        if (bye) {
+            const float ms = s_mix.bye++ * 1000.f / rate;
+            const float left = s_bye.fade_ms ? std::max(0.f, 1 - ms / s_bye.fade_ms) : 0;
+            g *= left * left;  // squared: sounds even to the ear
+            const float at = (ms - s_bye.at_ms) * app::OFF_CHIME_RATE / 1000;
+            if (at >= 0 && at + 1 < s_bye.frames) {
+                const size_t k = size_t(at);
+                add += (s_bye.pcm[k] + (s_bye.pcm[k + 1] - s_bye.pcm[k]) * (at - k)) * bye_gain;
+            }
+        }
         for (int c = 0; c < 2; c++) stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g + add, -32768.f, 32767.f));
     }
 }
@@ -676,7 +696,7 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
 // off, or a slice of the alarm tone while one rings, so an alarm sounds whatever the player is doing.
 void idle_step()
 {
-    if (s_alarm < 0) {
+    if (s_alarm < 0 && !s_farewell) {
         output::idle();
         vTaskDelay(pdMS_TO_TICKS(20));
         return;
@@ -996,6 +1016,13 @@ void play_memory(const uint8_t *data, size_t size)
     request(Cmd::Play, "mem:");
 }
 void stop() { request(Cmd::Stop); }
+uint32_t farewell(const int16_t *pcm, size_t frames)
+{
+    const bool playing = status().state == State::Playing;
+    s_bye = {pcm, frames, playing ? app::OFF_FADE_MS : 0, playing ? app::OFF_CHIME_AT_MS : 0};
+    s_farewell = true;
+    return std::max<uint32_t>(s_bye.fade_ms, s_bye.at_ms + uint32_t(frames * 1000 / app::OFF_CHIME_RATE));
+}
 void alarm_start(std::optional<app::AlarmTone> tone)
 {
     s_alarm_at = xTaskGetTickCount();

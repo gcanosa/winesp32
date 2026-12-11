@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes assets/boot_chime.mp3, the sound logo played under the boot splash, and assets/off_chime.mp3 (needs ffmpeg).
+"""Makes assets/boot_chime.mp3, the sound logo played under the boot splash, and assets/off_chime.pcm (needs ffmpeg).
 
 A slow, warm rising arpeggio in D major, low (D3 up to C#5, nothing above), meant to feel hopeful rather than bright:
 D3 A3 D4 E4 F#4 A4, then the major seventh C#5 hanging open, which resolves into a D major add9 chord (D3 A3 E4 F#4)
@@ -60,11 +60,12 @@ def render(name, notes, length, fade):
         stats = subprocess.run(["ffmpeg", "-hide_banner", "-i", wav, "-af", "volumedetect", "-f", "null", "-"],
                                capture_output=True, text=True).stderr
         gain = PEAK_DB - float(re.search(r"max_volume: (-?[\d.]+) dB", stats).group(1))
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-af", f"volume={gain:.2f}dB",
-                        "-c:a", "libmp3lame", "-b:a", "96k", "-map_metadata", "-1", "-id3v2_version", "0", out], check=True)
+        codec = (["-f", "s16le", "-ac", "1", "-ar", "22050"] if name.endswith(".pcm")  # app::OFF_CHIME_RATE
+                 else ["-c:a", "libmp3lame", "-b:a", "96k", "-map_metadata", "-1", "-id3v2_version", "0"])
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", wav, "-af", f"volume={gain:.2f}dB", *codec, out], check=True)
     print(out, os.path.getsize(out), "bytes")
 
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 render("boot_chime.mp3", NOTES, LEN_S, 1.2)
-render("off_chime.mp3", OFF_NOTES, OFF_LEN_S, 0.5)
+render("off_chime.pcm", OFF_NOTES, OFF_LEN_S, 0.5)

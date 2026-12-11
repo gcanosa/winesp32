@@ -5,6 +5,6 @@ idf_component_register(
          "images/logo_splash.c" "images/logo_about.c" "images/logo_small.c"
     INCLUDE_DIRS "include"
     EMBED_FILES "images/chassis.rgb565.z"  # tools/gen_chassis.py
-                "../../assets/off_chime.mp3"  # tools/gen_boot_chime.py
+                "../../assets/off_chime.pcm"  # tools/gen_boot_chime.py
     WHOLE_ARCHIVE  # lv_mem_psram.c: LVGL links after this lib and must still find lv_malloc_core
     PRIV_REQUIRES app_core media_dir weather_service news_service board_bsp audio_engine lvgl__lvgl espressif__libjpeg-turbo esp_app_format app_update esp_timer esp_driver_spi esp_driver_i2c esp_driver_gpio nvs_flash esp_wifi)

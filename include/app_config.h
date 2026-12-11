@@ -226,7 +226,11 @@ inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 inline constexpr int64_t NEWS_NEW_MAX_AGE_S = 24 * 3600;  // a headline stops being NEW this long after it was published, viewed or not
 // CFG > ABOUT credits.
 inline constexpr uint32_t BOOT_CHIME_MS = 5900;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
-inline constexpr uint32_t OFF_CHIME_MS = 2100;   // assets/off_chime.mp3 and its decoder's start: power off waits this long
+// Power off (audio::farewell): the music fades out, assets/off_chime.pcm (tools/gen_boot_chime.py) comes in over its tail.
+inline constexpr uint32_t OFF_FADE_MS = 3000;
+inline constexpr uint32_t OFF_CHIME_AT_MS = 1600;  // the music is then at a fifth of its level, and still fading
+inline constexpr uint32_t OFF_CHIME_RATE = 22050;
+inline constexpr int OFF_CHIME_MIN_VOLUME = 35;    // percent: never quieter than this (volume 0 still mutes it)
 inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at least this long, its bar filling over it
 inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
 inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";

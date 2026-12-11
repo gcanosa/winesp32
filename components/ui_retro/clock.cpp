@@ -21,8 +21,8 @@
 #include "ui_internal.h"
 #include "wifi.h"
 
-extern const uint8_t off_chime_start[] asm("_binary_off_chime_mp3_start");
-extern const uint8_t off_chime_end[] asm("_binary_off_chime_mp3_end");
+extern const uint8_t off_chime_start[] asm("_binary_off_chime_pcm_start");
+extern const uint8_t off_chime_end[] asm("_binary_off_chime_pcm_end");
 
 namespace ui {
 namespace {
@@ -159,7 +159,8 @@ void engine_tick(lv_timer_t *)
     }
     const int sleep = sleep_left();
     // The music fades out over the last SLEEP_FADE_S seconds (an alarm that rings meanwhile isn't faded).
-    audio::set_fade(sleep >= 0 && sleep < app::SLEEP_FADE_S && !s_ring.on ? float(sleep) / app::SLEEP_FADE_S : 1.f);
+    // "Now" (s_sleep_chime) isn't faded here: clock_sleep_now() does its own, with the power-off sound.
+    audio::set_fade(sleep >= 0 && sleep < app::SLEEP_FADE_S && !s_ring.on && !s_sleep_chime ? float(sleep) / app::SLEEP_FADE_S : 1.f);
     if (sleep == 0 && !s_ring.on) clock_sleep_now(s_sleep_chime);
     refresh_card();
     if (!timekeep::valid()) return;
@@ -285,19 +286,18 @@ int sleep_left()
 
 // Power off: what plays stops (a podcast remembers its place), settings and data reach the card or flash, then the
 // board sleeps with the screen and amp off, until a tap or the knob (bsp::deep_sleep). chime: the power-off sound (off
-// with the BOOT SOUND setting), played with the screen already dark.
+// with the POWER SOUND setting), played with the screen already dark, over the end of the music's fade.
 void clock_sleep_now(bool chime)
 {
+    if (chime && settings::get().boot_chime) {
+        bsp::set_brightness(0);
+        const uint32_t ms = audio::farewell(reinterpret_cast<const int16_t *>(off_chime_start), size_t(off_chime_end - off_chime_start) / 2);
+        vTaskDelay(pdMS_TO_TICKS(ms + 200));  // and what is still in the DMA buffers
+    }
     media::stop();
     vTaskDelay(pdMS_TO_TICKS(400));  // the audio task closes the stream and the amp
     settings::flush();
     storage::flush();
-    if (chime && settings::get().boot_chime) {
-        bsp::set_brightness(0);
-        audio::set_fade(1.f);  // the Web Console's "now" arrives faded out
-        audio::play_memory(off_chime_start, size_t(off_chime_end - off_chime_start));
-        vTaskDelay(pdMS_TO_TICKS(app::OFF_CHIME_MS));
-    }
     bsp::deep_sleep();
 }
 

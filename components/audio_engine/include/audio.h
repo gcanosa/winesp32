@@ -47,6 +47,10 @@ void play(const std::string &url, uint32_t start_ms = 0);
 // Plays an MP3 already in memory (a short clip); status().url reads "mem:". The data must stay valid until it ends.
 void play_memory(const uint8_t *data, size_t size);
 void stop();
+// The power-off sound: what plays fades out over app::OFF_FADE_MS and the clip (mono 16-bit PCM at app::OFF_CHIME_RATE,
+// valid until power off) comes in over its tail; nothing playing, the clip at once. Never quieter than
+// app::OFF_CHIME_MIN_VOLUME unless muted. The music stays silent afterwards. Returns the ms until both have ended.
+uint32_t farewell(const int16_t *pcm, size_t frames);
 // The picture in an MP3's ID3 tag (JPEG or PNG bytes; the front cover if there are several), "" without one or
 // past app::ART_LOCAL_MAX_BYTES. path: "/sdcard/...". Reads the card: not on the LVGL task.
 std::string embedded_picture(const std::string &path);
