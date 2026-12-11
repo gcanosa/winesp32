@@ -43,6 +43,10 @@ static void test_playlist()
     assert(playlist_first_url("[playlist]\nNumberOfEntries=2\nFile1=https://s1/x \nTitle1=X\nFile2=http://s2\n") == "https://s1/x");
     assert(playlist_first_url("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://a/v.m3u8\n").empty());
     assert(playlist_first_url("garbage").empty());
+    assert(plain_http_url("https://a.b/live.mp3") == "http://a.b/live.mp3");
+    assert(plain_http_url("https://a.b:443/x") == "http://a.b/x" && plain_http_url("https://a.b:8443") == "http://a.b:8443");
+    assert(plain_http_url("http://a.b/x").empty() && plain_http_url("https://a.b/x?token=1").empty());
+    assert(plain_http_url("https://me:pw@a.b/x").empty());
 }
 
 static void test_icy_title()

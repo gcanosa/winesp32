@@ -517,6 +517,15 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         bool permanent;
         std::string hls;
         esp_http_client_handle_t c = connect(url, offset, h, code, length, &error, &permanent, &hls);
+        // Old servers offer only RSA key exchange, which Mbed TLS 4 dropped. Plain HTTP for this connection only: the
+        // saved address and the next connection stay https, and a failure here never turns into a permanent error.
+        if (std::string plain = plain_http_url(url); !c && !permanent && hls.empty() && !plain.empty() && !s_has_request) {
+            ESP_LOGW(TAG, "%s: %s, trying plain HTTP", url.c_str(), error.c_str());
+            std::string plain_error;
+            bool plain_permanent;
+            c = connect(plain, offset, h, code, length, &plain_error, &plain_permanent, &hls);
+            if (!hls.empty()) url = plain;  // HLS resolves its segments against this
+        }
         if (s_has_request) {
             if (c) close_client(c);
             return;

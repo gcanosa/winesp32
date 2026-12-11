@@ -23,6 +23,9 @@ Format detect_format(std::string_view content_type, std::string_view url);
 std::string playlist_first_url(std::string_view body);
 bool is_hls(std::string_view body);
 
+// The same address over plain HTTP, or "" when it must stay on TLS: not https, or carrying a token or a password.
+std::string plain_http_url(std::string_view url);
+
 // Absolute URL for a reference found in a playlist at `base` (absolute, //host, /path or relative).
 std::string resolve_url(std::string_view base, std::string_view ref);
 

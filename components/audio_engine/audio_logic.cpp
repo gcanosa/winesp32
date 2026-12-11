@@ -75,6 +75,15 @@ Format detect_format(std::string_view content_type, std::string_view url)
 
 bool is_hls(std::string_view body) { return contains(body, "#EXT-X-"); }
 
+std::string plain_http_url(std::string_view url)
+{
+    if (url.substr(0, 8) != "https://" || url.find_first_of("?@") != url.npos) return {};
+    std::string rest(url.substr(8));
+    const size_t host_end = std::min(rest.find('/'), rest.size());
+    if (host_end >= 4 && rest.compare(host_end - 4, 4, ":443") == 0) rest.erase(host_end - 4, 4);  // the TLS port
+    return "http://" + rest;
+}
+
 std::string playlist_first_url(std::string_view body)
 {
     if (is_hls(body)) return {};

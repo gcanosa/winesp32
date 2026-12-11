@@ -27,7 +27,7 @@ inline constexpr ChannelMode DEFAULT_CHANNEL_MODE = ChannelMode::MonoDownmix;  /
 inline constexpr int DEFAULT_VOLUME = 60;              // 0..100
 inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
 inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
-inline constexpr int STREAM_PREBUFFER_MS = 2000;       // start decoding once this much audio is buffered...
+inline constexpr int STREAM_PREBUFFER_MS = 5000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...or this much when the bitrate is unknown
 // New-episode alerts for subscribed podcasts: checked once at boot (when Wi-Fi is up) and then this often, with the news feeds.
 inline constexpr int64_t PODCAST_CHECK_S = 12 * 3600;
@@ -36,7 +36,8 @@ inline constexpr size_t PODCAST_NEW_PER_SHOW = 3;        // at most this many al
 inline constexpr size_t PODCAST_MAX_CHECKED = 12;        // subscriptions looked at per check
 inline constexpr int NET_RETRIES = 2;  // net::get asks again this many times after a gateway error or a dropped connection
 inline constexpr int STREAM_HTTP_TIMEOUT_MS = 8000;    // a read stalled this long counts as a dropped connection
-inline constexpr int STREAM_STARVED_RECONNECT_MS = 5000; // rebuffering this long: the server sends slower than real
+// Longer than the prebuffer: a server with no burst takes STREAM_PREBUFFER_MS just to refill after an underrun.
+inline constexpr int STREAM_STARVED_RECONNECT_MS = STREAM_PREBUFFER_MS + 5000;  // rebuffering this long: slower than real
                                                          // time on a live connection, so reconnect (a fresh one bursts)
 // Preloaded stations: copied into stations.json on first boot, then managed in PL / the Web Console.
 struct StationDef {
