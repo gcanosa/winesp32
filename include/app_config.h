@@ -226,6 +226,7 @@ inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 inline constexpr int64_t NEWS_NEW_MAX_AGE_S = 24 * 3600;  // a headline stops being NEW this long after it was published, viewed or not
 // CFG > ABOUT credits.
 inline constexpr uint32_t BOOT_CHIME_MS = 5900;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
+inline constexpr uint32_t OFF_CHIME_MS = 2100;   // assets/off_chime.mp3 and its decoder's start: power off waits this long
 inline constexpr uint32_t SPLASH_MIN_MS = 2500;  // the boot splash shows at least this long, its bar filling over it
 inline constexpr const char *ABOUT_AUTHOR = "Gerardo Canosa";
 inline constexpr const char *ABOUT_EMAIL = "gera2k5@proton.me";

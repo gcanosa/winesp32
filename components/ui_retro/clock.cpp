@@ -21,6 +21,9 @@
 #include "ui_internal.h"
 #include "wifi.h"
 
+extern const uint8_t off_chime_start[] asm("_binary_off_chime_mp3_start");
+extern const uint8_t off_chime_end[] asm("_binary_off_chime_mp3_end");
+
 namespace ui {
 namespace {
 
@@ -36,6 +39,7 @@ uint32_t s_timer_end;          // lv_tick of the countdown's end
 bool s_timer_on;
 settings::Alarm s_timer_alarm; // the countdown's reminder text and tone
 std::atomic<int64_t> s_sleep_at;  // esp_timer time (us) the sleep timer powers the board off; 0 = none (web: any task)
+std::atomic<bool> s_sleep_chime;
 
 struct Ring {
     bool on = false, timer = false, radio = false, sounding = false;
@@ -156,7 +160,7 @@ void engine_tick(lv_timer_t *)
     const int sleep = sleep_left();
     // The music fades out over the last SLEEP_FADE_S seconds (an alarm that rings meanwhile isn't faded).
     audio::set_fade(sleep >= 0 && sleep < app::SLEEP_FADE_S && !s_ring.on ? float(sleep) / app::SLEEP_FADE_S : 1.f);
-    if (sleep == 0 && !s_ring.on) clock_sleep_now();
+    if (sleep == 0 && !s_ring.on) clock_sleep_now(s_sleep_chime);
     refresh_card();
     if (!timekeep::valid()) return;
     const time_t t = time(nullptr);
@@ -265,7 +269,11 @@ void clock_start_timer(int seconds, const std::string &text, app::AlarmTone tone
     refresh_card();
 }
 
-void sleep_in(int seconds) { s_sleep_at = seconds > 0 ? esp_timer_get_time() + int64_t(seconds) * 1000000 : 0; }
+void sleep_in(int seconds)
+{
+    s_sleep_chime = seconds == 1;  // 1 is the Web Console's "now": a person asked, unlike a timer running out
+    s_sleep_at = seconds > 0 ? esp_timer_get_time() + int64_t(seconds) * 1000000 : 0;
+}
 
 int sleep_left()
 {
@@ -276,13 +284,20 @@ int sleep_left()
 }
 
 // Power off: what plays stops (a podcast remembers its place), settings and data reach the card or flash, then the
-// board sleeps with the screen and amp off, until a tap or the knob (bsp::deep_sleep).
-void clock_sleep_now()
+// board sleeps with the screen and amp off, until a tap or the knob (bsp::deep_sleep). chime: the power-off sound (off
+// with the BOOT SOUND setting), played with the screen already dark.
+void clock_sleep_now(bool chime)
 {
     media::stop();
     vTaskDelay(pdMS_TO_TICKS(400));  // the audio task closes the stream and the amp
     settings::flush();
     storage::flush();
+    if (chime && settings::get().boot_chime) {
+        bsp::set_brightness(0);
+        audio::set_fade(1.f);  // the Web Console's "now" arrives faded out
+        audio::play_memory(off_chime_start, size_t(off_chime_end - off_chime_start));
+        vTaskDelay(pdMS_TO_TICKS(app::OFF_CHIME_MS));
+    }
     bsp::deep_sleep();
 }
 
