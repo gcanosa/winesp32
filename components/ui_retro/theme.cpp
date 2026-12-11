@@ -1039,7 +1039,9 @@ void scroll_speed(lv_obj_t *label)
                      LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     const int32_t lap = size.x + 3 * lv_font_get_glyph_width(font, ' ', ' ');
     const uint32_t t = uint32_t(std::max<int32_t>(lap, 1) * 1000 / std::max(conf().scroll_speed, 1));
-    if (lv_obj_get_style_anim_duration(label, LV_PART_MAIN) != t) lv_obj_set_style_anim_duration(label, t, 0);
+    if (lv_obj_get_style_anim_duration(label, LV_PART_MAIN) == t) return;
+    lv_obj_set_style_anim_duration(label, t, 0);
+    lv_obj_send_event(label, LV_EVENT_STYLE_CHANGED, nullptr);  // that style alone doesn't restart a running scroll
 }
 
 lv_obj_t *seg7(lv_obj_t *parent, int height, const char *initial)
