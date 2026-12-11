@@ -35,8 +35,8 @@
 .wa {
   font: 10px/1.2 var(--font);
   color: var(--label);
-  -webkit-font-smoothing: none;
-  font-smooth: never;
+  -webkit-font-smoothing: antialiased;  /* aliased 10-11 px text spaces unevenly: letters run into each other */
+  text-rendering: geometricPrecision;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -125,9 +125,6 @@
 .list .row.cur { color: #FFFFFF; }
 .list .row.sel { background: var(--sel-bg); color: var(--sel-fg); }
 .list .row.sel .meta { color: var(--sel-fg); }
-.list::-webkit-scrollbar { width: 10px; }
-.list::-webkit-scrollbar-track { background: var(--lcd); }
-.list::-webkit-scrollbar-thumb { background: var(--chassis); border: 1px solid; border-color: var(--bev-hi) var(--bev-lo) var(--bev-lo) var(--bev-hi); }
 
 /* resume indicator: sunken bar with green fill */
 .res { display: inline-block; width: 40px; height: 6px; background: var(--lcd); border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); vertical-align: middle; }
@@ -214,3 +211,28 @@ input[type=range].eq-range::-moz-range-thumb {
 .blink1, .blink2, .blink3, .blink4 { animation: wa-blink 1.2s steps(1) infinite; }
 .blink2 { animation-delay: .3s; } .blink3 { animation-delay: .6s; } .blink4 { animation-delay: .9s; }
 @keyframes wa-blink { 50% { fill: #2A2A40; } }
+
+/* ---- scrollbars (every scroll box and the page): button steel, gold grip ridges, an arrow at each end ---- */
+::-webkit-scrollbar { width: 14px; height: 14px; }
+::-webkit-scrollbar-track { background: var(--lcd); box-shadow: inset 0 0 0 1px var(--bev-lo); }
+::-webkit-scrollbar-corner { background: var(--chassis); }
+::-webkit-scrollbar-thumb, ::-webkit-scrollbar-button {
+  border: 1px solid var(--edge); box-shadow: inset 1px 1px 0 var(--btn-hi), inset -1px -1px 0 var(--btn-lo);
+}
+::-webkit-scrollbar-thumb {
+  min-height: 24px; min-width: 24px;
+  background: repeating-linear-gradient(var(--grip-hi) 0 1px, var(--grip-lo) 1px 2px, transparent 2px 3px) center / 6px 8px no-repeat,
+    linear-gradient(90deg, var(--btn-top), var(--btn-bot));
+}
+::-webkit-scrollbar-thumb:horizontal {
+  background: repeating-linear-gradient(90deg, var(--grip-hi) 0 1px, var(--grip-lo) 1px 2px, transparent 2px 3px) center / 8px 6px no-repeat,
+    linear-gradient(var(--btn-top), var(--btn-bot));
+}
+::-webkit-scrollbar-button { display: block; width: 14px; height: 14px; background: center no-repeat, linear-gradient(var(--btn-top), var(--btn-bot)); }
+::-webkit-scrollbar-button:active { box-shadow: inset 1px 1px 0 var(--btn-lo), inset -1px -1px 0 var(--btn-hi); }
+::-webkit-scrollbar-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M0 5L3.5 1L7 5z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }
+::-webkit-scrollbar-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M0 2L3.5 6L7 2z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }
+::-webkit-scrollbar-button:horizontal:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M5 0L1 3.5L5 7z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }
+::-webkit-scrollbar-button:horizontal:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M2 0L6 3.5L2 7z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }
+/* Firefox has no scrollbar parts, only colors (and Chrome drops the rules above if it sees these) */
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-color: var(--btn-top) var(--lcd); } }

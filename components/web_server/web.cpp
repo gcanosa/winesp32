@@ -572,6 +572,7 @@ esp_err_t get_stations(httpd_req_t *req)
 }
 
 // PUT /api/stations {"stations": [...]}: the whole edited list (add / edit / delete / reorder / favorites).
+// Saving keeps every row: one still "on trial" must not be replaced by the next search pick afterwards.
 esp_err_t put_stations(httpd_req_t *req)
 {
     const Json j = json_body(req);
@@ -583,8 +584,7 @@ esp_err_t put_stations(httpd_req_t *req)
     cJSON_ArrayForEach(o, stations)
     {
         media::Station s{str(o, "name"), str(o, "url"), str(o, "genre"), str(o, "country"),
-                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0,
-                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0, str(o, "logo")};
+                         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "favorite")) != 0, false, str(o, "logo")};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
         list.push_back(std::move(s));

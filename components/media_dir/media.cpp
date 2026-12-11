@@ -313,7 +313,7 @@ int add_station(const Station &added)
             return int(i);
         }
     for (size_t i = 0; st.temp && i < s_stations.size(); i++)
-        if (s_stations[i].temp) {  // one station on trial: the new pick takes the old one's row, no index shifts
+        if (s_stations[i].temp && !s_stations[i].favorite) {  // one station on trial: the new pick takes the old one's row, no index shifts
             s_stations[i] = st;
             mark(STATIONS);
             return int(i);

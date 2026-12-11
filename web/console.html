@@ -15,8 +15,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body { margin: 0; background: #101018; display: flex; justify-content: center; }
-  .wa.console { width: 100%; max-width: 960px; min-height: 100vh; min-height: 100dvh; font-size: 11px; }
+  body { margin: 0; background: #101018; display: flex; justify-content: center; align-items: flex-start; }
+  .wa.console { width: 100%; max-width: 960px; font-size: 11px; }  /* as tall as its content, not the browser */
   .console .titlebar { position: sticky; top: 0; z-index: 2; }
   .console section { display: none; padding: 6px; }
   .console section.show { display: block; }
@@ -64,6 +64,7 @@
   .eqgrid span { font: bold 9px var(--mono); }
   body[data-role=user] .admin { display: none !important; }
   body[data-role=user] #stTable input { pointer-events: none; }  /* the list is the admin's to edit */
+  body:not([data-role=user]) #stTable td[draggable] { cursor: grab; user-select: none; }  /* drag to reorder */
   .login { position: fixed; inset: 0; z-index: 9; display: flex; align-items: center; justify-content: center; background: rgba(6, 6, 10, .85); }
   .login[hidden] { display: none; }
   .login .box { width: 300px; max-width: 92vw; }

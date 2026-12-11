@@ -264,7 +264,7 @@ async function poll() {
     $('slLeft').textContent = l >= 0 ? `${Math.floor(l / 3600)}:${pad2(Math.floor(l / 60) % 60)}:${pad2(l % 60)}` : '--';
     $('slCancel').hidden = !(l >= 0);
   }
-  if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); }
+  if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); refreshStations(); }
 }
 
 let quickEpisodes = [], quickPodcast = null, favOnly = localStorage.favOnly === '1';
@@ -293,10 +293,10 @@ async function loadQuick() {
 }
 
 // --------------------------------------------------------------------------------------------- stations
-let stations = [];
+let stations = [], stLoaded = '';  // the list as last read: differs = unsaved edits
 function drawStations() {
   $('stTable').innerHTML = stations.map((s, i) => `<tr data-i="${i}">
-    <td style="width:24px" class="green">${i + 1}.</td>
+    <td style="width:24px" class="green" draggable="true">${i + 1}.</td>
     <td><input type="text" data-k="name" value="${esc(s.name)}"></td>
     <td><input type="text" data-k="url" value="${esc(s.url)}"></td>
     <td style="width:90px"><input type="text" data-k="genre" value="${esc(s.genre)}"></td>
@@ -304,19 +304,41 @@ function drawStations() {
     <td style="width:20px" class="admin"><button class="check ${s.favorite ? 'on' : ''}" data-act="fav" title="Favorite"></button></td>
     <td style="width:120px;white-space:nowrap"><button class="btn" data-act="play">&#9654;</button><span class="admin"><button class="btn" data-act="up">&uarr;</button><button class="btn" data-act="down">&darr;</button><button class="btn" data-act="del">X</button></span></td></tr>`).join('');
 }
-async function loadStations() { stations = (await api('/api/stations')).stations || []; drawStations(); loadCountries(); }
+async function loadStations() { stations = (await api('/api/stations')).stations || []; stLoaded = JSON.stringify(stations); drawStations(); loadCountries(); }
+// Changed on the board or in another tab: read it again, or the next save from this page would undo that.
+function refreshStations() {
+  const typing = document.activeElement?.tagName === 'INPUT' && $('stTable').contains(document.activeElement);
+  if (stations.length && !typing && dragFrom < 0 && JSON.stringify(stations) === stLoaded) loadStations();
+}
+function showStation(i) {  // scrolls the list alone (not the page): a new row lands below what is visible
+  const tr = $('stTable').rows[i], box = $('stTable').parentNode;
+  if (tr) box.scrollTop = tr.offsetTop + tr.offsetHeight - box.clientHeight;
+}
 $('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = t('unsaved changes'); };
 $('stTable').onclick = e => {
   const act = e.target.dataset.act; if (!act) return;
   const i = +e.target.closest('tr').dataset.i;
   if (act === 'play') return player({ cmd: 'station', value: i });
-  if (act === 'fav') stations[i].favorite = !stations[i].favorite;
+  if (act === 'fav') { stations[i].favorite = !stations[i].favorite; drawStations(); return $('stSave').onclick(); }  // kept at once, no SAVE
   if (act === 'del') stations.splice(i, 1);
   if (act === 'up' && i > 0) [stations[i - 1], stations[i]] = [stations[i], stations[i - 1]];
   if (act === 'down' && i < stations.length - 1) [stations[i + 1], stations[i]] = [stations[i], stations[i + 1]];
   drawStations(); $('stMsg').textContent = t('unsaved changes');
 };
-$('stAdd').onclick = () => { stations.push({ name: t('New station'), url: 'http://', genre: '', country: '', favorite: false }); drawStations(); };
+// Drag a row by its number to reorder; saved on drop. dragFrom stays -1 for other drags (text into a field).
+let dragFrom = -1;
+$('stTable').ondragstart = e => {
+  const td = e.target.closest?.('td[draggable]'); if (!td) return;
+  if (document.body.dataset.role === 'user') return e.preventDefault();
+  dragFrom = +td.parentNode.dataset.i; e.dataTransfer.setData('text/plain', ''); e.dataTransfer.setDragImage(td.parentNode, 0, 0);
+};
+$('stTable').ondragover = e => { if (dragFrom >= 0) e.preventDefault(); };
+$('stTable').ondrop = e => {
+  const tr = e.target.closest('tr'); if (dragFrom < 0 || !tr) return;
+  e.preventDefault(); stations.splice(+tr.dataset.i, 0, ...stations.splice(dragFrom, 1)); drawStations(); $('stSave').onclick();
+};
+$('stTable').ondragend = () => { dragFrom = -1; };
+$('stAdd').onclick = () => { stations.push({ name: t('New station'), url: 'http://', genre: '', country: '', favorite: false }); drawStations(); showStation(stations.length - 1); };
 $('stSave').onclick = async () => {
   const r = await api('/api/stations', { stations: stations.filter(s => s.url.includes('://')) }, 'PUT');
   $('stMsg').textContent = r.error || t('saved'); loadStations();
@@ -352,7 +374,7 @@ $('rbList').onclick = async e => {
   const i = b ? +b.dataset.i : [...row.parentNode.children].indexOf(row), keep = b ? b.dataset.rb : '1';
   const r = await api('/api/player', { cmd: 'add_station', station: found[i], value: +keep });
   $('rbMsg').textContent = r.error || t(keep === '1' ? 'Playing on trial: FAV keeps it.' : 'Added to the list.');
-  loadStations(); poll();
+  poll(); await loadStations(); showStation(stations.findIndex(s => s.url === found[i].url));
 };
 $('stImport').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
