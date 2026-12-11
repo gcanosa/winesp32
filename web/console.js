@@ -312,10 +312,7 @@ function refreshStations() {
   const typing = document.activeElement?.tagName === 'INPUT' && $('stTable').contains(document.activeElement);
   if (stations.length && !typing && dragFrom < 0 && JSON.stringify(stations) === stLoaded) loadStations();
 }
-function showStation(i) {  // scrolls the list alone (not the page): a new row lands below what is visible
-  const tr = $('stTable').rows[i], box = $('stTable').parentNode;
-  if (tr) box.scrollTop = tr.offsetTop + tr.offsetHeight - box.clientHeight;
-}
+const showStation = i => $('stTable').rows[i]?.scrollIntoView({ block: 'nearest' });  // a new row may land off screen
 $('stTable').oninput = e => { const tr = e.target.closest('tr'); stations[+tr.dataset.i][e.target.dataset.k] = e.target.value; $('stMsg').textContent = t('unsaved changes'); };
 $('stTable').onclick = e => {
   const act = e.target.dataset.act; if (!act) return;

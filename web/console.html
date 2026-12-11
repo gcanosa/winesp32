@@ -50,7 +50,10 @@
   td input[type=text] { width: 100%; }
   table { width: 100%; border-collapse: collapse; }
   td { padding: 1px 2px; }
+  #stTable tr { scroll-margin: 40px 0; }  /* a row scrolled into view clears the sticky title bar */
   progress { width: 200px; height: 10px; }
+  #alDays { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  #alDays label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }  /* box and day wrap together */
   .list .row.done { color: #5E8068; }  /* an episode played to the end */
   .list.news { max-height: 560px; }
   .list.news .row { height: auto; display: block; padding: 4px 6px; white-space: normal; cursor: default; border-bottom: 1px solid #14141F; }
@@ -104,6 +107,22 @@
     .eqgrid span { font-size: 8px; }
     .eqgrid .col.pre { margin-right: 3px; }
     .wx { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    .titlebar #verMini { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }  /* LOG OUT stays on screen */
+    /* station and playlist editors: no room for columns, so each row stacks: number + name, address, the rest */
+    :is(#stTable, #plTable), :is(#stTable, #plTable) tbody { display: block; }
+    :is(#stTable, #plTable) tr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 2px; border-bottom: 1px solid var(--bev-lo); }
+    :is(#stTable, #plTable) td { padding: 0; width: auto !important; min-width: 0; }
+    :is(#stTable, #plTable) td:nth-child(1) { width: 28px !important; }
+    :is(#stTable, #plTable) td:nth-child(2) { flex: 1 0 calc(100% - 32px); }
+    :is(#stTable, #plTable) td:nth-child(3) { flex: 1 0 100%; padding-left: 32px; }
+    #stTable td:nth-child(4) { flex: 0 0 90px; margin-left: 32px; }  /* genre, then the logo to the end of the line */
+    #stTable td:nth-child(5) { flex: 1 0 calc(100% - 126px); }
+    #stTable td:nth-child(6) { flex: none; margin-left: 32px; }  /* favorite: starts the button line */
+    #stTable td:nth-child(7), #plTable td:nth-child(4) { margin-left: auto; }
+    :is(#stTable, #plTable) td .btn { margin-left: 4px; min-width: 40px; }
+    #stTable .check { width: 28px; height: 28px; }
+    #stTable input { width: 100%; }  /* the logo field is type=url, which the td rule above misses */
+    .list .row .meta { flex: 0 1 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }  /* a long address must not hide the name */
   }
 </style>
 </head>
@@ -162,7 +181,7 @@
         <span class="grow msg green" id="stMsg"></span>
         <a class="btn" href="/api/stations?format=m3u">Export M3U</a><a class="btn" href="/api/stations?format=json">Export JSON</a>
         <label class="btn admin">Import<input type="file" id="stImport" accept=".m3u,.m3u8,.json,.txt" hidden></label></div>
-      <div class="sunken" style="max-height:480px;overflow:auto"><table id="stTable"></table></div>
+      <div class="sunken" style="overflow:auto"><table id="stTable"></table></div>
     </div>
     <div class="raised box">
       <div class="rowf"><span class="label">DISCOVER STATIONS</span><select id="rbSource"><option value="">radio-browser.info</option><option value="shoutcast">SHOUTcast</option></select></div>
@@ -182,7 +201,7 @@
         <a class="btn" id="plExport" href="#">Export M3U</a>
         <label class="btn">Import<input type="file" id="plImport" accept=".m3u,.m3u8,.txt" hidden></label></div>
       <div class="msg green" id="plMsg"></div>
-      <div class="sunken" style="max-height:360px;overflow:auto"><table id="plTable"></table></div>
+      <div class="sunken" style="overflow:auto"><table id="plTable"></table></div>
     </div>
     <div class="raised box admin">
       <div class="label">ADD TO THE PLAYLIST</div>
