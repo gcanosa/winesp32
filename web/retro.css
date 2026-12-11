@@ -229,6 +229,7 @@ input[type=range].eq-range::-moz-range-thumb {
     linear-gradient(var(--btn-top), var(--btn-bot));
 }
 ::-webkit-scrollbar-button { display: block; width: 14px; height: 14px; background: center no-repeat, linear-gradient(var(--btn-top), var(--btn-bot)); }
+::-webkit-scrollbar-button:start:increment, ::-webkit-scrollbar-button:end:decrement { display: none; }  /* one arrow per end */
 ::-webkit-scrollbar-button:active { box-shadow: inset 1px 1px 0 var(--btn-lo), inset -1px -1px 0 var(--btn-hi); }
 ::-webkit-scrollbar-button:vertical:decrement { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M0 5L3.5 1L7 5z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }
 ::-webkit-scrollbar-button:vertical:increment { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M0 2L3.5 6L7 2z' fill='%23B8C0D0'/%3E%3C/svg%3E"), linear-gradient(var(--btn-top), var(--btn-bot)); }

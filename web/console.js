@@ -272,10 +272,12 @@ $('quickFav').classList.toggle('on', favOnly);
 $('quickFav').onclick = () => { favOnly = !favOnly; localStorage.favOnly = favOnly ? '1' : '0'; $('quickFav').classList.toggle('on', favOnly); loadQuick(); };
 async function loadQuick() {
   const n = dev.now;
+  if (n.mode !== 'radio') $('quickCount').textContent = '';
   if (n.mode === 'radio') {
     const list = (await api('/api/stations')).stations || [];
     // ★ Favorites shows only favorites, like the device's Favorites tab; rows keep the station's own number
     const shown = list.map((s, i) => [s, i]).filter(([s]) => !favOnly || s.favorite);
+    $('quickCount').textContent = favOnly ? ` ${shown.length}/${list.length}` : '';  // the gaps in the numbers are the filter
     $('quick').innerHTML = shown.map(([s, i]) => row(i + 1, s.name, (s.favorite ? '&#9733; ' : '') + esc(s.genre), '', i === n.station ? 'sel' : '')).join('')
       || (favOnly ? `<div class="row label">${t('No favorites: press FAV while a station plays.')}</div>` : '');
     $('quick').onclick = e => { const r = e.target.closest('.row'); const k = r ? [...r.parentNode.children].indexOf(r) : -1; shown[k] && player({ cmd: 'station', value: shown[k][1] }); };
