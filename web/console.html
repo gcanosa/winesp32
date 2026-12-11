@@ -17,6 +17,7 @@
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { margin: 0; background: #101018; display: flex; justify-content: center; align-items: flex-start; }
   .wa.console { width: 100%; max-width: 960px; font-size: 11px; }  /* as tall as its content, not the browser */
+  @media (min-width: 641px) { .wa.console { margin: 12px 0; } }  /* air around the window; phones use the full screen */
   .console .titlebar { position: sticky; top: 0; z-index: 2; }
   .console section { display: none; padding: 6px; }
   .console section.show { display: block; }
@@ -141,7 +142,7 @@
         <button class="btn seek" data-skip="-15">&lt;&lt;15</button><button class="btn seek" data-skip="30">30&gt;&gt;</button>
         <button class="btn" id="fav" data-cmd="favorite">FAV &#9733;</button><span class="grow"></span><span class="pill amber" id="mode">RADIO</span>
       </div>
-      <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range grow" id="vol" min="0" max="100">
+      <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range lit grow" id="vol" min="0" max="100">
         <span class="pill" id="volv">0</span></div>
       <div class="rowf"><span class="k">PLAY URL</span><input type="url" id="playUrl" class="grow" placeholder="http://... (.mp3 .aac .m3u .pls .m3u8)">
         <button class="btn" id="playUrlBtn">Play</button></div>
@@ -288,7 +289,7 @@
       <div class="label">SETTINGS (saved on change)</div>
       <div class="sub">GENERAL</div>
       <div class="rowf"><span class="k">LANGUAGE</span><select id="lang"><option value="en">English</option><option value="es">Español</option></select></div>
-      <div class="rowf"><span class="k">BRIGHTNESS</span><input type="range" class="wa-range grow" min="5" max="100" data-set="brightness"></div>
+      <div class="rowf"><span class="k">BRIGHTNESS</span><input type="range" class="wa-range lit green grow" min="5" max="100" data-set="brightness"></div>
       <div class="rowf"><span class="k">SCROLL SPEED</span><select data-set="scroll_speed" data-num><option value="15">Slow</option><option value="25">Medium</option><option value="40">Fast</option></select></div>
       <div class="rowf"><span class="k">ENCODER DIAL</span><select data-set="encoder_dial"><option value="volume">Volume</option><option value="station">Station</option></select></div>
       <div class="sub">AUDIO</div>
