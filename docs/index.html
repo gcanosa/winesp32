@@ -307,15 +307,37 @@ footer { text-align: center; font-size: 12px; padding: 18px 16px 30px; }
   <div class="body">
     <h3>First time, from the browser</h3>
     <ol>
-      <li>Plug the board into the native USB port (the ESP32-S3's own USB, which also carries the log).</li>
-      <li>Open Espressif's <a href="https://espressif.github.io/esptool-js/">esptool-js</a> in Chrome or Edge, click <b>Connect</b> and pick the port.
-        If it won't connect, hold BOOT while you press RESET.</li>
-      <li>Set the address to <code>0x0</code>, choose <code>winesp32-full.bin</code> and click <b>Program</b>.</li>
-      <li>Press RESET. Pick your Wi-Fi network on the screen, then open <code>http://&lt;ip&gt;/</code> for the Web Console.</li>
+      <li>Download <code>winesp32-full.bin</code> from <a href="#download">Download</a> above, and plug the board into its native USB
+        port (the ESP32-S3's own USB, which also carries the log) with a data cable.</li>
+      <li>On a computer, open Espressif's <a href="https://espressif.github.io/esptool-js/">esptool-js</a> in Chrome, Edge or Firefox 151 or
+        newer (not Safari). On Linux, read the <a href="#flash-linux">Linux notes</a> first.</li>
+      <li>Under <b>Program</b>, click <b>Connect</b> and pick the port (usually "USB JTAG/serial debug unit"). Firefox first asks to allow
+        serial access for the site: accept it. If it won't connect, hold BOOT, press and release RESET, let go of BOOT and try again.</li>
+      <li>Once connected, the file table appears. Change <b>Flash Address</b> from <code>0x1000</code> to <code>0x0</code>, choose
+        <code>winesp32-full.bin</code>, leave the flash mode, frequency and size on <b>keep</b>, and click <b>Program</b>.</li>
+      <li>When the log says it's done, press RESET if the board doesn't restart by itself. Pick your Wi-Fi network on the screen, then
+        open <code>http://&lt;ip&gt;/</code> for the Web Console.</li>
     </ol>
+    <p>The full image also clears the saved settings and Wi-Fi. On a board that already runs WinESP32, use Updates below.</p>
+    <h3 id="flash-linux">Linux notes (browser and terminal)</h3>
+    <ul>
+      <li>The board shows up as <code>/dev/ttyACM0</code> (or <code>ttyACM1</code>...): check with <code>ls /dev/ttyACM*</code>.</li>
+      <li>"Permission denied" or the port won't open: add yourself to the group that owns the port, then log out and back in.</li>
+    </ul>
+<pre class="sunken">sudo usermod -aG dialout $USER   # Debian, Ubuntu, Fedora
+sudo usermod -aG uucp $USER      # Arch</pre>
+    <ul>
+      <li>Ubuntu's preinstalled Firefox is a snap, and its sandbox blocks serial ports (<a href="https://bugzilla.mozilla.org/show_bug.cgi?id=2038075">Mozilla
+        bug 2038075</a>): the port list comes up empty. Use Firefox from <a href="https://support.mozilla.org/kb/install-firefox-linux">Mozilla's .deb
+        package or tarball</a>, Chrome's .deb, or the terminal.</li>
+    </ul>
     <h3>First time, from a terminal</h3>
-<pre class="sunken">pip install esptool
-esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 winesp32-full.bin</pre>
+    <p>Linux (on Debian / Ubuntu, first <code>sudo apt install python3-venv curl</code>):</p>
+<pre class="sunken">python3 -m venv ~/esptool
+~/esptool/bin/pip install esptool
+curl -LO https://github.com/gcanosa/winesp32/releases/latest/download/winesp32-full.bin
+~/esptool/bin/esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 winesp32-full.bin</pre>
+    <p>macOS: the same, with the port <code>/dev/cu.usbmodem*</code> in place of <code>/dev/ttyACM0</code>.</p>
     <h3>Updates</h3>
     <p>Web Console → System → Firmware: check for a new release and install it over the internet, or upload <code>winesp32.bin</code>.
       Playback stops, the image goes to the other slot and the board reboots. If the new firmware doesn't come up on Wi-Fi within

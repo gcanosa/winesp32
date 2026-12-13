@@ -70,11 +70,16 @@ panel's 16-bit color; the real screen's colors and glow will differ a little.
 . ../toolchain/activate.sh        # ESP-IDF v6.1.1
 idf.py set-target esp32s3         # once per fresh checkout
 idf.py build
-idf.py -p /dev/cu.usbmodem* flash monitor
-tools/host_tests.sh               # pure-logic tests on the Mac (parsers, JSON, HLS, pixel art)
+idf.py -p /dev/cu.usbmodem* flash monitor   # macOS
+idf.py -p /dev/ttyACM0 flash monitor        # Linux
+tools/host_tests.sh               # pure-logic tests on the host (parsers, JSON, HLS, pixel art)
 ```
 
 The console runs on USB Serial/JTAG, so use the board's native USB port.
+
+To flash a release without building, from the browser (Chrome, Edge, Firefox 151+) or a Linux / macOS terminal, follow
+[Flash](https://gcanosa.github.io/winesp32/#flash) on the project page. On Linux your user must be in the `dialout` group
+(`uucp` on Arch), and Ubuntu's snap Firefox can't reach serial ports.
 
 ## First boot
 
