@@ -100,6 +100,7 @@ const LANG = {
     'during playback': 'al reproducir', 'cycle cities': 'rotar ciudades', 'every': 'cada', 'Tour (all cards)': 'Recorrido (todas)', 'Blank (screen off)': 'Negro (pantalla apagada)', 'PC screensaver': 'Salvapantallas PC', 'NASA photos': 'Fotos de la NASA', 'VU meter': 'Vúmetro', 'Cover art': 'Carátula',
     '3D maze': 'Laberinto 3D', 'Pipes': 'Tubos', 'Starfield': 'Estrellas', 'Matrix rain': 'Lluvia Matrix', 'Random': 'Al azar', 'API key': 'Clave API', 'API secret': 'Secreto API',
     'SYSTEM': 'SISTEMA', 'FIRMWARE (.bin)': 'FIRMWARE (.bin)', 'Upload & reboot': 'Subir y reiniciar', 'Reboot': 'Reiniciar',
+    'Calibrate touch': 'Calibrar pantalla', 'Tap the crosses on the device screen.': 'Toca las cruces en la pantalla del equipo.',
     'YES': 'SÍ', 'Reboot the device?': '¿Reiniciar el equipo?', 'Rebooting...': 'Reiniciando...',
     'Flash %s (%d KB) and reboot?': '¿Grabar %s (%d KB) y reiniciar?', 'Done, rebooting. Reload in ~20 s.': 'Listo, reiniciando. Recarga en ~20 s.',
     'Weather station': 'Estación del clima', 'Analog + calendar': 'Analógico + calendario', 'News ticker': 'Cinta de noticias',
@@ -655,6 +656,7 @@ $('wJoin').onclick = async () => {
   $('wMsg').textContent = r.error || t('Connecting... the device may get a new IP address.');
 };
 $('reboot').onclick = () => confirm(t('Reboot the device?')) && api('/api/reboot', {}).then(() => $('otaMsg').textContent = t('Rebooting...'));
+$('touchCal').onclick = () => api('/api/touch', {}).then(r => $('touchMsg').textContent = r.error || t('Tap the crosses on the device screen.'));
 $('sdEject').onclick = () => api('/api/storage', { cmd: 'eject' }).then(r => $('sdMsg').textContent = r.error || t('Ejected: you can remove the card.'));
 // Format: the warning shows the card's size and use, then needs FORMAT typed (and the admin password when a login is set).
 const mb = n => n >= 1024 ? (n / 1024).toFixed(1) + ' GB' : n + ' MB';

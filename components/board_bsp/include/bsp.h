@@ -5,6 +5,7 @@
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "lvgl.h"
+#include "touch_logic.h"
 
 namespace bsp {
 
@@ -21,7 +22,14 @@ esp_err_t init();
 
 i2c_master_bus_handle_t i2c_bus();  // shared with the audio codec
 lv_display_t *display();
-lv_indev_t *touch();
+lv_indev_t *touch();                 // nullptr when the controller didn't answer
+// Touch calibration (the UI's touch_cal.cpp), under the LVGL lock. set_touch_map() applies at once; save_touch_map() keeps
+// the current one in NVS, so it stays with the board and not with the SD card.
+TouchPoint touch_raw();              // the last contact as the controller reported it
+TouchMap touch_map();
+void set_touch_map(const TouchMap &map);
+esp_err_t save_touch_map();
+bool boot_key();                     // the BOOT key is held down
 lv_indev_t *encoder();               // LV_INDEV_TYPE_ENCODER: attach a group with lv_indev_set_group()
 // Lets the UI see encoder input before LVGL does (e.g. rotation = volume on the player). Runs in the LVGL task on
 // every read with the detent steps and the debounced switch state; what it leaves in them goes on to LVGL.

@@ -18,7 +18,7 @@ namespace ui {
 inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0A12, GREEN = 0x00FF41, GHOST = 0x0A1E10,
                           LABEL = 0xB8C0D0, AMBER = 0xFFB000, RED = 0xFF1E1E, WHITE = 0xFFFFFF, SEL_BG = 0x000080,
                           BEV_HI = 0x5A5A7A, BEV_LO = 0x101018, SPEC_LO = 0x00E640, SPEC_MID = 0xFFE600, SPEC_HI = 0xFF1E1E,
-                          UNLIT = 0x2A2A40;
+                          UNLIT = 0x2A2A40, PLAYED = 0x5E8068;  // PLAYED: episodes heard to the end
 // Window chrome (same as web/retro.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
 inline constexpr uint32_t EDGE = 0x06060A, BTN_HI = 0x7A7AA0, BTN_TOP = 0x4A4A66, BTN_BOT = 0x2A2A40, BTN_LO = 0x191926,
                           BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xCFB573, GRIP_LO = 0x4D3B13,
@@ -153,6 +153,10 @@ void pin_set(std::function<void()> on_done);
 bool pin_open();
 bool pin_blocked();
 void pin_close();
+// Touch calibration on the top layer (touch_cal.cpp); ui::calibrate_touch() in ui.h opens it.
+void touch_cal_open();
+bool touch_cal_on();
+void touch_cal_cancel();  // back to the calibration it had
 lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 lv_obj_t *nasa_saver_open();  // the same screen, a NASA photo slideshow
 lv_obj_t *art_saver_open();   // the cover of what plays, with artist and song beside it (needs the network)

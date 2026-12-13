@@ -256,7 +256,9 @@ void tab_display(const settings::Settings &s)
     } else {
         label(bat, "NO CELL DETECTED", LABEL, FONT_SMALL);
     }
-    lv_obj_add_event_cb(button(row("DIAGNOSTICS"), "Open", 70, 20, FONT_SMALL), [](lv_event_t *) { nav(Page::Diag); },
+    lv_obj_t *diag = row("DIAGNOSTICS");
+    lv_obj_add_event_cb(button(diag, "Open", 70, 20, FONT_SMALL), [](lv_event_t *) { nav(Page::Diag); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(button(diag, "Calibrate touch", 130, 20, FONT_SMALL), [](lv_event_t *) { defer(touch_cal_open); },
                         LV_EVENT_CLICKED, nullptr);
     lv_obj_t *lang = hbox(row("LANGUAGE"), 0);  // segmented, like seg(), but the names are not translated
     for (int i = 0; i < int(std::size(app::LANGUAGES)); i++) {

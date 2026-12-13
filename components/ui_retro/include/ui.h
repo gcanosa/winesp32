@@ -15,6 +15,8 @@ void splash_hold(uint32_t ms);  // keep the splash up at least this much longer 
 void start();
 // Diagnostics screen (touch coordinates, encoder, colors, SD, heap, test stream). Call with the LVGL lock held.
 void open_diagnostics();
+// Touch calibration: four crosses to tap, then a Keep button to hit; without it the old calibration comes back. Any task.
+void calibrate_touch();
 // Sleep timer: power off (music stops, board in deep sleep) after this many seconds; 0 cancels. Any task.
 void sleep_in(int seconds);
 int sleep_left();  // seconds, -1 when no timer runs

@@ -99,6 +99,7 @@ void fill_preview()
             const uint32_t resume = media::resume_ms(list[i].url);
             const std::string meta = resume ? std::string(MONO_PLAY) + " " + clock(resume) : list[i].date;
             lv_obj_t *row = list_row(s_preview, i + 1, list[i].title.c_str(), meta.c_str(), i == cur, 27);
+            if (i != cur && media::finished(list[i].url)) lv_obj_set_style_text_color(row, rgb(PLAYED), 0);
             if (i == sel) lv_obj_add_state(row, LV_STATE_CHECKED);
             lv_obj_add_event_cb(row, [](lv_event_t *e) { play_index(int(uintptr_t(lv_event_get_user_data(e)))); },
                                 LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));

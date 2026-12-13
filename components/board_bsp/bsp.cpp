@@ -1,5 +1,6 @@
 #include "bsp.h"
 
+#include <algorithm>
 #include <atomic>
 #include <initializer_list>
 
@@ -20,6 +21,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "internal.h"
+#include "nvs.h"
 
 namespace bsp {
 namespace {
@@ -155,8 +157,33 @@ esp_err_t display_init()
     return ESP_OK;
 }
 
+// The map for this board's panel, from board_config.h (raw x scaled around its centre, then mirrored, then swapped).
+constexpr TouchMap default_touch_map()
+{
+    constexpr float SCALE = board::TOUCH_Y_SCALE_PCT / 100.f, MID = board::LCD_V_RES / 2.f;
+    constexpr float AX = board::TOUCH_MIRROR_X ? -SCALE : SCALE, AY = board::TOUCH_MIRROR_Y ? -1 : 1;
+    constexpr float X0 = MID - MID * AX, Y0 = board::TOUCH_MIRROR_Y ? board::LCD_H_RES : 0;
+    if (board::TOUCH_SWAP_XY) return {0, AY, Y0, AX, 0, X0};
+    return {AX, 0, X0, 0, AY, Y0};
+}
+
+constexpr char TOUCH_MAP_KEY[] = "touch_map";
+TouchMap s_touch_map = default_touch_map();
+TouchPoint s_touch_raw;
+
+void load_touch_map()
+{
+    nvs_handle_t h;
+    if (nvs_open(app::NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) return;
+    TouchMap m;
+    size_t len = sizeof m;
+    if (nvs_get_blob(h, TOUCH_MAP_KEY, &m, &len) == ESP_OK && len == sizeof m && m.valid()) s_touch_map = m;
+    nvs_close(h);
+}
+
 esp_err_t touch_init()
 {
+    load_touch_map();
     esp_lcd_panel_io_handle_t io;
     esp_lcd_panel_io_i2c_config_t io_cfg = {};  // same as ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG(), which isn't C++-clean
     io_cfg.dev_addr = board::TOUCH_I2C_ADDR;
@@ -171,12 +198,14 @@ esp_err_t touch_init()
     cfg.y_max = board::LCD_H_RES;
     cfg.rst_gpio_num = board::TOUCH_RST_PIN;
     cfg.int_gpio_num = board::TOUCH_INT_PIN;
-    cfg.flags.swap_xy = board::TOUCH_SWAP_XY;
-    cfg.flags.mirror_x = board::TOUCH_MIRROR_X;
-    cfg.flags.mirror_y = board::TOUCH_MIRROR_Y;
-    cfg.process_coordinates = [](esp_lcd_touch_handle_t, uint16_t *x, uint16_t *, uint16_t *, uint8_t *n, uint8_t) {
-        constexpr int MID = board::LCD_V_RES / 2;  // raw x is screen y (before the swap)
-        for (int i = 0; i < *n; i++) x[i] = uint16_t(MID + (int(x[i]) - MID) * board::TOUCH_Y_SCALE_PCT / 100);
+    // The driver's own swap / mirror flags stay off: s_touch_map does all of it, so it can be calibrated.
+    cfg.process_coordinates = [](esp_lcd_touch_handle_t, uint16_t *x, uint16_t *y, uint16_t *, uint8_t *n, uint8_t) {
+        for (int i = *n - 1; i >= 0; i--) {  // the first finger last: it is the one touch_raw() keeps
+            s_touch_raw = {float(x[i]), float(y[i])};
+            const TouchPoint p = s_touch_map.at(s_touch_raw);
+            x[i] = uint16_t(std::clamp(p.x, 0.f, board::LCD_H_RES - 1.f));
+            y[i] = uint16_t(std::clamp(p.y, 0.f, board::LCD_V_RES - 1.f));
+        }
     };
     esp_lcd_touch_handle_t tp;
     ESP_RETURN_ON_ERROR(esp_lcd_touch_new_i2c_ft5x06(io, &cfg, &tp), TAG, "FT6336 touch");
@@ -253,6 +282,8 @@ esp_err_t init()
     if (enc_err != ESP_OK) ESP_LOGE(TAG, "encoder init failed: %s", esp_err_to_name(enc_err));
     if (esp_err_t e = detail::power_init(); e != ESP_OK) ESP_LOGE(TAG, "battery ADC init failed: %s", esp_err_to_name(e));
     detail::sd_init();
+    gpio_set_direction(board::BOOT_KEY_PIN, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(board::BOOT_KEY_PIN, GPIO_PULLUP_ONLY);
     return ESP_OK;
 }
 
@@ -260,6 +291,22 @@ i2c_master_bus_handle_t i2c_bus() { return s_i2c; }
 lv_display_t *display() { return s_disp; }
 lv_indev_t *touch() { return s_touch; }
 lv_indev_t *encoder() { return s_encoder; }
+
+TouchPoint touch_raw() { return s_touch_raw; }
+TouchMap touch_map() { return s_touch_map; }
+void set_touch_map(const TouchMap &map) { s_touch_map = map; }
+
+esp_err_t save_touch_map()
+{
+    nvs_handle_t h;
+    ESP_RETURN_ON_ERROR(nvs_open(app::NVS_NAMESPACE, NVS_READWRITE, &h), TAG, "touch map");
+    esp_err_t err = nvs_set_blob(h, TOUCH_MAP_KEY, &s_touch_map, sizeof s_touch_map);
+    if (err == ESP_OK) err = nvs_commit(h);
+    nvs_close(h);
+    return err;
+}
+
+bool boot_key() { return gpio_get_level(board::BOOT_KEY_PIN) == 0; }
 
 void set_brightness(int percent)
 {

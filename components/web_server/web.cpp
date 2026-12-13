@@ -1065,6 +1065,14 @@ esp_err_t post_storage(httpd_req_t *req)
     return ok(req);
 }
 
+// POST /api/touch: opens the touch calibration on the device's screen (the taps happen there).
+esp_err_t post_touch(httpd_req_t *req)
+{
+    if (!bsp::touch()) return fail(req, "409 Conflict", "no touch controller found");
+    ui::calibrate_touch();
+    return ok(req);
+}
+
 esp_err_t post_reboot(httpd_req_t *req)
 {
     media::stop();
@@ -1303,6 +1311,7 @@ esp_err_t start()
         {"/api/settings", HTTP_POST, post_settings, USER},
         {"/api/wifi/scan", HTTP_GET, get_scan, ADMIN},
         {"/api/wifi", HTTP_POST, post_wifi, ADMIN},
+        {"/api/touch", HTTP_POST, post_touch, ADMIN},
         {"/api/reboot", HTTP_POST, post_reboot, ADMIN},
         {"/api/storage", HTTP_GET, get_storage, ADMIN},
         {"/api/storage", HTTP_POST, post_storage, ADMIN},

@@ -42,7 +42,7 @@ int main()
         for (const char *f : {"FEELS LIKE %.1f %c", "Loading %s...", "Searching \"%s\"...", "CITY %d", "%s TESTING", "%s VALID",
                               "Not added: %s", "Could not load feed: %s", "%d results", "%d episodes", "NEWS // %s",
                               "%d dBm  secured", "%d dBm  open", "Password for %s", "Password for %s (empty if open)",
-                              "Connected to %s, IP %s", "Could not connect to %s: %s", "Connecting to %s..."})
+                              "Connected to %s, IP %s", "Could not connect to %s: %s", "Connecting to %s...", "Goes back by itself in %d s"})
             assert(specs(tr(f)) == specs(f));
     }
     set_language("xx");

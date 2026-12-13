@@ -98,11 +98,19 @@ if one is wrong:
 | Image upright, not mirrored | `LCD_SWAP_XY`, `LCD_MIRROR_X/Y` |
 | Colors correct: readouts phosphor green, not magenta; chassis grey-blue | `LCD_INVERT_COLOR`, `LCD_BGR_ORDER` |
 | Tapping the TL/TR/BL/BR corner marks shows matching TOUCH coordinates in Diagnostics | `TOUCH_SWAP_XY`, `TOUCH_MIRROR_X/Y` |
+| Taps land where the finger is | Calibrate touch (below) |
 | One encoder detent = one step | `ENCODER_STEPS_PER_DETENT` (4 or 2) |
 | Diagnostics SD line says "mounted at /sdcard" | `SD_D0_PIN`..`SD_D3_PIN` order |
 | No ES8311 error in the boot log | `ES8311_I2C_ADDR` (0x18 or 0x19) |
 | Diagnostics Play (`TEST_STREAM_URL`) is heard from the speaker and AUDIO shows `playing` | amp enable (IO1, active low), I2S pins |
 | BAT pin voltage matches a meter (only with a battery fitted) | `BATTERY_DIVIDER_RATIO`, `BATTERY_FITTED` |
+
+### Calibrate touch
+
+For a similar board whose touch is mirrored, turned or off by some pixels. Hold the **BOOT** key for 3 seconds, or use
+Web Console → System → Calibrate touch, or CFG > Display. Tap the four crosses, check that the dot follows your finger, and
+press Keep. Without Keep the previous calibration comes back by itself. It is stored on the board (NVS), so it survives
+updates. It can't help when the touch controller is a different chip or wired to other pins (`touch init failed` in the log).
 
 After that, run the "Verify on hardware" items for each phase in `plan/TODO.md`.
 

@@ -18,6 +18,7 @@
 #include "news.h"
 #include "settings.h"
 #include "storage.h"
+#include "ui.h"
 #include "ui_internal.h"
 
 namespace ui {
@@ -117,6 +118,10 @@ void run_actions(void *)
     s_steps = 0;
     s_click = s_long = false;
     if (s_saver || s_dim) return wake_tap();
+    if (touch_cal_on()) {
+        if (click || long_press) touch_cal_cancel();
+        return;
+    }
     if (clock_ringing()) return clock_ring_encoder(steps, click, long_press);
     switch (page()) {
     case Page::Player: player_encoder(steps, click, long_press); break;
@@ -146,7 +151,7 @@ void filter(int &steps, bool &pressed)
     if (steps || pressed) s_last_input = now;
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
-    const bool menu = !s_saver && !clock_ringing() && page() != Page::Player && page() != Page::Weather &&
+    const bool menu = !s_saver && !clock_ringing() && !touch_cal_on() && page() != Page::Player && page() != Page::Weather &&
                       page() != Page::News && page() != Page::Clock;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {
@@ -179,12 +184,12 @@ void tour_next()
     }
 }
 
-bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag; }
+bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag || touch_cal_on(); }
 
 // The card came, went, or was ejected (storage.h): tell or ask, once nobody is in the middle of something else.
 void storage_question()
 {
-    if (asking() || s_saver || clock_ringing()) return;
+    if (asking() || s_saver || clock_ringing() || touch_cal_on()) return;
     using Q = storage::Question;
     switch (storage::take_question()) {
     case Q::UseSd:
@@ -216,8 +221,18 @@ void wifi_power_save()
     esp_wifi_set_ps(want ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
 }
 
+// BOOT held for 3 s opens the touch calibration: the only way in when touch is unusable, there is no knob, and Wi-Fi is
+// not set up yet. (It skips the screen lock, as a restart does.)
+void boot_key_tick()
+{
+    static int held;
+    held = bsp::boot_key() ? held + 1 : 0;
+    if (held == 3) calibrate_touch();
+}
+
 void idle_tick(lv_timer_t *)
 {
+    boot_key_tick();
     storage_question();
     wifi_power_save();
     const uint32_t now = lv_tick_get();
