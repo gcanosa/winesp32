@@ -63,17 +63,13 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
 #eq-pbtn { width: 84px; height: 20px; }
 #eq-curve { flex: 1; height: 22px; }
 #eq-curve svg { display: block; }
-#eq-body { position: absolute; left: 5px; top: 56px; width: 470px; height: 224px; display: flex; padding: 10px 6px 0;
-  /* dashed guides at +12, 0 and -12 dB, through the knob centers */
-  background-image: repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px), repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px),
-    repeating-linear-gradient(90deg, var(--bev-hi) 0 3px, transparent 3px 6px);
-  background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 18px, 0 98px, 0 178px; }
+#eq-body { position: absolute; left: 5px; top: 56px; width: 470px; height: 224px; display: flex; padding: 10px 6px 0; --eqh: 176px; }
 .eqcol { width: 36px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .eqcol.pre { width: 44px; }
 .eqcol input { height: 176px; }
 .eqcol span { font: bold 9px var(--mono); color: var(--label); }
 .eqscale { width: 42px; height: 176px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end;
-  padding-right: 6px; margin-right: 4px; font: 9px var(--mono); color: var(--label); border-right: 1px solid var(--bev-lo); box-shadow: 1px 0 0 var(--bev-hi); }
+  padding-right: 6px; margin-right: 4px; font: 9px var(--mono); }
 #eq-presets { position: absolute; right: 5px; top: 52px; width: 160px; height: 226px; z-index: 6; padding: 3px; }
 #eq-plist { height: 100%; }
 
@@ -224,7 +220,7 @@ body { margin: 0; padding: 16px; background: #11111A; display: flex; gap: 16px; 
    <header class="titlebar" data-title="WinESP Equalizer" data-active="eq"></header>
    <div id="eq-top">
     <button class="btn enc" data-act="eqon" id="eq-on"><span class="led"></span>ON</button>
-    <div id="eq-curve" class="sunken"></div>
+    <div id="eq-curve"></div>
     <button class="btn enc" data-act="eqpresets" id="eq-pbtn">Presets &#9662;</button>
    </div>
    <div id="eq-body" class="raised"></div>
@@ -698,18 +694,18 @@ const eqBands = () => EQF.map((_, i) => S['eq' + i]);
 function eqCurve() {
   const W = 300, H = 20, b = eqBands(), y = v => (H / 2 - v * (H / 2 - 2) / 12).toFixed(1);
   const pts = b.map((v, i) => `${(4 + i * (W - 8) / 9).toFixed(1)},${y(v)}`).join(' ');
-  const grid = b.map((_, i) => { const x = Math.round(4 + i * (W - 8) / 9) + .5; return `<line x1="${x}" x2="${x}" y1="2" y2="${H - 2}" stroke="#2A2A40"/>`; }).join('');
-  return `<svg width="${W}" height="${H}" shape-rendering="crispEdges"><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="#2A2A40"/>${grid}` +
-    `<line x1="0" x2="${W}" y1="${y(S.eqPre)}" y2="${y(S.eqPre)}" stroke="#FFB000" stroke-dasharray="2 2"/>` +
-    `<polyline points="${pts}" fill="none" stroke="${S.eqOn ? '#00FF41' : '#3A6A48'}" shape-rendering="auto"/></svg>`;
+  const grid = b.map((_, i) => { const x = Math.round(4 + i * (W - 8) / 9) + .5; return `<line x1="${x}" x2="${x}" y1="2" y2="${H - 2}" stroke="#565569"/>`; }).join('');
+  return `<svg width="${W}" height="${H}" shape-rendering="crispEdges">${grid}` +
+    `<line x1="0" x2="${W}" y1="${y(S.eqPre)}" y2="${y(S.eqPre)}" stroke="#8A7020" stroke-dasharray="2 2"/>` +
+    `<polyline points="${pts}" fill="none" stroke="${S.eqOn ? '#E9D51D' : '#897F2D'}" shape-rendering="auto"/></svg>`;
 }
 function renderEQ() {
   $('#eq-on').classList.toggle('on', S.eqOn);
   $('#eq-curve').innerHTML = eqCurve();
   if (!$('#eq-body').children.length) {
-    const col = (k, label, cls = '') => `<div class="eqcol enc ${cls}"><input type="range" class="eq-range" min="-12" max="12" data-k="${k}"><span>${label}</span></div>`;
-    $('#eq-body').innerHTML = col('eqPre', 'PREAMP', 'pre') + '<div class="eqscale"><span>+12 dB</span><span>+0 dB</span><span>-12 dB</span></div>' +
-      EQF.map((f, i) => col('eq' + i, f)).join('');
+    const col = (k, label, cls = '') => `<div class="eqcol eqdash enc ${cls}"><input type="range" class="eq-range" min="-12" max="12" data-k="${k}"><span>${label}</span></div>`;
+    $('#eq-body').innerHTML = col('eqPre', 'PREAMP', 'pre ends') + '<div class="eqscale"><span>+12db</span><span>+0db</span><span>-12db</span></div>' +
+      EQF.map((f, i) => col('eq' + i, f, i === 9 ? 'ends' : '')).join('');
   }
   const k = S.eqLast, v = k < 0 ? null : k === 10 ? S.eqPre : S['eq' + k], sg = x => (x > 0 ? '+' : '') + x;
   $('#eq-read').innerHTML = v === null ? `<b>PRESET</b>${S.eqPreset || 'CUSTOM'}` : `<b>${k === 10 ? 'PREAMP' : EQF[k] + ' Hz'}</b>${sg(v)} dB`;

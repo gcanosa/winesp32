@@ -474,6 +474,7 @@ lv_obj_t *clock_menu_open()
     scrollbar(s_body);
     lv_obj_set_flex_flow(s_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_body, 6, 0);
+    lv_obj_set_style_pad_right(s_body, 12, 0);  // clear of the scrollbar
     lv_obj_set_style_pad_row(s_body, 4, 0);
     lv_obj_t *back_btn = button(scr, LV_SYMBOL_LEFT " Player", 80, 26, FONT_SMALL);
     lv_obj_set_pos(back_btn, 5, 287);

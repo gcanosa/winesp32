@@ -570,8 +570,8 @@ void draw_spectrum(lv_event_t *e)
 }
 
 // ------------------------------------------------------------------------------------------ sliders
-// Steel knob: black edge, gradient face, light top-left / dark bottom-right, and a groove across the grip.
-void knob(lv_layer_t *L, int x, int y, int w, int h, bool vertical_groove)
+// Steel knob: black edge, gradient face, light top-left / dark bottom-right, and a groove down the grip.
+void knob(lv_layer_t *L, int x, int y, int w, int h)
 {
     fill(L, x, y, w, h, EDGE);
     grad_rect(L, x + 1, y + 1, w - 2, h - 2, BTN_TOP, BTN_BOT);
@@ -579,13 +579,8 @@ void knob(lv_layer_t *L, int x, int y, int w, int h, bool vertical_groove)
     fill(L, x + 1, y + 1, 1, h - 2, BTN_HI);
     fill(L, x + 1, y + h - 2, w - 2, 1, BTN_LO);
     fill(L, x + w - 2, y + 1, 1, h - 2, BTN_LO);
-    if (vertical_groove) {
-        fill(L, x + w / 2 - 1, y + 3, 1, h - 6, EDGE);
-        fill(L, x + w / 2, y + 3, 1, h - 6, BTN_HI);
-    } else {
-        fill(L, x + 3, y + h / 2 - 1, w - 6, 1, EDGE);
-        fill(L, x + 3, y + h / 2, w - 6, 1, BTN_HI);
-    }
+    fill(L, x + w / 2 - 1, y + 3, 1, h - 6, EDGE);
+    fill(L, x + w / 2, y + 3, 1, h - 6, BTN_HI);
 }
 
 void sunken_slot(lv_layer_t *L, const lv_area_t &a)
@@ -604,30 +599,27 @@ float slider_frac(lv_obj_t *o)
     return hi > lo ? float(lv_slider_get_value(o) - lo) / float(hi - lo) : 0;
 }
 
-constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 18, VKNOB_H = VSLIDER_KNOB_H;
+constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 16, VKNOB_H = VSLIDER_KNOB_H;
 
 // Knob with three grip ridges (Track::Level / Green).
 void ridged_knob(lv_layer_t *L, int x, int y, int w, int h)
 {
-    knob(L, x, y, w, h, true);
+    knob(L, x, y, w, h);
     for (const int dx : {-4, 4}) {
         fill(L, x + w / 2 - 1 + dx, y + 3, 1, h - 6, EDGE);
         fill(L, x + w / 2 + dx, y + 3, 1, h - 6, BTN_HI);
     }
 }
 
-// Gold seek knob: black edge, gold gradient, light top-left / dark bottom-right and an inner raised plate.
+// Gold seek knob: black edge, then one color per row (lit plate, slot, lower lip; same rows as retro.css).
 void gold_knob(lv_layer_t *L, int x, int y, int w, int h)
 {
-    constexpr uint32_t LIGHT = 0xF8E8B0;
+    static constexpr uint32_t ROWS[] = {0xB49E67, 0xAC996A, 0xFBFAEC, 0xDCD6CA, 0xA2916C, 0x866B2F, 0xD2C192, 0xE3D6AC, 0xCBB783, 0x937A3E};
     fill(L, x, y, w, h, EDGE);
-    grad_rect(L, x + 1, y + 1, w - 2, h - 2, 0xE8D080, 0x9A7A30);
-    fill(L, x + 1, y + 1, w - 2, 1, LIGHT);
-    fill(L, x + 1, y + 1, 1, h - 2, LIGHT);
+    for (int i = 0; i < h - 2; i++) fill(L, x + 1, y + 1 + i, w - 2, 1, ROWS[i * int(std::size(ROWS)) / (h - 2)]);
+    fill(L, x + 1, y + 1, 1, h - 2, 0xC4B794);
+    fill(L, x + w - 2, y + 1, 1, h - 2, 0x9C8447);
     fill(L, x + 1, y + h - 2, w - 2, 1, GRIP_LO);
-    fill(L, x + w - 2, y + 1, 1, h - 2, GRIP_LO);
-    fill(L, x + 4, y + 3, w - 8, 1, GRIP_LO);
-    fill(L, x + 4, y + h - 4, w - 8, 1, LIGHT);
 }
 
 // Lit tracks: the whole slot glows in one color (Level: green -> yellow -> red with the value), ridged knob. Seek:
@@ -672,11 +664,11 @@ void draw_hslider(lv_event_t *e)
         lv_area_t f = {a.x1 + 1, a.y1 + 1, a.x1 + fill_w, a.y2 - 1};
         lv_draw_rect(L, &d, &f);
     }
-    knob(L, kx, a.y1 + H / 2 - HKNOB_H / 2, HKNOB_W, HKNOB_H, true);
+    knob(L, kx, a.y1 + H / 2 - HKNOB_H / 2, HKNOB_W, HKNOB_H);
 }
 
-// Vertical (EQ band): the whole slot glows in a color that follows the value as it moves (green at the bottom,
-// yellow at the middle, red at the top), lit from the left; a square steel knob with three grip lines.
+// Vertical (EQ band): a round-ended slot lit all the way along in a color that follows the value as it moves (green at
+// the bottom, yellow at the middle, red at the top), and a square silver knob with a dark socket. Same as retro.css.
 void draw_vslider(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_current_target_obj(e);
@@ -684,17 +676,22 @@ void draw_vslider(lv_event_t *e)
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
     const float frac = slider_frac(o);
-    const uint32_t c = spectrum_color(frac);
-    sunken_slot(L, a);
-    fill(L, a.x1 + 1, a.y1 + 1, W - 2, H - 2, lerp(c, 0x000000, 0.35f));
-    fill(L, a.x1 + 2, a.y1 + 1, (W - 2) / 2, H - 2, c);
-    fill(L, a.x1 + 2, a.y1 + 1, 1, H - 2, lerp(c, WHITE, 0.45f));
-    const int ky = a.y2 + 1 - VKNOB_H - int(frac * (H - VKNOB_H) + 0.5f), kx = a.x1 + W / 2 - VKNOB_W / 2;
-    knob(L, kx, ky, VKNOB_W, VKNOB_H, false);
-    for (const int dy : {-4, 4}) {  // knob() drew the middle grip line
-        fill(L, kx + 5, ky + VKNOB_H / 2 - 1 + dy, VKNOB_W - 10, 1, EDGE);
-        fill(L, kx + 5, ky + VKNOB_H / 2 + dy, VKNOB_W - 10, 1, BTN_HI);
-    }
+    const uint32_t c = band_color(frac);
+    fill(L, a.x1 + 2, a.y1, W - 5, 1, lerp(c, EDGE, 0.7f));
+    fill(L, a.x1 + 2, a.y2, W - 5, 1, lerp(c, 0x90909E, 0.6f));
+    const uint32_t cols[] = {0x14142E, lerp(c, EDGE, 0.8f), lerp(c, EDGE, 0.4f)};  // shaded left wall
+    for (int i = 0; i < 3; i++) fill(L, a.x1 + i, a.y1 + 1, 1, H - 2, cols[i]);
+    fill(L, a.x1 + 3, a.y1 + 1, W - 5, H - 2, c);
+    fill(L, a.x2 - 1, a.y1 + 1, 1, H - 2, lerp(c, 0x90909E, 0.6f));  // lit right wall
+    fill(L, a.x2, a.y1 + 1, 1, H - 2, 0x66688A);
+    const int y = a.y2 + 1 - VKNOB_H - int(frac * (H - VKNOB_H) + 0.5f), x = a.x1 + W / 2 - VKNOB_W / 2 + 1;  // + 1: its lit face over the lit strip, not edge over edge
+    fill(L, x, y, VKNOB_W, VKNOB_H, 0x0D1421);
+    fill(L, x + 1, y + 1, VKNOB_W - 2, VKNOB_H - 2, 0x465261);
+    fill(L, x + 1, y + 1, VKNOB_W - 3, VKNOB_H - 3, 0xD5E1E6);
+    fill(L, x + 2, y + 2, VKNOB_W - 4, VKNOB_H - 4, 0x7B899A);
+    fill(L, x + 2, y + 2, VKNOB_W - 5, VKNOB_H - 5, 0xC6D6DF);
+    fill(L, x + 4, y + 4, VKNOB_W - 8, VKNOB_H - 8, 0x9EAEB8);
+    fill(L, x + 6, y + 5, VKNOB_W - 12, VKNOB_H - 10, 0x4B515A);
 }
 
 // Slider objects draw themselves; LVGL keeps the input handling (drag, encoder keys) and focus outlines.
@@ -714,6 +711,8 @@ lv_obj_t *slider_base(lv_obj_t *parent, int w, int h, int min, int max, lv_event
 }  // namespace
 
 // ------------------------------------------------------------------------------------------- primitives
+uint32_t band_color(float frac) { return lerp(spectrum_color(frac), 0x909090, 0.2f); }
+
 
 // A bare object for custom drawing: no theme styles, not clickable, not scrollable.
 lv_obj_t *canvas_obj(lv_obj_t *parent, int w, int h)
@@ -1208,6 +1207,31 @@ void text_entry(lv_obj_t *parent, const char *prompt, const char *initial, void 
     lv_obj_add_event_cb(ta, [](lv_event_t *) { defer([] { s_done(nullptr); }); }, LV_EVENT_CANCEL, nullptr);
 }
 
+constexpr int SCROLLBAR_W = 8;
+
+static void draw_scrollbar(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target_obj(e);
+    lv_area_t hor, t, o;
+    lv_obj_get_scrollbar_area(obj, &hor, &t);
+    if (lv_area_get_height(&t) <= 0) return;  // everything fits
+    lv_obj_get_coords(obj, &o);
+    lv_layer_t *L = lv_event_get_layer(e);
+    const int x = t.x1, y = t.y1, w = lv_area_get_width(&t), h = lv_area_get_height(&t);
+    const int top = o.y1 + 2, len = lv_area_get_height(&o) - 4;
+    fill(L, x - 1, top, w + 2, len, CHASSIS_DK);
+    fill(L, x - 1, top, 1, len, BEV_LO);
+    fill(L, x + w, top, 1, len, BEV_HI);
+    // Raised gold bar with a slot sunk down its middle: one color per column, then the ends.
+    static constexpr uint32_t COLS[] = {0xAA9A78, 0xC1A971, 0xCFBF94, 0x927B42, 0xAE9861, 0xECDFB5, 0xDDCA93, 0x6C5C3C};
+    static_assert(std::size(COLS) == SCROLLBAR_W);
+    for (int i = 0; i < w; i++) fill(L, x + i, y, 1, h, COLS[i]);
+    fill(L, x, y, w - 1, 1, 0xC6B381);
+    fill(L, x + 1, y + 1, w - 4, 1, 0xA88C50);
+    fill(L, x + 1, y + h - 2, w - 2, 1, 0xBFAD7C);
+    fill(L, x, y + h - 1, w, 1, 0x6C5C3C);
+}
+
 void scrollbar(lv_obj_t *obj)
 {
     // Panels are built non-clickable (canvas_obj), and LVGL only starts a scroll from a clickable object: without
@@ -1216,13 +1240,15 @@ void scrollbar(lv_obj_t *obj)
     lv_obj_set_clickable(obj, true);
     lv_obj_set_scrollable(obj, true);
     lv_obj_set_scroll_dir(obj, LV_DIR_VER);
+    // Fixed-size gold slider in a groove, like retro.css. LVGL works out where it goes; draw_scrollbar paints over it.
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_SCROLLBAR);
-    lv_obj_set_style_bg_color(obj, rgb(BTN_TOP), LV_PART_SCROLLBAR);
-    lv_obj_set_style_border_width(obj, 1, LV_PART_SCROLLBAR);
-    lv_obj_set_style_border_color(obj, rgb(EDGE), LV_PART_SCROLLBAR);
-    lv_obj_set_style_width(obj, 5, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_color(obj, rgb(GRIP_HI), LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(obj, 0, LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(obj, SCROLLBAR_W, LV_PART_SCROLLBAR);
+    lv_obj_set_style_length(obj, 18, LV_PART_SCROLLBAR);
     lv_obj_set_style_pad_right(obj, 2, LV_PART_SCROLLBAR);
     lv_obj_set_style_pad_ver(obj, 2, LV_PART_SCROLLBAR);
+    lv_obj_add_event_cb(obj, draw_scrollbar, LV_EVENT_DRAW_POST_END, nullptr);
 }
 
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h)
@@ -1243,7 +1269,8 @@ lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *met
     lv_obj_set_size(r, LV_PCT(100), height);
     lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_hor(r, 6, 0);
+    lv_obj_set_style_pad_left(r, 6, 0);
+    lv_obj_set_style_pad_right(r, 13, 0);  // clear of the scrollbar
     lv_obj_set_style_pad_column(r, 6, 0);
     lv_obj_set_style_text_color(r, rgb(current ? WHITE : GREEN), 0);
     for (lv_state_t st : {LV_STATE_PRESSED, LV_STATE_CHECKED, LV_STATE_FOCUS_KEY}) {  // selected row: navy + white
@@ -1281,12 +1308,16 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    const auto ridge = [bar] {  // gold grip lines, filling the space either side of the title
-        lv_obj_t *r = canvas_obj(bar, 8, 7);
+    const auto ridge = [bar] {  // two raised gold bars (as in retro.css), filling the space either side of the title
+        lv_obj_t *r = canvas_obj(bar, 8, 8);
         lv_obj_set_flex_grow(r, 1);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const lv_area_t a = coords(e);
-            for (int y = 0; y < 7; y++) fill(lv_event_get_layer(e), a.x1, a.y1 + y, lv_area_get_width(&a), 1, y % 2 ? GRIP_LO : GRIP_HI);
+            static constexpr uint32_t ROWS[] = {GRIP_HI, 0xF4E6BC, 0xC6C7C9, 0x4F4A3E, 0xA38A5D, GRIP_HI};
+            lv_layer_t *L = lv_event_get_layer(e);
+            const int w = lv_area_get_width(&a);
+            fill(L, a.x1, a.y1, w, 8, EDGE);
+            for (int y = 0; y < 6; y++) fill(L, a.x1 + 1, a.y1 + 1 + y, w - 2, 1, ROWS[y]);
         }, LV_EVENT_DRAW_MAIN, nullptr);
     };
     const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button

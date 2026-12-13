@@ -3,6 +3,15 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+// Where the fixed-size scrollbar slider sits in its groove (retro.css). Once a second too: a list can grow without a scroll.
+function slide(el) {
+  const part = (pos, room) => room > 0 ? Math.min(1, Math.max(0, pos / room)) : 0;
+  el.style.setProperty('--sbx', part(el.scrollLeft, el.scrollWidth - el.clientWidth));
+  el.style.setProperty('--sby', part(el.scrollTop, el.scrollHeight - el.clientHeight));
+}
+document.addEventListener('scroll', e => slide(e.target === document ? document.documentElement : e.target), true);
+setInterval(() => document.querySelectorAll('[style*="--sby"]').forEach(slide), 1000);
+
 async function api(path, body, method) {
   const opts = body === undefined ? { method: method || 'GET' } : {
     method: method || 'POST', body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -170,7 +179,8 @@ const EQP = { Flat: [0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], Rock: [-3, [5, 3, -2, -
   Bass: [-5, [8, 7, 5, 2, 0, 0, 0, 0, 0, 0]], Treble: [-5, [-6, -6, -6, -2, 1, 5, 8, 9, 9, 9]], Speech: [-1, [-6, -4, 0, 3, 4, 4, 2, 0, -2, -4]],
   Loudness: [-5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]] };
 let eq = { on: false, preamp: 0, bands: Array(10).fill(0) }, eqTimer;
-$('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col ${i ? '' : 'pre'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>`).join('');
+$('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col eqdash ${i ? i === 10 ? 'ends' : '' : 'pre ends'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>` +
+  (i ? '' : '<div class="eqscale"><span>+12db</span><span>+0db</span><span>-12db</span></div>')).join('');
 // Custom presets live in settings (eq_presets, up to 8): the dropdown lists them first, as "u:<name>".
 let eqUser = [], eqLoaded = '';
 const fillPresets = () => {
@@ -186,6 +196,12 @@ function drawEq() {
     r.style.setProperty('--p', (+r.value + 12) / 24 * 100 + '%');
     r.title = (r.value > 0 ? '+' : '') + r.value + ' dB';
   });
+  // Response curve: a grid line per band, the gains joined by lines colored like the slots.
+  const line = (x1, y1, x2, y2, c) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" style="stroke: ${c}" vector-effect="non-scaling-stroke"/>`;
+  const color = db => `color-mix(in srgb, ${db > 0 ? '#E93535' : '#1DD550'} ${Math.abs(db) / 12 * 100}%, #E9D51D)`;
+  $('eqCurve').style.opacity = eq.on ? 1 : .5;
+  $('eqCurve').innerHTML = eq.bands.map((_, i) => line(i * 20, 0, i * 20, 24, '#565569')).join('') +
+    eq.bands.slice(1).map((b, i) => line(i * 20, 12 - eq.bands[i] * .9, i * 20 + 20, 12 - b * .9, color((b + eq.bands[i]) / 2))).join('');
 }
 const saveEq = () => { clearTimeout(eqTimer); eqTimer = setTimeout(() => settingsPost({ eq_on: eq.on, eq_preamp: eq.preamp, eq_bands: eq.bands }), 120); };
 $('eqGrid').oninput = e => { const i = +e.target.dataset.eq; if (i < 0) eq.preamp = +e.target.value; else eq.bands[i] = +e.target.value; drawEq(); saveEq(); };

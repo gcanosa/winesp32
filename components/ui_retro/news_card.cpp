@@ -325,6 +325,7 @@ void story_open(int index)
     scrollbar(s_text);
     lv_obj_set_flex_flow(s_text, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_all(s_text, 8, 0);
+    lv_obj_set_style_pad_right(s_text, 12, 0);  // clear of the scrollbar
     lv_obj_set_style_pad_row(s_text, 6, 0);
     s_side = panel(scr, 315, 29, 160, 252, Bevel::Raised);
 

@@ -21,7 +21,8 @@ inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0
                           UNLIT = 0x2A2A40;
 // Window chrome (same as web/retro.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
 inline constexpr uint32_t EDGE = 0x06060A, BTN_HI = 0x7A7AA0, BTN_TOP = 0x4A4A66, BTN_BOT = 0x2A2A40, BTN_LO = 0x191926,
-                          BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xC8A850, GRIP_LO = 0x3A301C, LED_OFF = 0x0E3018;
+                          BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xCFB573, GRIP_LO = 0x4D3B13,
+                          LED_OFF = 0x0E3018;
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 
 // Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts. Each is a copy of the LVGL
@@ -44,6 +45,7 @@ void fill(lv_layer_t *layer, int x, int y, int w, int h, uint32_t color);  // ab
 lv_obj_t *canvas_obj(lv_obj_t *parent, int w, int h);  // bare object for custom drawing (LV_EVENT_DRAW_MAIN)
 lv_area_t coords(lv_event_t *e);                       // the drawing object's screen area
 uint32_t lerp(uint32_t a, uint32_t b, float t);        // 0xRRGGBB blend
+uint32_t band_color(float frac);                       // EQ slots and curve: green 0, yellow 0.5, red 1, a little muted
 void bevel(lv_obj_t *obj, Bevel b, int width = 1);  // pressed/checked raised objects draw sunken
 lv_obj_t *screen();                                 // a new chassis-colored screen
 lv_obj_t *window(lv_obj_t *parent);                 // the same, as a full-screen object inside parent
@@ -58,7 +60,7 @@ lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns t
 enum class Track : uint8_t { Fill, Level, Green, Seek };
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track::Fill);
 inline constexpr int VSLIDER_KNOB_H = 16;
-lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot filled from the bottom, steel knob
+lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot colored by the value, silver knob
 lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED; text may be null
 // Icons LVGL's symbol set lacks, from the same FontAwesome 5 (fonts/font_icons_14.c, tools/gen_fonts.sh).
 inline constexpr char ICON_HEART[] = "\xEF\x80\x84";  // U+F004
@@ -91,7 +93,7 @@ void confirm_remove_station(int index);  // ask() "Remove this station?" (long p
 lv_obj_t *form_row(lv_obj_t *parent, const char *name);
 void segmented(lv_obj_t *parent, std::initializer_list<const char *> options, int current, void (*on_pick)(int));
 void checkbox(lv_obj_t *parent, bool on, void (*changed)(bool));
-void scrollbar(lv_obj_t *obj);  // makes obj a touch-scrollable (vertical) area with a steel thumb, shown while it overflows
+void scrollbar(lv_obj_t *obj);  // makes obj a touch-scrollable (vertical) area with a fixed-size gold slider, shown while it overflows
 // Sunken playlist-style list: rows are buttons (focusable by the encoder), 22 px high.
 lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);

@@ -59,30 +59,32 @@ void apply()
     lv_obj_invalidate(s_curve);
 }
 
-// Response curve: the ten band gains joined by lines (green when on, dim when off), preamp as a dashed amber line.
+// Response curve straight on the metal: a grid line per band, the gains joined by lines colored like the slots (dim when
+// off), preamp as a dashed amber line.
 void draw_curve(lv_event_t *e)
 {
     lv_layer_t *L = lv_event_get_layer(e);
-    lv_area_t a;
-    lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
-    const int x0 = a.x1 + 6, W = lv_area_get_width(&a) - 12, mid = (a.y1 + a.y2) / 2, half = lv_area_get_height(&a) / 2 - 3;
+    const lv_area_t a = coords(e);
+    const int x0 = a.x1 + 6, W = lv_area_get_width(&a) - 12, mid = (a.y1 + a.y2) / 2, half = lv_area_get_height(&a) / 2 - 2;
+    const auto x_of = [&](int i) { return x0 + i * W / (app::EQ_BANDS - 1); };
     const auto y_of = [&](int db) { return mid - db * half / app::EQ_MAX_DB; };
-    fill(L, a.x1 + 2, mid, lv_area_get_width(&a) - 4, 1, UNLIT);
-    for (int i = 0; i < app::EQ_BANDS; i++) fill(L, x0 + i * W / (app::EQ_BANDS - 1), a.y1 + 2, 1, lv_area_get_height(&a) - 4, UNLIT);
+    for (int i = 0; i < app::EQ_BANDS; i++) fill(L, x_of(i), a.y1, 1, lv_area_get_height(&a), 0x565569);
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.width = 1;
-    d.color = rgb(AMBER);
-    d.dash_width = 2;
-    d.dash_gap = 2;
-    d.p1 = {lv_value_precise_t(a.x1 + 2), lv_value_precise_t(y_of(s_eq.preamp))};
-    d.p2 = {lv_value_precise_t(a.x2 - 2), lv_value_precise_t(y_of(s_eq.preamp))};
-    lv_draw_line(L, &d);
-    d.dash_width = d.dash_gap = 0;
-    d.color = rgb(s_eq.on ? GREEN : 0x3A6A48);
+    if (s_eq.preamp != 0) {
+        d.color = rgb(0x8A7020);
+        d.dash_width = d.dash_gap = 2;
+        d.p1 = {lv_value_precise_t(a.x1 + 2), lv_value_precise_t(y_of(s_eq.preamp))};
+        d.p2 = {lv_value_precise_t(a.x2 - 2), lv_value_precise_t(y_of(s_eq.preamp))};
+        lv_draw_line(L, &d);
+        d.dash_width = d.dash_gap = 0;
+    }
     for (int i = 0; i + 1 < app::EQ_BANDS; i++) {
-        d.p1 = {lv_value_precise_t(x0 + i * W / (app::EQ_BANDS - 1)), lv_value_precise_t(y_of(s_eq.bands[i]))};
-        d.p2 = {lv_value_precise_t(x0 + (i + 1) * W / (app::EQ_BANDS - 1)), lv_value_precise_t(y_of(s_eq.bands[i + 1]))};
+        const float level = 0.5f + float(s_eq.bands[i] + s_eq.bands[i + 1]) / (4 * app::EQ_MAX_DB);
+        d.color = rgb(lerp(band_color(level), CHASSIS, s_eq.on ? 0.0f : 0.5f));
+        d.p1 = {lv_value_precise_t(x_of(i)), lv_value_precise_t(y_of(s_eq.bands[i]))};
+        d.p2 = {lv_value_precise_t(x_of(i + 1)), lv_value_precise_t(y_of(s_eq.bands[i + 1]))};
         lv_draw_line(L, &d);
     }
 }
@@ -195,27 +197,9 @@ void open_presets()
     lv_group_focus_obj(first);
 }
 
-// A soft dark band behind a slider, as if the slot were cut into the plate: black fading in, then out (two gradients,
-// LVGL here allows two stops each).
-void slot_shadow(lv_obj_t *parent, int center, int y, int h)
+lv_obj_t *small(lv_obj_t *parent, const char *text, int x, int y, int w, lv_text_align_t align, uint32_t color = LABEL)
 {
-    static lv_grad_dsc_t in, out;
-    in.dir = out.dir = LV_GRAD_DIR_HOR;
-    in.stops_count = out.stops_count = 2;
-    in.stops[0] = {rgb(0x000000), 0, 0};
-    in.stops[1] = {rgb(0x000000), 70, 255};
-    out.stops[0] = {rgb(0x000000), 70, 0};
-    out.stops[1] = {rgb(0x000000), 0, 255};
-    for (int side = 0; side < 2; side++) {
-        lv_obj_t *o = box(parent, center - 17 + side * 17, y, 17, h);
-        lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
-        lv_obj_set_style_bg_grad(o, side ? &out : &in, 0);
-    }
-}
-
-lv_obj_t *small(lv_obj_t *parent, const char *text, int x, int y, int w, lv_text_align_t align)
-{
-    lv_obj_t *l = label(parent, text, LABEL, FONT_MONO);
+    lv_obj_t *l = label(parent, text, color, FONT_MONO);
     lv_obj_set_width(l, w);
     lv_obj_set_style_text_align(l, align, 0);
     lv_obj_set_pos(l, x, y);
@@ -239,14 +223,15 @@ lv_obj_t *eq_open()
         apply();
     }, LV_EVENT_VALUE_CHANGED, nullptr);
     lv_group_set_default(nullptr);
-    s_curve = panel(scr, 63, 29, 318, 22, Bevel::Sunken);
-    lv_obj_add_event_cb(s_curve, draw_curve, LV_EVENT_DRAW_MAIN_END, nullptr);
+    s_curve = canvas_obj(scr, 300, 23);
+    lv_obj_set_pos(s_curve, 72, 29);
+    lv_obj_add_event_cb(s_curve, draw_curve, LV_EVENT_DRAW_MAIN, nullptr);
     lv_group_set_default(s_group);
     s_preset_btn = button(scr, "PRESETS " LV_SYMBOL_DOWN, 88, 20, FONT_SMALL);
     lv_obj_set_pos(s_preset_btn, 387, 30);
     lv_obj_add_event_cb(s_preset_btn, [](lv_event_t *) { defer(open_presets); }, LV_EVENT_CLICKED, nullptr);
 
-    // Slider panel: preamp, dB scale, ten bands. Columns 36 px apart, dashed guides at +12, 0 and -12 dB behind them.
+    // Slider panel: preamp, dB scale, ten bands. Columns 36 px apart, a short dash between them at +12, 0 and -12 dB.
     lv_obj_t *body = panel(scr, 5, 56, 470, 224, Bevel::Raised);
     lv_obj_set_style_bg_opa(body, LV_OPA_TRANSP, 0);  // the metal shows through, framed by the bevel
     lv_obj_t *guides = canvas_obj(body, 466, SLIDER_H);
@@ -254,10 +239,12 @@ lv_obj_t *eq_open()
     lv_obj_add_event_cb(guides, [](lv_event_t *e) {
         const lv_area_t a = coords(e);
         for (const int y : {level_y(app::EQ_MAX_DB), level_y(0), level_y(-app::EQ_MAX_DB)})
-            for (int x = a.x1 + 6; x < a.x2 - 4; x += 6)
-                if (x < a.x1 + 44 || x > a.x1 + 96) fill(lv_event_get_layer(e), x, a.y1 + y, 3, 1, BEV_HI);  // not under the dB labels
+            for (int i = -2; i <= app::EQ_BANDS; i++) {  // -2, -1: either side of the preamp
+                const int x = a.x1 + (i == -2 ? 8 : i == -1 ? 40 : 95 + i * 36), w = i < 0 ? 8 : 10;
+                fill(lv_event_get_layer(e), x, a.y1 + y - 1, w, 1, 0x9E9EAC);
+                fill(lv_event_get_layer(e), x, a.y1 + y, w, 1, 0x737389);
+            }
     }, LV_EVENT_DRAW_MAIN, nullptr);
-    for (int i = 0; i <= PREAMP; i++) slot_shadow(body, i == PREAMP ? 28 : 118 + i * 36, 6, SLIDER_H + 8);
     for (int i = 0; i <= PREAMP; i++) {
         const int center = i == PREAMP ? 28 : 118 + i * 36;
         lv_obj_t *s = s_sliders[i] = vslider(body, SLIDER_H, -app::EQ_MAX_DB, app::EQ_MAX_DB);
@@ -274,16 +261,9 @@ lv_obj_t *eq_open()
         small(body, i == PREAMP ? "PRE" : FREQ_LABELS[i], center - 22, 10 + SLIDER_H + 9, 44, LV_TEXT_ALIGN_CENTER);
     }
     lv_group_set_default(nullptr);
-    small(body, "+12 dB", 46, 10 + level_y(app::EQ_MAX_DB) - 4, 44, LV_TEXT_ALIGN_RIGHT);
-    small(body, "+0 dB", 46, 10 + level_y(0) - 4, 44, LV_TEXT_ALIGN_RIGHT);
-    small(body, "-12 dB", 46, 10 + level_y(-app::EQ_MAX_DB) - 4, 44, LV_TEXT_ALIGN_RIGHT);
-    lv_obj_t *sep = box(body, 94, 8, 2, SLIDER_H + 4);  // engraved divider: dark line, light line
-    lv_obj_add_event_cb(sep, [](lv_event_t *e) {
-        lv_area_t a;
-        lv_obj_get_coords(lv_event_get_current_target_obj(e), &a);
-        fill(lv_event_get_layer(e), a.x1, a.y1, 1, lv_area_get_height(&a), BEV_LO);
-        fill(lv_event_get_layer(e), a.x1 + 1, a.y1, 1, lv_area_get_height(&a), BEV_HI);
-    }, LV_EVENT_DRAW_MAIN, nullptr);
+    small(body, "+12db", 50, 10 + level_y(app::EQ_MAX_DB) - 4, 42, LV_TEXT_ALIGN_CENTER, 0xD1A60D);
+    small(body, "+0db", 50, 10 + level_y(0) - 4, 42, LV_TEXT_ALIGN_CENTER, 0xD1A60D);
+    small(body, "-12db", 50, 10 + level_y(-app::EQ_MAX_DB) - 4, 42, LV_TEXT_ALIGN_CENTER, 0xD1A60D);
 
     lv_group_set_default(s_group);
     lv_obj_t *back_btn = button(scr, LV_SYMBOL_LEFT " Player", 80, 26, FONT_SMALL);

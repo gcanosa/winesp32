@@ -61,10 +61,11 @@
   .list.news a { color: var(--green); text-decoration: none; font-size: 12px; }
   .list.news a:hover { color: #FFFFFF; text-decoration: underline; }
   .list.news .sum { color: var(--label); opacity: .75; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .eqgrid { display: flex; align-items: flex-end; gap: 0; padding: 6px 4px 0; }
+  .eqgrid { --eqh: 130px; display: flex; align-items: flex-end; gap: 0; padding: 6px 4px 0; }
   .eqgrid .col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; }
-  .eqgrid .col.pre { flex: 1.3; border-right: 1px solid var(--bev-lo); box-shadow: 1px 0 0 var(--bev-hi); margin-right: 6px; }
-  .eqgrid input { height: 130px; }
+  .eqgrid .eqscale { flex: 0 0 44px; height: var(--eqh); align-self: flex-start; display: flex; flex-direction: column; justify-content: space-between; align-items: center; padding: 3px 0; margin-right: 14px; }
+  #eqCurve { flex: 1 1 60px; min-width: 0; max-width: 300px; height: 24px; }
+  .eqgrid input { height: var(--eqh); }
   .eqgrid span { font: bold 9px var(--mono); }
   body[data-role=user] .admin { display: none !important; }
   body[data-role=user] #stTable input { pointer-events: none; }  /* the list is the admin's to edit */
@@ -103,9 +104,11 @@
     .time { font-size: 34px; }
     .marquee { height: 26px; line-height: 24px; font-size: 14px; }
     input[type=range].wa-range { height: 16px; }
-    input[type=range].eq-range { width: 14px; height: 150px; }
+    input[type=range].eq-range { width: 14px; }
+    .eqgrid { --eqh: 150px; }
+    #eqCurve { display: none; }
     .eqgrid span { font-size: 8px; }
-    .eqgrid .col.pre { margin-right: 3px; }
+    .eqgrid .eqscale { flex-basis: 30px; margin-right: 6px; }
     .wx { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
     .titlebar #verMini { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }  /* LOG OUT stays on screen */
     /* station and playlist editors: no room for columns, so each row stacks: number + name, address, the rest */
@@ -168,7 +171,7 @@
     </div>
     <div class="raised box" id="eqBox">
       <div class="rowf"><b class="label">EQUALIZER</b><button class="btn" id="eqOn"><span class="led"></span>ON</button>
-        <span class="grow"></span><select id="eqPreset"><option value="">Presets...</option></select><button class="btn" id="eqFlat">Flat</button>
+        <span class="grow"></span><svg id="eqCurve" viewBox="0 0 180 24" preserveAspectRatio="none"></svg><span class="grow"></span><select id="eqPreset"><option value="">Presets...</option></select><button class="btn" id="eqFlat">Flat</button>
         <button class="btn" id="eqSave">Save...</button><button class="btn" id="eqDel" hidden>Delete</button></div>
       <div class="eqgrid" id="eqGrid"></div>
     </div>
