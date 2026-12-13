@@ -623,18 +623,20 @@ void gold_knob(lv_layer_t *L, int x, int y, int w, int h)
 }
 
 // Lit tracks: the whole slot glows in one color (Level: green -> yellow -> red with the value), ridged knob. Seek:
-// an empty groove with a gold knob, no knob while disabled (nothing to seek).
+// an empty groove with a gold knob. Balance: green in the middle -> red at either end, with a center mark. Seek and
+// Balance are an empty groove without a knob while disabled.
 void draw_tinted(lv_event_t *e, lv_obj_t *o, Track t)
 {
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
     sunken_slot(L, a);
+    if ((t == Track::Seek || t == Track::Balance) && lv_obj_has_state(o, LV_STATE_DISABLED)) return;
     if (t != Track::Seek) {
-        const uint32_t c = t == Track::Level ? spectrum_color(slider_frac(o)) : SPEC_LO;
+        const float frac = slider_frac(o);
+        const uint32_t c = t == Track::Level ? spectrum_color(frac) : t == Track::Balance ? spectrum_color(std::abs(frac - 0.5f) * 2) : SPEC_LO;
         grad_rect(L, a.x1 + 1, a.y1 + 1, W - 2, H - 2, lerp(c, WHITE, 0.3f), lerp(c, 0x000000, 0.4f));
-    } else if (lv_obj_has_state(o, LV_STATE_DISABLED)) {
-        return;
+        if (t == Track::Balance) fill(L, a.x1 + W / 2 - 1, a.y1 + 1, 2, H - 2, EDGE);
     }
     const int kw = t == Track::Seek ? 30 : 22, kh = H + 4;
     const int kx = a.x1 + int(slider_frac(o) * (W - kw) + 0.5f);

@@ -443,6 +443,9 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(a, "duration_ms", st.duration_ms);
     cJSON_AddBoolToObject(a, "seekable", st.seekable);
     cJSON_AddNumberToObject(a, "volume", audio::volume());
+    const settings::Settings conf = settings::get();
+    cJSON_AddNumberToObject(a, "balance", conf.balance);
+    cJSON_AddBoolToObject(a, "external", conf.audio_output == app::AudioOutput::ExternalI2S);  // two speakers: the balance works
     cJSON *n = cJSON_AddObjectToObject(j.get(), "now");
     cJSON_AddStringToObject(n, "mode", now.mode == media::Mode::Radio ? "radio" : now.mode == media::Mode::Music ? "music" : "podcast");
     cJSON_AddNumberToObject(n, "station", now.station);
@@ -978,6 +981,7 @@ esp_err_t post_settings(httpd_req_t *req)
     });
     if (next.brightness != before.brightness) bsp::set_brightness(next.brightness);
     if (next.volume != before.volume) audio::set_volume(next.volume);
+    if (next.balance != before.balance) audio::set_balance(next.balance);
     if (next.eq != before.eq) audio::set_eq(next.eq);
     if (next.home_auto_ip && !before.home_auto_ip) weather::locate_home();
     if (next.fahrenheit != before.fahrenheit || next.weather_refresh_min != before.weather_refresh_min) weather::refresh();

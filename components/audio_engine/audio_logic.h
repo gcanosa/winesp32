@@ -158,6 +158,14 @@ inline int32_t volume_gain_q15(int percent)
     return int32_t(percent) * percent * 32768 / 10000;
 }
 
+// Balance: -100 (left only) .. 100 (right only) -> one channel's gain, 0..1 (0 = left, 1 = right). It only turns the far
+// side down, on the volume's curve, so the center changes nothing and nothing can clip.
+inline float balance_gain(int balance, int channel)
+{
+    const int cut = channel == 0 ? balance : -balance;
+    return cut > 0 ? volume_gain_q15(100 - cut) / 32768.f : 1.f;
+}
+
 // Alarm sounds, synthesized one sample at a time. Classic: four 2 kHz pips a second (the digital clock). Chime: a
 // two-note bell every 2.5 s. Buzzer: a 440 Hz square wave, half a second on, half off. None: silence.
 // Runs in the audio task next to the decoder, so next() is table lookups, integer phases and one multiply for the

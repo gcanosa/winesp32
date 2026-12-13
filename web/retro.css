@@ -165,6 +165,9 @@ input[type=range].wa-range.lit {
   background: linear-gradient(color-mix(in srgb, var(--c) 70%, #fff), color-mix(in srgb, var(--c) 60%, #000));
 }
 input[type=range].wa-range.lit.green { --c: var(--spec-lo); }
+input[type=range].wa-range.lit:disabled { background: var(--lcd); cursor: default; }
+input[type=range].wa-range.lit:disabled::-webkit-slider-thumb { visibility: hidden; }
+input[type=range].wa-range.lit:disabled::-moz-range-thumb { visibility: hidden; }
 input[type=range].wa-range.lit::-webkit-slider-thumb {
   width: 22px;
   background: linear-gradient(90deg, transparent 5px, var(--edge) 5px 6px, var(--btn-hi) 6px 7px, transparent 7px 9px, var(--edge) 9px 10px,

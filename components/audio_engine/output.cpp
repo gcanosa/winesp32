@@ -177,6 +177,8 @@ void write(const int16_t *stereo, size_t frames)
     i2s_channel_write(s_tx, stereo, frames * 4, &written, portMAX_DELAY);
 }
 
+bool stereo() { return s_tx && s_output == app::AudioOutput::ExternalI2S; }
+
 void idle()
 {
     if (s_amp_on) set_amp(false);  // auto_clear keeps the DMA playing zeros

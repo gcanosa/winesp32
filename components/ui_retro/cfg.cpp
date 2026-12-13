@@ -59,6 +59,31 @@ void range(lv_obj_t *parent, int min, int max, int value, void (*changed)(int))
     }, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void *>(changed));
 }
 
+// Left / right, in steps of 5 % so one knob click is heard. Greyed out on the onboard speaker, which is mono.
+void balance_row(const settings::Settings &s)
+{
+    constexpr int STEP = 5;
+    static const auto show = [](lv_obj_t *l, int v) {
+        if (v == 0) lv_label_set_text(l, "C");
+        else lv_label_set_text_fmt(l, "%c%d", v < 0 ? 'L' : 'R', std::abs(v));
+    };
+    lv_obj_t *r = row("BALANCE");
+    lv_obj_t *sl = slider(r, 200, -100 / STEP, 100 / STEP, Track::Balance);
+    lv_slider_set_value(sl, s.balance / STEP, LV_ANIM_OFF);
+    show(pill(r, nullptr), s.balance);
+    if (s.audio_output != app::AudioOutput::ExternalI2S) {
+        lv_obj_set_state(sl, LV_STATE_DISABLED, true);
+        label(r, "needs EXT I2S", LABEL, FONT_SMALL);
+        return;
+    }
+    lv_obj_add_event_cb(sl, [](lv_event_t *e) {
+        lv_obj_t *s = lv_event_get_target_obj(e);
+        const int v = lv_slider_get_value(s) * STEP;
+        show(lv_obj_get_child(lv_obj_get_sibling(s, 1), 0), v);
+        audio::set_balance(v);
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+}
+
 template <typename F> void set(F change) { settings::update(change); }
 
 // The board's own AP, readable from across the desk: a Wi-Fi QR code to join with a phone camera, and the name,
@@ -152,7 +177,10 @@ void tab_wifi(const settings::Settings &)
 void tab_audio(const settings::Settings &s)
 {
     seg(row("OUTPUT"), {"ONBOARD", "EXT I2S"}, int(s.audio_output),
-        [](int i) { set([i](settings::Settings &s) { s.audio_output = app::AudioOutput(i); }); });
+        [](int i) {
+            set([i](settings::Settings &s) { s.audio_output = app::AudioOutput(i); });
+            defer([] { show_tab(AUDIO); });  // BALANCE works on one of them only
+        });
     seg(row("CHANNELS"), {"STEREO", "MONO"}, int(s.channel_mode),
         [](int i) { set([i](settings::Settings &s) { s.channel_mode = app::ChannelMode(i); }); });
     label(row(""), "Output and channels apply from the next play", LABEL, FONT_SMALL);
@@ -163,6 +191,7 @@ void tab_audio(const settings::Settings &s)
         [](int i) { set([i](settings::Settings &s) { s.ring_buffer_kb = 256 << i; }); });
     label(ring, "after reboot", LABEL, FONT_SMALL);
     range(row("VOLUME"), 0, app::MAX_VOLUME, audio::volume(), [](int v) { audio::set_volume(v); });
+    balance_row(s);
 }
 
 // All the screensaver settings, under the brightness: when, which, and the Weather / Tour step.

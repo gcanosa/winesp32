@@ -57,7 +57,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, int w, int h, const lv_font
 lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns the (green) value label
 // Fill: green fill up to the knob. Level: the whole track lit, green -> red with the value (volume). Green: lit green.
 // Seek: empty groove, gold knob, hidden while disabled.
-enum class Track : uint8_t { Fill, Level, Green, Seek };
+enum class Track : uint8_t { Fill, Level, Green, Seek, Balance };
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track::Fill);
 inline constexpr int VSLIDER_KNOB_H = 16;
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot colored by the value, silver knob

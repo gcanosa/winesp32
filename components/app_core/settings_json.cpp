@@ -64,6 +64,7 @@ std::string to_json(const Settings &s)
     Json root(cJSON_CreateObject(), cJSON_Delete);
     cJSON *r = root.get();
     cJSON_AddNumberToObject(r, "volume", s.volume);
+    cJSON_AddNumberToObject(r, "balance", s.balance);
     cJSON_AddStringToObject(r, "audio_output", OUTPUT_NAMES[int(s.audio_output)]);
     cJSON_AddStringToObject(r, "channel_mode", CHANNEL_NAMES[int(s.channel_mode)]);
     cJSON_AddNumberToObject(r, "ring_buffer_kb", s.ring_buffer_kb);
@@ -158,6 +159,7 @@ Settings from_json(const char *json)
 
     Settings s;
     s.volume = get_int(r, "volume", d.volume, 0, app::MAX_VOLUME);
+    s.balance = get_int(r, "balance", d.balance, -100, 100);
     s.audio_output = get_enum(r, "audio_output", d.audio_output, OUTPUT_NAMES);
     s.channel_mode = get_enum(r, "channel_mode", d.channel_mode, CHANNEL_NAMES);
     s.ring_buffer_kb = get_int(r, "ring_buffer_kb", d.ring_buffer_kb, 256, 1024);

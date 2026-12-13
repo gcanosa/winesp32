@@ -18,6 +18,7 @@ int main()
 
     Settings s;
     s.volume = 33;
+    s.balance = -35;
     s.fahrenheit = true;
     s.audio_output = app::AudioOutput::ExternalI2S;
     s.encoder_dial = EncoderDial::Station;
@@ -65,6 +66,7 @@ int main()
     assert(n.news_refresh_min == 15 && n.news_max_items == 50 && n.news_mark_new == d.news_mark_new);
     assert(int(n.news_feeds.size()) == app::NEWS_MAX_FEEDS && n.news_feeds[0].url == "u1");
 
+    assert(from_json(R"({"balance": -900})").balance == -100 && from_json(R"({"balance": 101})").balance == 100);
     const Settings e = from_json(R"({"eq_on": true, "eq_preamp": 40, "eq_bands": [20, -20, "x", 4]})");
     assert(e.eq.on && e.eq.preamp == 12 && e.eq.bands[0] == 12 && e.eq.bands[1] == -12 && e.eq.bands[2] == 0);
     assert(e.eq.bands[3] == 4 && e.eq.bands[9] == 0);

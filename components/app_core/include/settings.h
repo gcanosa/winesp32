@@ -61,6 +61,7 @@ struct EqCustom {  // a preset the user saved
 struct Settings {
     // audio
     int volume = app::DEFAULT_VOLUME;
+    int balance = 0;  // -100 (left only) .. 100 (right only), 0 = both; heard on the external output, the onboard speaker is mono
     app::AudioOutput audio_output = app::DEFAULT_AUDIO_OUTPUT;
     app::ChannelMode channel_mode = app::DEFAULT_CHANNEL_MODE;
     int ring_buffer_kb = int(app::STREAM_RING_BYTES / 1024);

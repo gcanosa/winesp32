@@ -68,6 +68,7 @@ std::atomic<uint32_t> s_bitrate;          // bits/s from the decoder, for byte-o
 std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitrate (0 = none)
 std::atomic<bool> s_paused;
 std::atomic<int> s_volume;
+std::atomic<int> s_balance;
 std::atomic<float> s_fade{1.f};
 // farewell(): set before s_farewell, not changed after.
 struct {
@@ -89,6 +90,7 @@ struct {
     uint32_t started = 0;  // s_alarm_at it was started for
     float duck = 1;        // music gain under the tone, gliding
     float fade = 1;        // set_fade(), gliding
+    float side[2] = {1, 1};  // balance, left and right, gliding
     uint32_t bye = 0;      // frames since farewell()
 } s_mix;
 
@@ -670,6 +672,9 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
         s_mix.started = at;
     }
     const float fade_to = s_fade, fade_step = 1.f / rate;  // a full swing takes a second: no steps in a slow fade
+    // An alarm plays on both sides whatever the balance.
+    const int balance = alarm == ALARM_OFF && output::stereo() ? int(s_balance) : 0;
+    const float side_to[2] = {balance_gain(balance, 0), balance_gain(balance, 1)}, side_step = 20.f / rate;  // 50 ms: no clicks
     const float tone_gain = loud * 32767;
     const bool bye = s_farewell;
     const float bye_gain = vol ? volume_gain_q15(std::max(vol, app::OFF_CHIME_MIN_VOLUME)) / 32768.f : 0;  // muted stays muted
@@ -688,7 +693,10 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
                 add += (s_bye.pcm[k] + (s_bye.pcm[k + 1] - s_bye.pcm[k]) * (at - k)) * bye_gain;
             }
         }
-        for (int c = 0; c < 2; c++) stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g + add, -32768.f, 32767.f));
+        for (int c = 0; c < 2; c++) {
+            s_mix.side[c] += std::clamp(side_to[c] - s_mix.side[c], -side_step, side_step);
+            stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g * s_mix.side[c] + add, -32768.f, 32767.f));
+        }
     }
 }
 
@@ -995,6 +1003,7 @@ esp_err_t init()
 {
     const settings::Settings conf = settings::get();
     s_volume = conf.volume;
+    s_balance = conf.balance;
     s_eq = conf.eq;
     s_ring_size = size_t(conf.ring_buffer_kb) * 1024;  // ponytail: size fixed at boot; a change applies after reboot
     s_ring = xStreamBufferCreateWithCaps(s_ring_size, 1, MALLOC_CAP_SPIRAM);
@@ -1057,6 +1066,14 @@ void set_volume(int percent)
 }
 
 int volume() { return s_volume; }
+
+void set_balance(int balance)
+{
+    balance = std::clamp(balance, -100, 100);
+    s_balance = balance;
+    settings::update([balance](settings::Settings &s) { s.balance = balance; });
+}
+
 void set_fade(float gain) { s_fade = std::clamp(gain, 0.f, 1.f); }
 
 void set_eq(const settings::Eq &e)

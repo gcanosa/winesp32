@@ -36,7 +36,7 @@ const LANG = {
   es: {
     'Player': 'Reproductor', 'Stations': 'Emisoras', 'Weather': 'Clima', 'News': 'Noticias', 'System': 'Sistema',
     'STOPPED': 'PARADO', 'CONNECTING': 'CONECTANDO', 'BUFFERING': 'CARGANDO', 'PLAYING': 'SONANDO', 'PAUSED': 'PAUSA',
-    'RECONNECTING': 'RECONEXIÓN', 'OFFLINE': 'SIN RED', 'STEREO': 'ESTÉREO', 'BUFFER': 'BÚFER', 'VOLUME': 'VOLUMEN',
+    'RECONNECTING': 'RECONEXIÓN', 'OFFLINE': 'SIN RED', 'STEREO': 'ESTÉREO', 'BUFFER': 'BÚFER', 'VOLUME': 'VOLUMEN', 'needs the external stereo output': 'requiere la salida estéreo externa', 'Double click: center': 'Doble clic: centro',
     'PLAY URL': 'URL', 'Play': 'Reproducir', 'EQUALIZER': 'ECUALIZADOR', 'Presets...': 'Presets...', 'Flat': 'Plano', 'Save...': 'Guardar...', 'Preset name': 'Nombre del preset',
     'Only 8 custom presets: delete one first.': 'Solo 8 presets propios: borra uno primero.',
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
@@ -168,6 +168,18 @@ $('vol').oninput = e => {
   clearTimeout(volTimer);
   volTimer = setTimeout(() => player({ cmd: 'volume', value: +e.target.value }), 150);
 };
+// Balance: -100 left .. 100 right. The color follows how far off center it is.
+let balTimer;
+const drawBal = v => {
+  $('bal').value = v; $('bal').style.setProperty('--p', Math.abs(v) + '%');
+  $('balv').textContent = v ? (v < 0 ? 'L' : 'R') + Math.abs(v) : 'C';
+};
+$('bal').oninput = e => {
+  drawBal(+e.target.value);
+  clearTimeout(balTimer);
+  balTimer = setTimeout(() => { balTimer = 0; settingsPost({ balance: +$('bal').value }); }, 150);
+};
+$('bal').ondblclick = e => { e.target.value = 0; e.target.oninput(e); };
 $('time').onclick = () => { showLeft = !showLeft; localStorage.setItem('timeLeft', showLeft ? '1' : '0'); poll(); };
 $('playUrlBtn').onclick = () => $('playUrl').value && player({ cmd: 'url', url: $('playUrl').value.trim() });
 
@@ -257,6 +269,8 @@ async function poll() {
   if (document.activeElement !== $('vol')) {
     $('vol').value = a.volume; $('vol').style.setProperty('--p', a.volume + '%'); $('volv').textContent = a.volume;
   }
+  if (document.activeElement !== $('bal') && !balTimer) drawBal(a.balance || 0);
+  $('bal').disabled = !a.external; $('balNote').hidden = a.external; $('bal').title = t(a.external ? 'Double click: center' : 'needs the external stereo output');  // the onboard speaker is mono
   $('wifiMini').textContent = w.state === 'connected' ? `WIFI ${w.rssi}dBm` : t(w.state.toUpperCase());
   $('verMini').textContent = s.version;
   $('wSsid').textContent = w.ssid || '-'; $('wIp').textContent = w.ip || '-'; $('wRssi').textContent = w.state === 'connected' ? w.rssi + ' dBm' : w.state;

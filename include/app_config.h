@@ -270,7 +270,7 @@ inline constexpr int WEB_SESSIONS = 8;                 // logged-in browsers; th
 inline constexpr int WEB_LOGIN_FAIL_DELAY_MS = 1000;   // slows password guessing
 inline constexpr size_t WEB_PASSWORD_MIN = 4;
 // What the "user" role may change through POST /api/settings (EQ, units, refresh, clock look, alarms).
-inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "eq_on", "eq_preamp", "eq_bands", "eq_presets", "fahrenheit",
+inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "balance", "eq_on", "eq_preamp", "eq_bands", "eq_presets", "fahrenheit",
                                                     "weather_refresh_min", "home_auto_ip", "news_refresh_min",
                                                     "news_max_items", "news_mark_new", "clock_skin", "clock_24h", "alarms"};
 // Internet update (Web Console > System): the latest GitHub release, built clean by .github/workflows/release.yml.

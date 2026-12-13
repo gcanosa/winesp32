@@ -184,6 +184,10 @@ static void test_spectrum()
 
     assert(volume_gain_q15(0) == 0 && volume_gain_q15(100) == 32768 && volume_gain_q15(50) == 8192);
     assert(volume_gain_q15(150) == 32768);
+    assert(balance_gain(0, 0) == 1 && balance_gain(0, 1) == 1);
+    assert(balance_gain(-100, 0) == 1 && balance_gain(-100, 1) == 0);  // left only
+    assert(balance_gain(100, 0) == 0 && balance_gain(100, 1) == 1);    // right only
+    assert(balance_gain(50, 0) == 0.25f && balance_gain(50, 1) == 1);
 }
 
 void test_hls()

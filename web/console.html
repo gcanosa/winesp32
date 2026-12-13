@@ -25,6 +25,9 @@
   .rowf { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
   .rowf > .k { width: 120px; flex: none; }
   .grow { flex: 1; min-width: 80px; }
+  #vol { flex-grow: 2; }  /* volume and balance share a line, 2:1 */
+  #volv, #balv { min-width: 38px; justify-content: center; }  /* the sliders don't move as the numbers change */
+  @media (min-width: 641px) { #balK { width: auto; margin-left: 14px; } #balNote { display: none; } }  /* there the groove's tooltip says it */
   input[type=text], input[type=password], input[type=url], select {
     height: 20px; padding: 0 4px; color: var(--green); background: var(--lcd); font: 11px var(--font);
     border: 1px solid; border-color: var(--bev-lo) var(--bev-hi) var(--bev-hi) var(--bev-lo); outline: none;
@@ -164,8 +167,9 @@
         <button class="btn seek" data-skip="-15">&lt;&lt;15</button><button class="btn seek" data-skip="30">30&gt;&gt;</button>
         <button class="btn" id="fav" data-cmd="favorite">FAV &#9733;</button><span class="grow"></span><span class="pill amber" id="mode">RADIO</span>
       </div>
-      <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range lit grow" id="vol" min="0" max="100">
-        <span class="pill" id="volv">0</span></div>
+      <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range lit grow" id="vol" min="0" max="100"><span class="pill" id="volv">0</span>
+        <span class="k" id="balK">BALANCE</span><span class="label">L</span><input type="range" class="wa-range lit grow" id="bal" min="-100" max="100" step="5" title="Double click: center"><span class="label">R</span><span class="pill" id="balv">C</span>
+        <span class="muted" id="balNote" hidden>needs the external stereo output</span></div>
       <div class="rowf"><span class="k">PLAY URL</span><input type="url" id="playUrl" class="grow" placeholder="http://... (.mp3 .aac .m3u .pls .m3u8)">
         <button class="btn" id="playUrlBtn">Play</button></div>
     </div>

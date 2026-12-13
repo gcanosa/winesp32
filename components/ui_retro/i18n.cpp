@@ -104,6 +104,7 @@ constexpr Pair ES[] = {
     {"OUTPUT", "SALIDA"},
     {"CHANNELS", "CANALES"},
     {"Output and channels apply from the next play", "Salida y canales se aplican al volver a reproducir"},
+    {"needs EXT I2S", "requiere EXT I2S"},
     {"ENCODER DIAL", "PERILLA"},
     {"VOLUME", "VOLUMEN"},
     {"STATION", "EMISORA"},
