@@ -57,6 +57,9 @@ void test_cover()
     assert(webp_original_url("https://x.org/files/webp_a_1/b.jpg").empty() && webp_original_url("https://x.org/l.png").empty());
     assert(favicon_url("https://theranchradio.org/favicon.ico") == std::string(app::FAVICON_URL) + "theranchradio.org&sz=128");
     assert(favicon_url("http://radio.example.es:8000/x?y") == std::string(app::FAVICON_URL) + "radio.example.es&sz=128");
+    assert(favicon_url("https://upload.wikimedia.org/a.png").empty() && favicon_url("https://i.ibb.co/a.png").empty() && !favicon_url("https://notimgur.com/a.png").empty());
+    assert(webp_original_url("https://upload.wikimedia.org/w/fr/thumb/d/d5/F.svg/1024px-F.svg.png") == "https://upload.wikimedia.org/w/fr/thumb/d/d5/F.svg/250px-F.svg.png");
+    assert(webp_original_url("https://upload.wikimedia.org/w/thumb/d/F.svg/F.png").empty());
     assert(favicon_url("").empty() && favicon_url("https://localhost/a.png").empty());
     {
         const std::string big = "https://theranchradio.org/images/Ranch%20website%20logo.png";

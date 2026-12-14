@@ -108,7 +108,8 @@ std::string cover_sized(std::string_view url, int px);  // iTunes and Deezer art
 std::string clean_logo(std::string url);
 // A logo that came as WebP (not decoded here): the same size as a baseline JPEG, ".../files/webp_185_185/uploads/x.jpeg"
 // -> ".../files/image_185_185/uploads/x.jpeg" (rockfm.fm's CMS; its full-size original is a 1080 px progressive JPEG,
-// too big to decode while playing); "" when the URL has no such part.
+// too big to decode while playing). Or a Wikimedia thumbnail at 250 px: it answers 400 to sizes it doesn't list, like
+// 1024 px. "" for any other URL.
 std::string webp_original_url(std::string_view url);  // a logo URL as kept in the list: http(s), no spaces, at most app::LOGO_URL_MAX, else ""
 // The site's icon from a favicon service (by the logo URL's host), 128 px when it has one: a last try when a logo URL
 // is broken or not a picture (favicon.ico links that answer 404 or a web page). "" without a host.

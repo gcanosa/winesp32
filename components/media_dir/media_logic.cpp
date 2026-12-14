@@ -39,6 +39,11 @@ std::string clean_logo(std::string url)
 
 std::string webp_original_url(std::string_view url)
 {
+    if (url.find("://upload.wikimedia.org/") != std::string_view::npos && url.find("/thumb/") != std::string_view::npos) {
+        const size_t slash = url.rfind('/'), px = url.find("px-", slash);  // ".../1024px-Logo.svg.png"
+        if (px == std::string_view::npos || px == slash + 1 || url.substr(slash + 1, px - slash - 1).find_first_not_of("0123456789") != std::string_view::npos) return "";
+        return std::string(url.substr(0, slash + 1)) + "250" + std::string(url.substr(px));
+    }
     const size_t at = url.find("/files/webp_");
     if (at == std::string_view::npos) return "";
     size_t i = at + 12;  // past "/files/webp_": digits "_" digits "/"
@@ -70,6 +75,9 @@ std::string favicon_url(std::string_view url)
     const size_t end = logo_url.find_first_of("/?#:", at);
     const std::string_view host = logo_url.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at);
     if (host.find('.') == std::string_view::npos) return "";
+    for (const std::string_view shared : {"wikimedia.org", "ibb.co", "imgur.com", "postimg.cc", "gstatic.com", "wixstatic.com", "ui-avatars.com",
+                                          "tunein.com", "mytuner.mobi", "onlineradiobox.com"})
+        if (host == shared || (host.ends_with(shared) && host[host.size() - shared.size() - 1] == '.')) return "";  // hosts anyone's pictures: its icon isn't the station's
     return std::string(app::FAVICON_URL) + std::string(host) + "&sz=128";
 }
 
