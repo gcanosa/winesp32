@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -94,6 +95,10 @@ struct {
     uint32_t bye = 0;      // frames since farewell()
 } s_mix;
 
+// HLS titles wait until their segment is heard: {bytes put in the ring before it, title}. Applied by status().
+std::deque<std::pair<uint32_t, std::string>> s_hls_titles;  // under s_mutex
+std::atomic<uint32_t> s_hls_sent;                          // bytes put in the ring this session (wraps)
+
 template <typename F> void edit_status(F f)
 {
     std::lock_guard lock(s_mutex);
@@ -133,7 +138,10 @@ void reset_pipeline()
     const uint32_t next = s_session + 1;
     s_session = next;
     for (int i = 0; i < 200 && s_audio_ack != next; i++) vTaskDelay(pdMS_TO_TICKS(5));
+    std::lock_guard lock(s_mutex);  // status() compares these
     xStreamBufferReset(s_ring);  // safe: the audio task is no longer reading
+    s_hls_titles.clear();
+    s_hls_sent = 0;
 }
 
 struct Headers {
@@ -360,7 +368,10 @@ bool feed_segment(std::string url, int bitrate_kbps, int prebuffer_ms, bool &sta
     for (bool first = true; !s_has_request && (n = esp_http_client_read(c, reinterpret_cast<char *>(buf), BUF)) > 0; first = false) {
         // Packed audio segments start with an ID3 timestamp tag; keep it out of the AAC/MP3 decoder.
         int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_run(buf, size_t(n)), size_t(n))) : 0;
-        while (sent < n && !s_has_request) sent += int(xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100)));
+        while (sent < n && !s_has_request) {
+            const size_t k = xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100));
+            sent += int(k), s_hls_sent += uint32_t(k);
+        }
     }
     const bool complete = n == 0 && esp_http_client_is_complete_data_received(c);
     hls_done(complete);
@@ -387,6 +398,7 @@ void run_hls(std::string url, std::string body)
     int bitrate_kbps = 0;
     uint64_t next = UINT64_MAX;  // sequence number of the next segment to fetch
     bool started = false, master = pl.master;
+    std::string title;  // the last one queued
     int backoff = app::STREAM_RECONNECT_MIN_MS;
     std::string error;
     for (;;) {
@@ -411,6 +423,14 @@ void run_hls(std::string url, std::string body)
                 // Live segments only arrive in real time: the cushion is whatever playback waits for, at the start and
                 // after an underrun (one longer gap instead of a cut at every late segment).
                 const int prebuffer_ms = pl.endlist ? app::STREAM_PREBUFFER_MS : app::HLS_LIVE_PREBUFFER_MS;
+                const std::string *now = nullptr;
+                for (const auto &[from, text] : pl.titles)
+                    if (from <= next - first) now = &text;
+                if (now && *now != title) {
+                    title = *now;
+                    std::lock_guard lock(s_mutex);
+                    s_hls_titles.emplace_back(s_hls_sent, title);
+                }
                 if (!feed_segment(pl.segments[next - first], bitrate_kbps, prebuffer_ms, started, &error)) goto retry;
                 if (s_has_request) return;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
@@ -1095,6 +1115,11 @@ settings::Eq eq()
 Status status()
 {
     std::lock_guard lock(s_mutex);
+    if (s_ring && !s_hls_titles.empty()) {
+        const uint32_t heard = s_hls_sent - uint32_t(xStreamBufferBytesAvailable(s_ring));
+        for (; !s_hls_titles.empty() && int32_t(heard - s_hls_titles.front().first) >= 0; s_hls_titles.pop_front())
+            s_status.title = std::move(s_hls_titles.front().second);
+    }
     Status st = s_status;
     if (s_ring) {
         const size_t bytes = xStreamBufferBytesAvailable(s_ring);

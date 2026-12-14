@@ -239,6 +239,14 @@ void test_hls()
     assert(e.encrypted && e.fmp4 && e.endlist && e.segments.size() == 1);
     assert(!parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").encrypted);
 
+    assert(extinf_title(R"(title="Cum On Feel The Noize",artist="Quiet Riot",url="song_spot=\"M\" MediaBaseId=\"1\"")") == "Quiet Riot - Cum On Feel The Noize");
+    assert(extinf_title(R"(title="Say \"Hi\", Bob",artist="A, B")") == "A, B - Say \"Hi\", Bob");
+    assert(extinf_title(R"(title="text=\"Spot Block End\" amgTrackId=\"9\"",artist=" ",url="length=\"00:00:00\"")").empty());
+    assert(extinf_title(R"(title="700 WLW",artist="News Radio",url="song_spot=\"T\"")").empty() && extinf_title("offset=0,adContext=\"\"").empty());
+    assert(extinf_title("Erkin Koray - Gitme") == "Erkin Koray - Gitme" && extinf_title(" no desc").empty() && extinf_title("X,https://a/b - c.png").empty());
+    const auto titled = parse_hls("#EXTM3U\n#EXTINF:4,\na.ts\n#EXTINF:4,A - B\nb.ts\n#EXTINF:4,A - B\nc.ts\n#EXTINF:4,\nd.ts\n", "http://h/l.m3u8").titles;
+    assert((titled == std::vector<std::pair<size_t, std::string>>{{0, ""}, {1, "A - B"}, {3, ""}}) && p.titles.empty());
+
     // Live start: 18 s back by #EXTINF, not 3 segments (Rock FM opens with 2 s ad segments, then 6 s ones).
     assert(p.durations.size() == 3 && p.durations[0] == 6.0f);
     assert(hls_live_start(p, 12) == 1 && hls_live_start(p, 18) == 0 && hls_live_start(p, 30) == 0);

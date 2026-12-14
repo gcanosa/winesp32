@@ -365,6 +365,7 @@ void set_station_logo(const std::string &stream_url, const std::string &logo)
     bool changed = false;
     for (Station &s : s_stations)
         if (s.url == stream_url && s.logo != logo) s.logo = logo, changed = true;
+    if (s_now.listed.url == stream_url) s_now.listed.logo = logo;  // a pasted URL: else the Art saver sees an edit and reloads forever
     if (changed) mark(STATIONS);
 }
 

@@ -223,6 +223,35 @@ std::string_view attr(std::string_view line, std::string_view key)
 bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, prefix.size()) == prefix; }
 }  // namespace
 
+std::string extinf_title(std::string_view text)
+{
+    text = trim(text);
+    std::string title, artist;
+    bool attributes = false, talk = false;
+    for (size_t i = 0; i < text.size();) {  // KEY="value, \" escaped" or KEY=value, separated by commas
+        const size_t eq = text.find('=', i);
+        if (eq == text.npos || text.substr(i, eq - i).find_first_of(" ,") != text.npos) break;
+        const std::string_view key = text.substr(i, eq - i);
+        std::string value;
+        i = eq + 1;
+        if (i < text.size() && text[i] == '"') {
+            for (i++; i < text.size() && text[i] != '"'; i++) {
+                if (text[i] == '\\' && i + 1 < text.size()) i++;
+                value += text[i];
+            }
+        }
+        i = text.find(',', i);
+        i = i == text.npos ? text.size() : i + 1;
+        attributes = true;
+        if (key == "title") title = trim(value);
+        else if (key == "artist") artist = trim(value);
+        else if (key == "url") talk = contains(value, "song_spot=\"T\"");  // iHeart: M = music, T = promos and talk
+    }
+    if (attributes) return title.empty() || artist.empty() || talk ? "" : artist + " - " + title;
+    const bool plain = contains(text, " - ") && text.size() <= 200 && text.find('<') == text.npos && text.find("://") == text.npos;
+    return plain ? std::string(text) : "";
+}
+
 HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
 {
     HlsPlaylist p;
@@ -232,6 +261,7 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
     };
     std::vector<Rendition> audio;  // EXT-X-MEDIA audio renditions
     float extinf = 0;
+    std::string title;
     // The STREAM-INF waiting for its URI line, and the best one so far. Rank: 3 audio within the cap (highest wins),
     // 2 audio above it, 1 video or a codec the decoder lacks (lowest wins in both).
     long long bw = -1, best_bw = 0;
@@ -259,7 +289,9 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
         } else if (starts(line, "#EXT-X-MEDIA-SEQUENCE:")) {
             p.media_sequence = strtoull(std::string(line.substr(22)).c_str(), nullptr, 10);
         } else if (starts(line, "#EXTINF:")) {
-            extinf = strtof(std::string(line.substr(8)).c_str(), nullptr);
+            extinf = strtof(std::string(line.substr(8, 16)).c_str(), nullptr);
+            const size_t comma = line.find(',');
+            title = comma == line.npos ? "" : extinf_title(line.substr(comma + 1));
         } else if (starts(line, "#EXT-X-ENDLIST")) {
             p.endlist = true;
         } else if (starts(line, "#EXT-X-KEY:")) {
@@ -272,6 +304,11 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
                     best_rank = rank, best_bw = bw, best_group = group, p.variant = resolve_url(base_url, line);
                 bw = -1;
             } else if (!p.master) {
+                if (p.titles.empty() ? !title.empty() : p.titles.back().second != title) {
+                    if (p.titles.empty() && !p.segments.empty()) p.titles.push_back({0, ""});
+                    p.titles.push_back({p.segments.size(), title});
+                }
+                title.clear();
                 p.segments.push_back(resolve_url(base_url, line));
                 p.durations.push_back(extinf);
                 extinf = 0;
