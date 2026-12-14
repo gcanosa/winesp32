@@ -700,7 +700,7 @@ void make_logo(lv_obj_t *scr, lv_timer_cb_t relayout, bool left = false)
 void ask_playing_logo(const audio::Status &st, const media::Now &n, bool playing)
 {
     if (!playing || n.mode != media::Mode::Radio) return ask_logo("", "", "");
-    const media::Station sn = media::station(n.station);
+    const media::Station sn = n.station < 0 ? n.listed : media::station(n.station);
     ask_logo(n.title, sn.url.empty() ? st.url : sn.url, sn.logo);
 }
 
@@ -1117,7 +1117,7 @@ Lines now_lines()
             L.want.term = song;                          // parse_cover's artist-in-term check still rejects strangers
             std::replace(L.want.term.begin(), L.want.term.end(), '-', ' ');
         }
-        if (const media::Station s = media::station(n.station); !n.title.empty()) L.want.name = n.title, L.want.stream = s.url, L.want.logo = s.logo;
+        if (const media::Station s = n.station < 0 ? n.listed : media::station(n.station); !n.title.empty()) L.want.name = n.title, L.want.stream = s.url, L.want.logo = s.logo;
         break;
     }
     return L;

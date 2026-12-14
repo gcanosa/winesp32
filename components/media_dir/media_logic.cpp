@@ -818,6 +818,20 @@ std::string parse_radio_logo(const char *json)
     return logo;
 }
 
+static void tidy(Station &s);
+
+Station parse_radio_record(const char *json)
+{
+    Station s;
+    each_result(json ? json : "", nullptr, [&](const cJSON *o) {
+        s.name = str(o, "name"), s.genre = str(o, "tags"), s.country = str(o, "countrycode");
+        tidy(s);
+        return !s.name.empty();
+    });
+    s.logo = parse_radio_logo(json);
+    return s;
+}
+
 std::string cover_sized(std::string_view url, int px)
 {
     const size_t slash = url.rfind('/');  // ".../100x100bb.jpg": the last segment starts with the size

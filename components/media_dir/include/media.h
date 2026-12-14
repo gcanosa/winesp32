@@ -128,11 +128,13 @@ struct Now {
     int track = -1;              // music: into tracks()
     std::string title, subtitle; // what the UI shows: station name + genre, episode + podcast title, or track + folder
     bool favorite = false;
+    Station listed;              // a pasted URL: its radio-browser entry (name, logo...), url "" until found
 };
 Now now();
 std::vector<Episode> episodes();  // the episode list the current episode was started from
 void play_station(int index);
 void play_url(const std::string &url);  // a pasted stream: radio mode, no station until FAV adds it
+                                        // (named from radio-browser when listed there); one already in the list plays as that
 bool station_offline(const std::string &url);  // failed to start this boot: lists show it red
 void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int index);  // resumes where it stopped
 void play_history(const std::string &url);

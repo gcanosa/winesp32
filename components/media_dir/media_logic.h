@@ -123,6 +123,7 @@ std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 // radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".
 std::string radio_by_url_url(const std::string &stream_url);
 std::string parse_radio_logo(const char *json);
+Station parse_radio_record(const char *json);  // the same records as a station without URL: first name, its genre and country, that logo
 std::string other_scheme(std::string_view url);  // http://x <-> https://x, "" for anything else
 std::pair<std::string, std::string> split_title(std::string_view text);
 

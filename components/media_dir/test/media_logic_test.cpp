@@ -69,6 +69,8 @@ void test_cover()
     assert(radio_by_url_url("http://a/b?c=d") == std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=http%3A%2F%2Fa%2Fb%3Fc%3Dd");
     const char *rb = R"([{"name":"A","favicon":""},{"name":"B","favicon":"x y"},{"name":"C","favicon":"http://i/logo.png"},{"name":"D","favicon":"http://i/other.png"}])";
     assert(parse_radio_logo(rb) == "http://i/logo.png" && parse_radio_logo("[]").empty() && parse_radio_logo("oops").empty());
+    const Station rec = parse_radio_record(R"([{"name":" "},{"name":" Jazz FM ","tags":"jazz,x","countrycode":"US"},{"name":"B","favicon":"http://i/b.png"}])");
+    assert(rec.name == "Jazz FM" && rec.genre == "Jazz" && rec.country == "US" && rec.logo == "http://i/b.png" && parse_radio_record("[]").name.empty());
     assert(other_scheme("http://a/b") == "https://a/b" && other_scheme("https://a/b") == "http://a/b" && other_scheme("file:/a").empty());
     {  // the logo travels with the station: radio-browser search -> JSON -> M3U
         auto found = parse_radio_search(R"([{"name":"Q104.3","url_resolved":"http://s/q","codec":"AAC","tags":"rock","countrycode":"US","favicon":"https://i/q.png"},

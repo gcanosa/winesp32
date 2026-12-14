@@ -338,18 +338,26 @@ Station station(int index)
     return index >= 0 && index < int(s_stations.size()) ? s_stations[index] : Station{};
 }
 
-std::string find_station_logo(const std::string &stream_url, bool *answered)
+// radio-browser's entry for a stream, name "" when it isn't listed. *answered as in find_station_logo.
+static Station find_station(const std::string &stream_url, bool *answered)
 {
     // The directory lists http:// and https:// as different streams, and often only one has the logo: both are asked.
+    Station out;
     for (const std::string &url : {stream_url, detail::other_scheme(stream_url)}) {
         if (url.empty()) continue;
         const net::Response r = net::get(detail::radio_by_url_url(url), 8 * 1024);  // a few records, parsed one at a time
         *answered = r.ok();
-        if (!r.ok()) return "";
-        if (std::string logo = detail::parse_radio_logo(r.body.c_str()); !logo.empty()) return logo;
+        if (!r.ok()) break;
+        Station found = detail::parse_radio_record(r.body.c_str());
+        if (out.name.empty()) out = std::move(found);
+        else out.logo = std::move(found.logo);
+        if (!out.logo.empty()) break;
     }
-    return "";
+    out.url = stream_url;
+    return out;
 }
+
+std::string find_station_logo(const std::string &stream_url, bool *answered) { return find_station(stream_url, answered).logo; }
 
 void set_station_logo(const std::string &stream_url, const std::string &logo)
 {
@@ -534,7 +542,7 @@ Now now()
         n = s_now;
     }
     // a pasted URL: once the stream sends its icy-name, that is its title (and what FAV saves it as)
-    if (n.mode == Mode::Radio && n.station < 0)
+    if (n.mode == Mode::Radio && n.station < 0 && n.listed.url.empty())
         if (const audio::Status st = audio::status(); !st.station.empty()) n.title = st.station;
     return n;
 }
@@ -555,6 +563,9 @@ void play_station(int index) { play_station_at(index, false); }
 
 void play_url(const std::string &url)
 {
+    const std::vector<Station> list = stations();
+    const auto it = std::find_if(list.begin(), list.end(), [&](const Station &s) { return s.url == url; });
+    if (it != list.end()) return play_station(int(it - list.begin()));
     {
         std::lock_guard lock(s_mutex);
         remember_position(audio::status());
@@ -564,6 +575,17 @@ void play_url(const std::string &url)
         s_revision++;
     }
     audio::play(url);
+    if (url.find_first_of("?@") != std::string::npos) return;  // may hold a token or a password: not sent to the directory
+    net::post([url] {
+        bool answered = false;
+        Station st = find_station(url, &answered);
+        std::lock_guard lock(s_mutex);
+        if (st.name.empty() || s_now.mode != Mode::Radio || s_now.station >= 0 || s_now.title != url) return;  // unlisted, or something else plays by now
+        s_now.title = st.name;
+        s_now.subtitle = st.genre;
+        s_now.listed = std::move(st);
+        s_revision++;
+    });
 }
 
 namespace {
@@ -894,8 +916,10 @@ void toggle_favorite()
     if (n.station < 0) {  // a pasted URL: save it as a favorite station, named after its icy-name when it sends one
         const audio::Status st = audio::status();
         if (st.url.empty()) return;
-        const int index = add_station({st.station.empty() ? st.url : st.station, st.url, "", "", true});
-        set_favorite(st.url, true);  // it may already be in the list
+        Station add = n.listed.url.empty() ? Station{st.station.empty() ? st.url : st.station, st.url, "", ""} : n.listed;
+        add.favorite = true;
+        const int index = add_station(add);
+        set_favorite(add.url, true);  // it may already be in the list
         std::lock_guard lock(s_mutex);
         if (index < int(s_stations.size())) set_now_station(index);
         return;
