@@ -186,11 +186,16 @@ void engine_tick(lv_timer_t *)
 }
 
 // ---------------------------------------------------------------------------------------------- card
+void set_text(lv_obj_t *l, const std::string &text)
+{
+    if (text != lv_label_get_text(l)) lv_label_set_text(l, text.c_str());  // setting it redraws, changed or not
+}
+
 void refresh_card()
 {
     if (!s_next) return;
-    const settings::Settings conf = settings::get();
-    lv_label_set_text(lv_obj_get_child(s_skin_btn, 0), (LV_SYMBOL_LOOP "  " + tr(SKIN_NAMES[int(conf.clock_skin)])).c_str());
+    const settings::Settings &conf = ui::conf();
+    set_text(lv_obj_get_child(s_skin_btn, 0), LV_SYMBOL_LOOP "  " + tr(SKIN_NAMES[int(conf.clock_skin)]));
     std::string next = "--";
     if (timekeep::valid()) {
         const time_t t = time(nullptr);
@@ -202,7 +207,7 @@ void refresh_card()
     } else {
         next = tr("NO TIME YET");
     }
-    lv_label_set_text(s_next, next.c_str());
+    set_text(s_next, next);
     const int left = clock_timer_left();
     lv_obj_set_hidden(lv_obj_get_parent(s_timer_pill), left < 0);
     if (left >= 0) lv_label_set_text_fmt(s_timer_pill, "%d:%02d", left / 60, left % 60);

@@ -12,6 +12,7 @@
 #include "lvgl.h"
 #include "pixel_art.h"
 #include "settings.h"
+#include "ui.h"
 
 namespace ui {
 
@@ -162,7 +163,6 @@ lv_obj_t *nasa_saver_open();  // the same screen, a NASA photo slideshow
 lv_obj_t *art_saver_open();   // the cover of what plays, with artist and song beside it (needs the network)
 lv_obj_t *vu_saver_open();    // the Player's visualizer full screen, with what plays and the time
 void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)
-bool screen_blank();   // the backlight is off: skip redraws nobody sees
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();

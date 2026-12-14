@@ -107,10 +107,12 @@ bool read_body(httpd_req_t *req, std::string &body)
 {
     if (req->content_len > MAX_BODY) return false;
     body.resize(req->content_len);
+    int timeouts = 0;
     for (size_t got = 0; got < body.size();) {
         const int n = httpd_req_recv(req, body.data() + got, body.size() - got);
-        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 5) continue;  // a client gone mid-request held the only server task
         if (n <= 0) return false;
+        timeouts = 0;
         got += size_t(n);
     }
     return true;
@@ -972,7 +974,8 @@ esp_err_t post_settings(httpd_req_t *req)
         if (!strcmp(item->string, "podcast_index_secret") && cJSON_IsString(item) && !strcmp(item->valuestring, SECRET_MASK)) continue;
         if (!strcmp(item->string, "screen_pin") && cJSON_IsString(item) && !strcmp(item->valuestring, PIN_MASK)) continue;
         if (!strcmp(item->string, "cities") || !strcmp(item->string, "news_feeds") || !strcmp(item->string, "time_zones")) continue;  // edited through /api/weather, /api/news
-        cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, cJSON_Duplicate(item, true));
+        cJSON *copy = cJSON_Duplicate(item, true);
+        if (!cJSON_ReplaceItemInObjectCaseSensitive(merged.get(), item->string, copy)) cJSON_Delete(copy);  // no such setting
     }
     const settings::Settings next = settings::from_json(print(merged.get()).c_str());
     const settings::Settings before = settings::get();
@@ -981,7 +984,7 @@ esp_err_t post_settings(httpd_req_t *req)
         s = next;
         s.cities = cities;
     });
-    if (next.brightness != before.brightness) bsp::set_brightness(next.brightness);
+    if (next.brightness != before.brightness && !ui::screen_blank()) bsp::set_brightness(next.brightness);
     if (next.volume != before.volume) audio::set_volume(next.volume);
     if (next.balance != before.balance) audio::set_balance(next.balance);
     if (next.eq != before.eq) audio::set_eq(next.eq);
@@ -1025,7 +1028,7 @@ void restart_soon()
         vTaskDelay(pdMS_TO_TICKS(1000));  // let the response reach the browser (and playback stop)
         storage::flush();
         esp_restart();
-    }, "restart", 2048, nullptr, 1, nullptr);
+    }, "restart", 6144, nullptr, 1, nullptr);
 }
 
 // GET /api/storage: the card's size and free space (a FAT scan, so on the net task), for the format warning.
@@ -1201,7 +1204,7 @@ esp_err_t post_music(httpd_req_t *req)
         else left -= size_t(n);
     }
     if (fclose(f) != 0 && !error) error = "write failed (card full?)";
-    unlink(path.c_str());  // FAT can't rename over a file
+    if (!error) unlink(path.c_str());  // FAT can't rename over a file; a failed upload keeps the old one
     if (!error && rename(part.c_str(), path.c_str()) != 0) error = "can't rename the file";
     if (error) {
         unlink(part.c_str());
@@ -1271,7 +1274,8 @@ esp_err_t start()
 {
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = app::HTTP_PORT;
-    cfg.max_uri_handlers = 40;
+    constexpr int MAX_ROUTES = 48;
+    cfg.max_uri_handlers = MAX_ROUTES;
     cfg.stack_size = 8192;
     cfg.core_id = 0;
     cfg.lru_purge_enable = true;
@@ -1325,6 +1329,7 @@ esp_err_t start()
         {"/api/logout", HTTP_POST, post_logout, ANY},
         {"/api/auth", HTTP_POST, post_auth, ADMIN},
     };
+    static_assert(std::size(routes) <= MAX_ROUTES);  // the ones over it are dropped with only a log line
     for (const Route &r : routes) {
         httpd_uri_t u = {};
         u.uri = r.uri;

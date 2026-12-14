@@ -37,8 +37,9 @@ int play_state(const settings::Settings &s) { return s.shuffle ? 3 : int(s.play_
 void show_play_mode()
 {
     static const char *const SYMBOL[] = {LV_SYMBOL_LIST, LV_SYMBOL_LOOP, LV_SYMBOL_LOOP "1", LV_SYMBOL_SHUFFLE};
-    const int state = play_state(settings::get());
-    lv_label_set_text(lv_obj_get_child(s_mode, 0), SYMBOL[state]);
+    const int state = play_state(conf());
+    lv_obj_t *l = lv_obj_get_child(s_mode, 0);
+    if (strcmp(lv_label_get_text(l), SYMBOL[state]) != 0) lv_label_set_text(l, SYMBOL[state]);  // setting it redraws, changed or not
     lv_obj_set_state(s_mode, LV_STATE_CHECKED, state != 0);
     lv_obj_set_state(s_mode, LV_STATE_DISABLED, media::now().mode != media::Mode::Music);
 }
@@ -255,7 +256,7 @@ void player_control(Control c)
         else if (st == audio::State::Stopped || st == audio::State::Error) media::play_pause();
         break;
     case Control::Pause:
-        if (st != audio::State::Paused) media::play_pause();
+        if (st != audio::State::Paused && st != audio::State::Stopped && st != audio::State::Error) media::play_pause();
         break;
     case Control::Stop: media::stop(); break;
     case Control::Next: s_selected = -1, media::next(); break;
@@ -404,7 +405,7 @@ void player_build(lv_obj_t *tile)
 void player_encoder(int steps, bool click, bool long_press)
 {
     if (long_press) return nav(Page::PL);
-    const bool dial = settings::get().encoder_dial == settings::EncoderDial::Station;
+    const bool dial = conf().encoder_dial == settings::EncoderDial::Station;
     if (steps) {
         if (dial) s_selected = std::clamp((s_selected < 0 ? current_index() : s_selected) + steps, 0, std::max(0, preview_count() - 1));
         else audio::set_volume(audio::volume() + steps * 2);

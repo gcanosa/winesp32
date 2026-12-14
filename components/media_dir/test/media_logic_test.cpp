@@ -110,6 +110,7 @@ void test_rss()
     assert(date_key("3 Nov 2026") == 20261103 && date_key("") == 0);
     assert(unix_time("Tue, 03 Nov 2026 10:00:00 +0100") == 1793696400 && unix_time("Tue, 03 Nov 2026 09:00:00 GMT") == 1793696400);
     assert(unix_time("3 Nov 2026") == 1793664000 && unix_time("Tue, 03 Nov 2026 04:00 -0500") == 1793696400 && unix_time("nope") == 0);
+    assert(xml::unescape("a&#x110000;b&#xD800;c") == "a?b?c");  // not characters: no broken UTF-8
     assert(xml::unescape(" <![CDATA[A & B]]> ") == "A & B" && xml::unescape("Rock &amp; Roll &#8211; &#x41;") == "Rock & Roll \xE2\x80\x93 A");
     assert(xml::unescape("AT&T") == "AT&T");
 

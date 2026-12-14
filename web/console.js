@@ -839,5 +839,12 @@ $('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => 
   fillGenres();
   poll();
   loadEq();
-  setInterval(poll, 1000);
+  // One at a time (an upload keeps the device's only server task busy, and the waiting polls used up its connections),
+  // and none from a tab nobody sees. 10 s: a request that never came back doesn't stop them for good.
+  let until = 0;
+  setInterval(() => {
+    if (document.hidden || Date.now() < until) return;
+    until = Date.now() + 10000;
+    poll().finally(() => { until = 0; });
+  }, 1000);
 })();

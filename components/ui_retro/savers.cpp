@@ -15,6 +15,7 @@
 #include "app_config.h"
 #include "audio.h"
 #include "bsp.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -73,7 +74,7 @@ struct Star {
     int16_t sx, sy;
     uint8_t size;   // drawn size, 0 = not on screen
 };
-Star s[N];
+EXT_RAM_BSS_ATTR Star s[N];
 
 void spawn(Star &st, float z)
 {
@@ -116,13 +117,13 @@ namespace rain {
 constexpr int CW = 7, CH = 12, COLS = W / CW, ROWS = H / CH, BASE = 10;  // BASE: the baseline row in a cell
 constexpr char32_t SYMBOLS[] = U"0123456789Z:.=*+-<>|\"";
 constexpr int NKANA = 0xFF9D - 0xFF66 + 1, NGLYPHS = NKANA + int(std::size(SYMBOLS)) - 1;
-uint8_t mask[NGLYPHS][CH];  // a glyph's rows, bit x = pixel x; mirrored when drawn for katakana
+EXT_RAM_BSS_ATTR uint8_t mask[NGLYPHS][CH];  // a glyph's rows, bit x = pixel x; mirrored when drawn for katakana
 struct Column {
     float head, speed;  // head row (negative: waiting to fall), rows per frame
     int fade;           // brightness lost per frame: the trail length
 };
-Column col[COLS];
-uint8_t bright[ROWS][COLS], glyph[ROWS][COLS], shown[ROWS][COLS];  // glyph: index * 2 + mirrored
+EXT_RAM_BSS_ATTR Column col[COLS];
+EXT_RAM_BSS_ATTR uint8_t bright[ROWS][COLS], glyph[ROWS][COLS], shown[ROWS][COLS];  // glyph: index * 2 + mirrored
 uint16_t pal[16];
 
 void make_masks()
@@ -666,8 +667,8 @@ void ask_logo(const std::string &name, const std::string &stream, const std::str
     if (stream == s_logo_for) return;
     s_logo_for = stream;
     show_logo(nullptr);
+    const uint32_t job = ++s_logo_job;  // also when nothing plays: drops the last station's, still on its way
     if (stream.empty()) return;
-    const uint32_t job = ++s_logo_job;
     net::post([=] {
         uint16_t *px = station_logo_px(name, stream, logo);
         if (!bsp::lock()) return heap_caps_free(px);
@@ -1395,8 +1396,8 @@ void request(const Want &w)
 
 void fade_step(void *, int32_t v)
 {
-    if (s_img) lv_obj_set_style_image_opa(s_img, lv_opa_t(v), 0);       // the new cover over the old one
     if (s_badge_new) lv_obj_set_style_opa(s_badge, lv_opa_t(v), 0);
+    if (s_img) lv_obj_set_style_image_opa(s_img, lv_opa_t(v), 0);  // the new cover over the old one
     else if (s_old) lv_obj_set_style_image_opa(s_old, lv_opa_t(255 - v), 0);  // no new cover: the old one away
     apply(mix(s_from, s_to, float(v) / 255));
 }
@@ -1426,7 +1427,7 @@ void swap_in()
         s_img = lv_image_create(s_scr);  // on top of the old one; the panel is beside it, not under
         lv_image_set_src(s_img, &c->dsc);
         lv_obj_set_pos(s_img, 0, 0);
-        lv_obj_move_to_index(s_img, 1);  // just above the placeholder: the fade and the text stay over it
+        lv_obj_move_to_index(s_img, s_old ? 2 : 1);  // just above the placeholder and the old cover: the fade and the text stay over it
         lv_obj_set_style_image_opa(s_img, 0, 0);
     }
     // The badge: the new cover's (no fade when it is the same logo as before), or gone.

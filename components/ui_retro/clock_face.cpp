@@ -646,7 +646,7 @@ int palette_count(settings::ClockSkin skin)
 // Reads the clock and the readouts; true if anything shown changed.
 bool update(Face &f)
 {
-    const settings::Settings conf = settings::get();
+    const settings::Settings &conf = ui::conf();
     time_t t = time(nullptr);
     tm now;
     localtime_r(&t, &now);
@@ -657,7 +657,9 @@ bool update(Face &f)
         snprintf(digits, sizeof digits, conf.clock_24h ? "%02d%02d" : "%2d%02d", h, now.tm_min);  // 12 h: " 3:08", dark tube
     }
     std::string temp, hum, next;
-    const std::vector<weather::Report> wx = weather::reports();
+    static std::vector<weather::Report> wx;  // copied again only when the forecasts changed
+    static uint32_t wx_seen = weather::revision() - 1;
+    if (const uint32_t now_rev = weather::revision(); now_rev != wx_seen) wx_seen = now_rev, wx = weather::reports();
     if (!wx.empty() && wx[0].valid) {
         char b[48];
         snprintf(b, sizeof b, "%.1f", conf.fahrenheit ? wx[0].temp_c * 9 / 5 + 32.0 : double(wx[0].temp_c));
@@ -750,6 +752,7 @@ lv_obj_t *clock_face(lv_obj_t *parent, int w, int h)
     // ponytail: polls every 40 ms (cheap: one localtime + compare); redraws only on a change or during a flip
     f->timer = lv_timer_create([](lv_timer_t *t) {
         lv_obj_t *o = static_cast<lv_obj_t *>(lv_timer_get_user_data(t));
+        if (screen_blank() || !lv_obj_is_visible(o)) return;  // the card's face lives on while another card shows
         Face &f = *static_cast<Face *>(lv_obj_get_user_data(o));
         const bool due = lv_tick_elaps(f.checked_at) >= 500;
         if (due) f.checked_at = lv_tick_get();

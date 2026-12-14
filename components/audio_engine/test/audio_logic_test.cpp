@@ -405,6 +405,11 @@ static void test_ogg_flac()
     const std::string bad = ogg_page({std::string("\x84\x00\x00\x00", 4) + le32(999)}, false);
     assert(d.feed(reinterpret_cast<const uint8_t *>(bad.data()), bad.size(), out, &title));
     assert(title.empty() && out.empty());
+    // A vendor length near 4 GB must not wrap past the checks (size_t is 32 bits on the device).
+    OggFlac d2;
+    const std::string wrap = ogg_page({std::string("\x84\x00\x00\x00", 4) + le32(0xFFFFFFF8u) + le32(1) + le32(7) + "TITLE=x"}, false);
+    assert(d2.feed(reinterpret_cast<const uint8_t *>(wrap.data()), wrap.size(), out, &title));
+    assert(title.empty() && out.empty());
 }
 
 // A transport stream built by hand: PAT -> PMT (stream type `type`) -> PES packets (PTS header) carrying `frames`.

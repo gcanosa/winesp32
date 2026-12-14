@@ -680,8 +680,10 @@ std::string comment_title(const std::string &b)
     std::string artist, title;
     size_t at = 4;
     if (at + 4 > b.size()) return {};
-    at += 4 + size_t(le32(b, at));  // vendor string
-    if (at + 4 > b.size()) return {};
+    const size_t vendor = le32(b, at);
+    at += 4;
+    if (b.size() - at < 4 || vendor > b.size() - at - 4) return {};  // not at + vendor: that wraps in 32 bits
+    at += vendor;
     uint32_t count = le32(b, at);
     at += 4;
     for (; count > 0 && at + 4 <= b.size(); count--) {

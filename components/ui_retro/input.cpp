@@ -6,6 +6,7 @@
 // The filter runs inside the encoder's read in the LVGL task; actions run right after via lv_async_call, so they
 // can change screens and groups freely.
 #include <algorithm>
+#include <atomic>
 #include <optional>
 #include <utility>
 
@@ -29,7 +30,7 @@ uint32_t s_down_at, s_last_input;
 int s_steps;
 bool s_click, s_long, s_action_pending;
 bool s_saver;
-bool s_blank;  // the saver is the backlight switched off (the Player's LCD button or the Blank screensaver)
+std::atomic<bool> s_blank;  // the saver is the backlight switched off (the Player's LCD button or the Blank screensaver)
 uint32_t s_saver_cycled_at;
 // The settings the shown screensaver was started from (none: the display-off blank). Changed while it shows (the Web
 // Console), it is swapped for the new one at once.
@@ -42,6 +43,20 @@ lv_obj_t *s_dim_catcher;
 
 void wake();
 void wake_tap();
+
+// With the backlight off nothing is drawn: the Player's scrolling title and the clocks still rendered and sent frames
+// nobody saw. Back on, the whole screen is drawn before it lights up.
+void draw_frames(bool on)
+{
+    static bool s_on = true;
+    if (on == s_on) return;
+    s_on = on;
+    lv_display_enable_invalidation(bsp::display(), on);
+    if (!on) return;
+    lv_obj_invalidate(lv_screen_active());
+    lv_obj_invalidate(lv_layer_top());
+    lv_refr_now(bsp::display());
+}
 
 // A transparent layer over everything: the tap that wakes the device must not also press a button.
 lv_obj_t *catcher()
@@ -75,6 +90,7 @@ void wake()
     s_saver_catcher = nullptr;
     if (s_blank) {  // back where it was, at the brightness it had
         s_blank = false;
+        draw_frames(true);
         bsp::set_brightness(settings::get().brightness);
         return;
     }
@@ -95,10 +111,14 @@ void wake_tap()
     if (!s_saver || !conf().screen_lock || conf().screen_pin.empty()) return wake();
     undim();
     if (pin_open() || pin_blocked()) return;  // three wrong PINs: taps do nothing for a while
-    if (s_blank) bsp::set_brightness(settings::get().brightness);  // light up for the keypad
     pin_ask(wake, [] {
-        if (s_blank) bsp::set_brightness(0);
+        if (!s_blank) return;
+        bsp::set_brightness(0);
+        draw_frames(false);
     });
+    if (!s_blank) return;
+    draw_frames(true);
+    bsp::set_brightness(settings::get().brightness);  // light up for the keypad
 }
 
 void start_saver(bool blank)
@@ -108,6 +128,7 @@ void start_saver(bool blank)
     s_saver_cycled_at = lv_tick_get();
     if (blank) bsp::set_brightness(0);  // not saved: settings keep the brightness to come back to
     s_saver_catcher = catcher();
+    if (blank) draw_frames(false);
 }
 
 void run_actions(void *)
@@ -151,7 +172,7 @@ void filter(int &steps, bool &pressed)
     if (steps || pressed) s_last_input = now;
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
-    const bool menu = !s_saver && !clock_ringing() && !touch_cal_on() && page() != Page::Player && page() != Page::Weather &&
+    const bool menu = !s_saver && !s_dim && !clock_ringing() && !touch_cal_on() && page() != Page::Player && page() != Page::Weather &&
                       page() != Page::News && page() != Page::Clock;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {

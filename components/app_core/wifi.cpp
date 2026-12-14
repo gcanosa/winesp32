@@ -228,7 +228,16 @@ esp_err_t connect(const std::string &ssid, const std::string &password)
     if (ssid.empty() || ssid.size() > sizeof cfg.sta.ssid || password.size() >= sizeof cfg.sta.password) return ESP_ERR_INVALID_ARG;
     memcpy(cfg.sta.ssid, ssid.data(), ssid.size());
     memcpy(cfg.sta.password, password.data(), password.size());
-    ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "STA config");
+    esp_timer_stop(s_retry_timer);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    const bool busy = err == ESP_ERR_WIFI_STATE;  // refused while an attempt on the old network runs: stop that first
+    for (int i = 0; i < 10 && err == ESP_ERR_WIFI_STATE; i++) {
+        esp_wifi_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(50));
+        err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
+    }
+    if (err != ESP_OK && has_saved_network()) esp_timer_start_once(s_retry_timer, 500 * 1000);
+    ESP_RETURN_ON_ERROR(err, TAG, "STA config");
     if (status().state != State::SetupAP) set_state(State::Connecting);
     s_backoff_ms = app::WIFI_RECONNECT_MIN_MS;
     s_last_reason = 0;
@@ -236,6 +245,7 @@ esp_err_t connect(const std::string &ssid, const std::string &password)
     // Connected: drop the link and let the DISCONNECTED handler reconnect with the new config.
     // Not connected: no disconnect event will come, so connect directly.
     if (xEventGroupGetBits(s_events) & CONNECTED_BIT) return esp_wifi_disconnect();
+    if (busy) return esp_timer_start_once(s_retry_timer, 500 * 1000);  // as after a scan
     return esp_wifi_connect();
 }
 

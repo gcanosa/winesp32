@@ -46,6 +46,7 @@ bool exists(const std::string &path)
 std::string read_file(const std::string &path)
 {
     FILE *f = fopen(path.c_str(), "r");
+    if (!f) f = fopen((path + ".tmp").c_str(), "r");  // power cut between write_file()'s unlink and rename
     if (!f) return {};
     std::string text;
     char buf[1024];
@@ -59,12 +60,14 @@ bool write_file(const std::string &path, const std::string &text)
 {
     const std::string tmp = path + ".tmp";
     FILE *f = fopen(tmp.c_str(), "w");
-    const bool ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
-    if (f) fclose(f);
+    bool ok = f && fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (f && fclose(f) != 0) ok = false;  // a full disk may only show here
     if (!ok) {
+        unlink(tmp.c_str());
         ESP_LOGE(TAG, "write %s failed", path.c_str());
         return false;
     }
+    if (rename(tmp.c_str(), path.c_str()) == 0) return true;  // LittleFS replaces in one step
     unlink(path.c_str());  // FAT rename() won't replace an existing file
     if (rename(tmp.c_str(), path.c_str()) != 0) {
         ESP_LOGE(TAG, "rename %s failed (errno %d)", path.c_str(), errno);

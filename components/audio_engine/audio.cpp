@@ -13,6 +13,7 @@
 
 #include "audio.h"
 #include "audio_logic.h"
+#include "esp_attr.h"
 #include "esp_audio_dec_default.h"
 #include "esp_audio_simple_dec_default.h"
 #include "esp_crt_bundle.h"
@@ -109,13 +110,15 @@ void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
 // Retrying: the screen says why ("cannot connect", "connection lost"), not only RECONNECTING.
 void set_reconnecting(const std::string &why) { edit_status([&](Status &s) { s.state = State::Reconnecting, s.error = why; }); }
 
-void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0)
+// yield: the engine's own request, dropped when the user's is already waiting in the single slot.
+void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0, bool yield = false)
 {
     {
         std::lock_guard lock(s_mutex);
+        if (yield && s_has_request) return;
         s_request = {cmd, url, ms};
+        s_has_request = true;
     }
-    s_has_request = true;
     xTaskNotifyGive(s_stream_task);
 }
 
@@ -246,7 +249,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
             }
             if (next.rfind("http", 0) != 0) {
                 esp_http_client_set_redirection(c);
-                static char fallback[2048];  // tracking redirect URLs run to 500+ characters
+                EXT_RAM_BSS_ATTR static char fallback[2048];  // tracking redirect URLs run to 500+ characters
                 esp_http_client_get_url(c, fallback, sizeof fallback);
                 next = fallback;
             }
@@ -428,7 +431,7 @@ void run_hls(std::string url, std::string body)
     uint64_t next = UINT64_MAX;  // sequence number of the next segment to fetch
     bool started = false, master = pl.master;
     std::string title;  // the last one queued
-    int backoff = app::STREAM_RECONNECT_MIN_MS;
+    int backoff = app::STREAM_RECONNECT_MIN_MS, failures = 0;  // failures: in a row, without one good segment
     std::string error;
     for (;;) {
         if (master) {  // first pass only (and after errors before the media playlist loaded)
@@ -444,6 +447,8 @@ void run_hls(std::string url, std::string body)
         if (pl.fmp4) return fail("HLS with MP4 segments is not supported");
         {
             const uint64_t first = pl.media_sequence, end = first + pl.segments.size();
+            // Far past the end: the server restarted its numbering (an encoder reboot). Join at the live point again.
+            if (!pl.endlist && !pl.segments.empty() && next > end + pl.segments.size()) next = UINT64_MAX;
             if (next == UINT64_MAX) {
                 next = first + (pl.endlist ? 0 : hls_live_start(pl, app::HLS_LIVE_START_TARGETS * std::max(1, pl.target_duration)));
             }
@@ -463,6 +468,7 @@ void run_hls(std::string url, std::string body)
                 if (!feed_segment(pl.segments[next - first], bitrate_kbps, prebuffer_ms, started, &error)) goto retry;
                 if (s_has_request) return;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
+                failures = 0;
             }
             if (pl.endlist) {
                 if (started) s_eos = true;  // the audio task drains the buffer and reports the end
@@ -483,6 +489,8 @@ void run_hls(std::string url, std::string body)
         set_reconnecting(error);
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(backoff));
         if (s_has_request) return;
+        // The variant's address may carry a session or token that ran out: start over from the station's own address.
+        if (++failures >= app::HLS_RESTART_FAILURES && !pl.endlist) return request(Cmd::Play, status().url, 0, true);
         backoff = std::min(backoff * 2, app::STREAM_RECONNECT_MAX_MS);
         if (!master && fetch_text(url, body, &error)) pl = parse_hls(body, url);
     }
@@ -547,6 +555,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
     s_base_ms = base_ms;
     edit_status([&](Status &s) {
         if (s.url != url) {  // a new item rather than a seek within the current one
+            s_bitrate = 0;
             s = Status{};
             s.url = url;
         }
@@ -567,9 +576,11 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
     uint8_t *const buf = s_net_buf;
     int backoff = app::STREAM_RECONNECT_MIN_MS;
     bool started = false, sniffed = false;
+    bool live = false;  // radio: no length, and the ICY headers say so
     std::optional<OggFlac> ogg;  // Ogg FLAC: unwrapped to native FLAC for the decoder
     std::string flac;            // the unwrapped bytes of one read (reused)
     for (;;) {
+        if (live) offset = 0;  // a radio has no position to go back to: reconnecting plays what is on now
         Headers h;
         int code = 0;
         int64_t length = 0;
@@ -597,7 +608,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             url = s_servers[s_server];
             ESP_LOGW(TAG, "%s, next server: %s", error.c_str(), url.c_str());
         }
-        if (!c && permanent) {
+        if (!c && permanent && !live) {  // a radio that was playing answers 404 while its source restarts: keep trying
             ESP_LOGE(TAG, "%s: %s", url.c_str(), error.c_str());
             edit_status([&](Status &s) {
                 s.state = State::Error;
@@ -608,9 +619,11 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         if (c) {
             restart_starve_clock();  // connecting took time of its own
             // A server that ignores Range sends the whole file again: skip up to where we were.
-            uint32_t skip = (offset > 0 && code == 200) ? offset : 0;
+            // ponytail: without a length (chunked, no ICY) there is no telling a file from a radio: it plays from what comes.
+            uint32_t skip = (offset > 0 && code == 200 && (!started || s_total > 0)) ? offset : 0;
             if (!started) {
                 started = true;
+                live = length <= 0 && (h.metaint || h.bitrate_kbps || !h.name.empty());
                 if (offset == 0) s_audio_start = 0;
                 begin_feeding(detect_format(h.content_type, url), h, h.bitrate_kbps,
                               length > 0 ? uint32_t(code == 206 ? offset + length : length) : 0);
@@ -621,8 +634,8 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof s_net_buf);
                 if (n <= 0 || s_has_request) break;
                 // Connected but too slow: a server that dribbles below the bitrate never errors out, and only a
-                // new connection (Stop/Play by hand, before) got the stream back.
-                if (const uint32_t at = s_starved_at; at && xTaskGetTickCount() - at > pdMS_TO_TICKS(app::STREAM_STARVED_RECONNECT_MS)) {
+                // new connection (Stop/Play by hand, before) got the stream back. Signed: the mark can be a tick ahead (| 1).
+                if (const uint32_t at = s_starved_at; at && int32_t(xTaskGetTickCount() - at) > int32_t(pdMS_TO_TICKS(app::STREAM_STARVED_RECONNECT_MS))) {
                     error = "stream too slow";
                     break;
                 }
@@ -636,7 +649,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 const uint8_t *data = buf;
                 if (skip) {
                     const size_t drop = std::min<size_t>(skip, len);
-                    skip -= drop, data += drop, len -= drop, offset += drop;
+                    skip -= drop, data += drop, len -= drop;  // offset already counts them
                 }
                 if (offset == 0 && len > 0 && s_total > 0) s_audio_start = id3v2_size(data, len);
                 if (!sniffed && len > 0) {  // Ogg carries Vorbis, Opus or FLAC: only the first page tells
@@ -862,8 +875,9 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     std::vector<int16_t> stereo;
     esp_audio_simple_dec_info_t info = {};
     bool have_info = false;
-    uint64_t frames_played = 0;
+    uint64_t frames_played = 0, played_ms = 0;  // frames at the current rate, and the time before its last change
     int bad = 0;
+    size_t silent = 0;  // bytes in since the last sound out
     Equalizer eq;
     uint32_t eq_rev = s_eq_rev - 1;  // configure on the first chunk
     bool muted = false;  // a resume seek is pending: the session is about to restart elsewhere
@@ -908,6 +922,16 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 raw.len = adts.size();
             }
         }
+        // The MP3 decoder goes silent for good after the length in a file's Xing / Info header. What is joined on behind it
+        // (a radio that sends whole files, a podcast with an ad in front) needs a new decoder.
+        if (have_info && s_format == Format::MP3 && silent > app::MP3_SILENT_BYTES) {
+            ESP_LOGW(TAG, "MP3 decoder stopped: opening a new one");
+            esp_audio_simple_dec_close(dec);
+            dec = nullptr;
+            if (!open_decoder(Format::MP3)) return fail(session, "decoder unavailable");
+            silent = 0;
+        }
+        silent += n;
         while (raw.len > 0 && s_session == session) {
             esp_audio_simple_dec_out_t out = {};
             out.buffer = pcm.data();
@@ -932,6 +956,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 continue;
             }
             bad = 0;
+            silent = 0;
             // No bitrate from the decoder: measure it over the first 2 s of audio (exact for CBR, an average for VBR).
             if (have_info && s_bitrate == 0 && meas_frames >= 2 * info.sample_rate) {
                 s_bitrate = uint32_t(meas_bytes * 8 * info.sample_rate / meas_frames);
@@ -964,7 +989,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                          (unsigned long)(info.bitrate / 1000), unsigned(out.decoded_size / (info.bits_per_sample / 8 * info.channel)));
                 if (const uint32_t resume = s_resume_ms.exchange(0); resume > 0) {
                     if (status().seekable && info.bitrate) {
-                        request(Cmd::Seek, {}, resume);  // restarts the session at the right byte offset
+                        request(Cmd::Seek, {}, resume, true);  // restarts the session at the right byte offset
                         muted = true;
                     } else {
                         ESP_LOGW(TAG, "can't resume at %lu ms: not seekable", (unsigned long)resume);
@@ -979,6 +1004,8 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     (now.sample_rate != info.sample_rate || now.channel != info.channel || now.bits_per_sample != info.bits_per_sample)) {
                     ESP_LOGW(TAG, "format changed: %lu Hz %d ch -> %lu Hz %d ch (%u samples a block)", (unsigned long)info.sample_rate, info.channel,
                              (unsigned long)now.sample_rate, now.channel, unsigned(out.decoded_size / (now.bits_per_sample / 8 * now.channel)));
+                    played_ms += frames_played * 1000 / info.sample_rate;
+                    frames_played = 0;
                     info.sample_rate = now.sample_rate;
                     info.channel = now.channel;
                     info.bits_per_sample = now.bits_per_sample;
@@ -1024,7 +1051,7 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 mix(slice, n, info.sample_rate);
                 output::write(slice, n);
                 frames_played += n;
-                const uint32_t pos = s_base_ms + uint32_t(frames_played * 1000 / info.sample_rate);
+                const uint32_t pos = s_base_ms + uint32_t(played_ms + frames_played * 1000 / info.sample_rate);
                 std::lock_guard lock(s_mutex);
                 s_levels = lv;
                 s_status.position_ms = pos;

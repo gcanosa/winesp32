@@ -20,6 +20,7 @@ void calibrate_touch();
 // Sleep timer: power off (music stops, board in deep sleep) after this many seconds; 0 cancels. Any task.
 void sleep_in(int seconds);
 int sleep_left();  // seconds, -1 when no timer runs
+bool screen_blank();  // the backlight is off and nothing is drawn. Any task.
 // Picture of the screen, for GET /api/screenshot. From any task except LVGL's (it waits for it). `page`, if set, is shown
 // first and given `settle_ms` to draw: player, weather, news, clock, pl, eq, pod, cfg, about, or saver (the configured
 // screensaver). The screen is rendered into PSRAM and handed to `row` (RGB565, top to bottom; false stops), then freed.

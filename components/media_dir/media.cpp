@@ -662,7 +662,7 @@ void play_history(const std::string &url)
     }
     if (h.podcast.empty()) {
         if (station >= 0) play_station(station);
-        else audio::play(url);
+        else play_url(url);
         return;
     }
     // ponytail: history keeps no feed address, so the episode plays alone (Next/Prev stay on it); open the show for the rest.
@@ -885,7 +885,7 @@ void next()
 void prev()
 {
     Now n = now();
-    if (n.mode == Mode::Radio) return play_station(n.station - 1);
+    if (n.mode == Mode::Radio) return play_station(std::max(n.station, 0) - 1);  // not in the list: as from the first
     if (n.mode == Mode::Music) {
         const std::vector<std::string> list = tracks();
         return play_track(n.folder, list, list.empty() ? 0 : (n.track + int(list.size()) - 1) % int(list.size()), n.subtitle);
@@ -903,6 +903,7 @@ void play_pause()
         const Now n = now();
         if (n.mode == Mode::Podcast && n.episode_index >= 0) return play_episode(n.podcast, episodes(), n.episode_index);
         if (n.mode == Mode::Music) return play_track(n.folder, tracks(), n.track, n.subtitle);
+        if (n.station < 0 && st.url.rfind("http", 0) == 0) return audio::play(st.url);  // a pasted address, not in the list
         return play_station(std::max(0, n.station));
     }
     default: {
