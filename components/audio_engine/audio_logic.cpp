@@ -86,18 +86,19 @@ std::string plain_http_url(std::string_view url)
     return "http://" + rest;
 }
 
-std::string playlist_first_url(std::string_view body)
+std::vector<std::string> playlist_urls(std::string_view body)
 {
-    if (is_hls(body)) return {};
+    std::vector<std::string> out;
+    if (is_hls(body)) return out;
     while (!body.empty()) {
         const size_t eol = body.find_first_of("\r\n");
         std::string_view line = trim(body.substr(0, eol));
         body = eol == std::string_view::npos ? std::string_view{} : body.substr(eol + 1);
         if (const size_t eq = line.find('='); contains(line.substr(0, 4), "file") && eq != std::string_view::npos)
             line = trim(line.substr(eq + 1));  // .pls: File1=http://...
-        if (contains(line.substr(0, 7), "http://") || contains(line.substr(0, 8), "https://")) return std::string(line);
+        if (contains(line.substr(0, 7), "http://") || contains(line.substr(0, 8), "https://")) out.emplace_back(line);
     }
-    return {};
+    return out;
 }
 
 void TsAudio::packet(const uint8_t *p, std::vector<uint8_t> &adts)
@@ -247,6 +248,7 @@ std::string extinf_title(std::string_view text)
         else if (key == "artist") artist = trim(value);
         else if (key == "url") talk = contains(value, "song_spot=\"T\"");  // iHeart: M = music, T = promos and talk
     }
+    if (contains(text.substr(0, 5), "<?xml")) return clean_title(text);
     if (attributes) return title.empty() || artist.empty() || talk ? "" : artist + " - " + title;
     const bool plain = contains(text, " - ") && text.size() <= 200 && text.find('<') == text.npos && text.find("://") == text.npos;
     return plain ? std::string(text) : "";
@@ -485,7 +487,75 @@ std::string tilde_record(std::string_view title)
     if (f.size() == 11) std::swap(f[0], f[1]);
     return f[0].empty() || f[1].empty() ? "" : std::string(f[0]) + " - " + std::string(f[1]);
 }
+
+std::string join(std::string_view artist, std::string_view song)
+{
+    artist = trim(artist), song = trim(song);
+    return artist.empty() || song.empty() ? "" : std::string(artist) + " - " + std::string(song);
+}
+
+// The text between two marks, "" if either is missing.
+std::string_view between(std::string_view s, std::string_view open, std::string_view close)
+{
+    size_t at = s.find(open);
+    if (at == s.npos) return {};
+    at += open.size();
+    const size_t end = s.find(close, at);
+    return end == s.npos ? std::string_view{} : s.substr(at, end - at);
+}
+
+// UTF-8 as it is; anything else is taken as Latin-1 (old encoders): invalid text broke the Web Console's JSON too.
+std::string to_utf8(std::string_view s)
+{
+    for (size_t i = 0; i < s.size();) {
+        const uint8_t c = uint8_t(s[i]);
+        const size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+        bool ok = n && i + n <= s.size();
+        for (size_t k = 1; ok && k < n; k++) ok = (uint8_t(s[i + k]) & 0xC0) == 0x80;
+        if (!ok) {
+            std::string out;
+            for (const char b : s) put_utf8(out, uint8_t(b));
+            return out;
+        }
+        i += n;
+    }
+    return std::string(s);
+}
 }  // namespace
+
+std::string clean_title(std::string_view raw)
+{
+    std::string text = to_utf8(trim(raw));
+    std::erase(text, '\r');
+    std::replace(text.begin(), text.end(), '\n', ' ');
+    std::string_view t = text;
+    const auto starts_with = [&](std::string_view p) { return t.size() >= p.size() && contains(t.substr(0, p.size()), p); };  // any case
+    for (const std::string_view p : {"now on air:", "now playing:", "on air:"})
+        if (starts_with(p)) t = trim(t.substr(p.size()));
+
+    if (starts_with("<")) {  // <RadioInfo>: Cidade FM, M80, Rádio Comercial
+        std::string out = join(between(t, "<DB_DALET_ARTIST_NAME>", "<"), between(t, "<DB_DALET_TITLE_NAME>", "<"));
+        for (size_t at; (at = out.find("&amp;")) != out.npos;) out.erase(at + 1, 4);
+        return out;
+    }
+    if (starts_with("{\"")) return "";  // a server's JSON status
+    if (starts_with("title=\"")) return contains(t, "song_spot=\"T\"") ? "" : extinf_title(t);
+    // iHeartRadio: Artist - text="Song" song_spot="M" ... (T = promos and talk)
+    if (const size_t at = t.find("- text=\""); at != t.npos)
+        return contains(t, "song_spot=\"T\"") ? "" : join(t.substr(0, at), between(t, "text=\"", "\""));
+    if (starts_with("song*")) {  // RDS: Song*title*artist*year*id
+        const size_t a = t.find('*', 5), b = a == t.npos ? a : t.find('*', a + 1);
+        if (b != t.npos) return join(t.substr(a + 1, b - a - 1), t.substr(5, a - 5));
+    }
+    if (const size_t at = t.find(" || "); at != t.npos) t = trim(t.substr(0, at));  // Hotmix: Artist - Song || 765 || S || id
+    if (starts_with("\""))  // rbb: "Song" von Artist
+        if (const size_t at = t.find("\" von "); at != t.npos) return join(t.substr(at + 6), t.substr(1, at - 1));
+    if (std::none_of(t.begin(), t.end(), [](unsigned char c) { return c >= 0x80 || std::isalnum(c); })) return "";  // "_", "-"
+    if (starts_with("- ")) t = trim(t.substr(2));  // no artist
+    if (t.find(" - ") == t.npos)
+        if (const size_t at = t.find(" / "); at != t.npos && t.find(" / ", at + 3) == t.npos) return join(t.substr(0, at), t.substr(at + 3));
+    return tilde_record(t);
+}
 
 std::string icy_stream_title(std::string_view meta)
 {
@@ -496,7 +566,7 @@ std::string icy_stream_title(std::string_view meta)
     // The title itself may contain apostrophes, so the end is the "';" that closes the field.
     size_t end = meta.find("';");
     if (end == std::string_view::npos) end = meta.rfind('\'');
-    return tilde_record(trim(meta.substr(0, end)));
+    return clean_title(meta.substr(0, end));
 }
 
 bool is_ogg_flac(const uint8_t *p, size_t n)

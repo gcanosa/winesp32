@@ -826,6 +826,20 @@ std::string parse_radio_logo(const char *json)
     return logo;
 }
 
+std::string radio_by_name_url(const std::string &name) { return std::string(app::RADIO_BROWSER_URL) + "/stations/search?limit=20&name=" + encode(name); }
+
+std::string parse_radio_logo_for(const char *json, const std::string &stream_url)
+{
+    const std::string twin = other_scheme(stream_url);
+    std::string logo;
+    each_result(json ? json : "", nullptr, [&](const cJSON *o) {
+        for (const char *key : {"url_resolved", "url"})
+            if (const std::string u = str(o, key); !u.empty() && (u == stream_url || u == twin)) return !(logo = clean_logo(str(o, "favicon"))).empty();
+        return false;
+    });
+    return logo;
+}
+
 static void tidy(Station &s);
 
 Station parse_radio_record(const char *json)

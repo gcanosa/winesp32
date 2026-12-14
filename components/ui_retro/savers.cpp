@@ -1249,13 +1249,13 @@ bool fetch_logo(Want &w, Rgba &img)
 {
     const std::string url = w.logo;
     // WebP, ICO and SVG aren't decoded here, nor pictures over LOGO_MAX_BYTES / LOGO_PNG_MAX_AREA. In order: the link,
-    // a site rule's JPEG twin of some resized WebP ones, the site's favicon (most broken logos are favicon.ico links that
-    // answer 404 or a web page), and last an image proxy that resizes and re-encodes whatever the link holds.
-    for (const std::string &u : {url, media::detail::webp_original_url(url), media::detail::favicon_url(url),
-                                 media::detail::proxy_logo_url(url)}) {
+    // a site rule's twin (some WebP, Wikimedia sizes), an image proxy that resizes and re-encodes whatever the link holds
+    // (a 900 KB picture), and last the site's favicon (most broken logos are favicon.ico links that answer 404 or a web page).
+    for (const std::string &u : {url, media::detail::webp_original_url(url), media::detail::proxy_logo_url(url),
+                                 media::detail::favicon_url(url)}) {
         if (u.empty() || s_logo_bad.count(u)) continue;
         const net::Response r = net::get(u, app::LOGO_MAX_BYTES);
-        if (r.ok() && decode_logo(r.body, img)) {
+        if (r.ok() && r.body.size() < app::LOGO_MAX_BYTES && decode_logo(r.body, img)) {  // at the limit: cut off, half a picture
             if (u != url) {
                 w.logo = u;  // job() records it, so the list's change isn't taken for an edit
                 if (!w.stream.empty()) media::set_station_logo(w.stream, u);
@@ -1612,6 +1612,7 @@ lv_obj_t *art_saver_open()
     s_src = lv_label_create(s_scr);
     lv_obj_set_style_text_font(s_src, FONT_SMALL, 0);
     lv_obj_set_width(s_src, TEXT_W);
+    lv_obj_set_height(s_src, lv_font_get_line_height(FONT_SMALL));  // one line: a second one ran under the badge
     lv_label_set_long_mode(s_src, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_style_text_align(s_src, LV_TEXT_ALIGN_RIGHT, 0);  // over the panel, clear of the cover; the badge lines up under it
     lv_obj_set_pos(s_src, TEXT_X, 12);

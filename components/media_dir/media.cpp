@@ -357,7 +357,19 @@ static Station find_station(const std::string &stream_url, bool *answered)
     return out;
 }
 
-std::string find_station_logo(const std::string &stream_url, bool *answered) { return find_station(stream_url, answered).logo; }
+std::string find_station_logo(const std::string &stream_url, bool *answered)
+{
+    const std::string logo = find_station(stream_url, answered).logo;
+    if (!logo.empty() || !*answered) return logo;
+    // A station listed by its playlist (.m3u / .pls) isn't found by the stream inside it: by name then, same stream.
+    std::string name;
+    for (const Station &s : stations())
+        if (s.url == stream_url) name = s.name;
+    if (name.empty()) return "";
+    const net::Response r = net::get(detail::radio_by_name_url(name), 64 * 1024);
+    *answered = r.ok();
+    return r.ok() ? detail::parse_radio_logo_for(r.body.c_str(), stream_url) : "";
+}
 
 void set_station_logo(const std::string &stream_url, const std::string &logo)
 {

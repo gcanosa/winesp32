@@ -19,8 +19,8 @@ const char *format_name(Format f);
 // From the Content-Type header first, then the URL's file extension. Unknown means "try MP3".
 Format detect_format(std::string_view content_type, std::string_view url);
 
-// First stream URL in an .m3u or .pls playlist, or "" if none. HLS (#EXT-X-) playlists return "".
-std::string playlist_first_url(std::string_view body);
+// The stream URLs in an .m3u or .pls playlist (a station's servers, in order). None for HLS (#EXT-X-) playlists.
+std::vector<std::string> playlist_urls(std::string_view body);
 bool is_hls(std::string_view body);
 
 // The same address over plain HTTP, or "" when it must stay on TLS: not https, or carrying a token or a password.
@@ -85,7 +85,10 @@ std::string id3v2_title(const uint8_t *p, size_t n);
 // from p, length}; {0, 0} without one wholly inside p[0..n).
 std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n);
 
-// "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song". United Radio's `~` records come out the same way.
+// "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song". Put through clean_title().
+// A stream's title made fit to show: the record formats broadcasters' systems send (iHeartRadio, United Radio, RDS, Bauer
+// Portugal's XML, Hotmix, rbb) become "Artist - Song", "" for ads, jingles and junk; other text stays as it is.
+std::string clean_title(std::string_view title);
 std::string icy_stream_title(std::string_view meta);
 
 // Removes ICY metadata blocks from a Shoutcast/Icecast stream. After every `metaint` audio bytes the server

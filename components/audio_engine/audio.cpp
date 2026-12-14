@@ -168,6 +168,11 @@ void close_client(esp_http_client_handle_t c)
     esp_http_client_cleanup(c);
 }
 
+// Stream task only: the servers of the last .m3u / .pls opened this session, and the one in use. When it doesn't answer,
+// run_session() goes to the next (SHOUTcast stations list several, and the first may be down).
+std::vector<std::string> s_servers;
+size_t s_server;
+
 // Opens url at a byte offset, following redirects and .m3u/.pls playlists (url is updated to the final one).
 // On failure returns nullptr with *error set; *permanent means retrying won't help (4xx, bad playlist).
 // An HLS playlist also returns nullptr, with its text in *hls. `raw` returns whatever the URL serves, playlists
@@ -246,14 +251,15 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
             *error = "HLS";
             return nullptr;
         }
-        const std::string next = playlist_first_url(body);
-        if (next.empty()) {
+        s_servers = playlist_urls(body);
+        s_server = 0;
+        if (s_servers.empty()) {
             *error = "empty playlist";
             *permanent = true;
             return nullptr;
         }
-        ESP_LOGI(TAG, "playlist -> %s", next.c_str());
-        url = next;
+        url = s_servers[0];
+        ESP_LOGI(TAG, "playlist -> %s (%u servers)", url.c_str(), unsigned(s_servers.size()));
     }
     *error = "too many redirects";
     *permanent = true;
@@ -513,6 +519,7 @@ void run_file(const std::string &path, uint32_t offset)
 void run_session(std::string url, uint32_t offset, uint32_t base_ms)
 {
     reset_pipeline();
+    s_servers.clear();
     s_paused = false;
     s_base_ms = base_ms;
     edit_status([&](Status &s) {
@@ -561,6 +568,12 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             return;
         }
         if (!hls.empty()) return run_hls(url, std::move(hls));
+        if (!c && s_servers.size() > 1) {
+            s_server = (s_server + 1) % s_servers.size();
+            if (s_server) permanent = false;  // a refusal only counts once every server was asked
+            url = s_servers[s_server];
+            ESP_LOGW(TAG, "%s, next server: %s", error.c_str(), url.c_str());
+        }
         if (!c && permanent) {
             ESP_LOGE(TAG, "%s: %s", url.c_str(), error.c_str());
             edit_status([&](Status &s) {

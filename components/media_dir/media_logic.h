@@ -125,6 +125,9 @@ std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 std::string radio_by_url_url(const std::string &stream_url);
 std::string parse_radio_logo(const char *json);
 Station parse_radio_record(const char *json);  // the same records as a station without URL: first name, its genre and country, that logo
+// The logo of the record whose stream or playlist address is stream_url (http or https), among a name search's results.
+std::string parse_radio_logo_for(const char *json, const std::string &stream_url);
+std::string radio_by_name_url(const std::string &name);
 std::string other_scheme(std::string_view url);  // http://x <-> https://x, "" for anything else
 std::pair<std::string, std::string> split_title(std::string_view text);
 

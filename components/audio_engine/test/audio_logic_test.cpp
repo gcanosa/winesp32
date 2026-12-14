@@ -39,10 +39,10 @@ static void test_format()
 
 static void test_playlist()
 {
-    assert(playlist_first_url("#EXTM3U\n#EXTINF:-1,Radio\r\nhttp://a.b/stream\n") == "http://a.b/stream");
-    assert(playlist_first_url("[playlist]\nNumberOfEntries=2\nFile1=https://s1/x \nTitle1=X\nFile2=http://s2\n") == "https://s1/x");
-    assert(playlist_first_url("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://a/v.m3u8\n").empty());
-    assert(playlist_first_url("garbage").empty());
+    assert((playlist_urls("#EXTM3U\n#EXTINF:-1,Radio\r\nhttp://a.b/stream\n") == std::vector<std::string>{"http://a.b/stream"}));
+    assert((playlist_urls("[playlist]\nNumberOfEntries=2\nFile1=https://s1/x \nTitle1=X\nFile2=http://s2\n") == std::vector<std::string>{"https://s1/x", "http://s2"}));
+    assert(playlist_urls("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://a/v.m3u8\n").empty());
+    assert(playlist_urls("garbage").empty());
     assert(plain_http_url("https://a.b/live.mp3") == "http://a.b/live.mp3");
     assert(plain_http_url("https://a.b:443/x") == "http://a.b/x" && plain_http_url("https://a.b:8443") == "http://a.b:8443");
     assert(plain_http_url("http://a.b/x").empty() && plain_http_url("https://a.b/x?token=1").empty());
@@ -60,6 +60,17 @@ static void test_icy_title()
     assert(icy_stream_title("StreamTitle='COLDPLAY~VIOLET HILL~VIVA LA VIDA~2008~~181~2026-12-14T10:35:15~2026-12-14T10:35:15~Virgin Radio';StreamUrl='';") == "COLDPLAY - VIOLET HILL");
     assert(icy_stream_title("StreamTitle='Virgin Radio Rock 2K~~~~~13~2026-12-14T09:37:47~2026-12-14T09:37:48~Virgin Radio Rock 2K~1.06~039069f0';").empty());
     assert(icy_stream_title("StreamTitle='A~B - C';") == "A~B - C" && icy_stream_title("StreamTitle='1~2~3~4~5~6~7~8~9';") == "1~2~3~4~5~6~7~8~9");
+    // Formats found on air (2026-12-14, 733 stations).
+    assert(clean_title(R"(Gene Autry - text="Here Comes Santa Claus" song_spot="M" length="00:02:30")") == "Gene Autry - Here Comes Santa Claus");
+    assert(clean_title(R"( - text="Spot Block End" amgTrackId="9876543")").empty() && clean_title(R"(LA's #1 - text="102.7 KIIS FM" song_spot="T" TAID="0")").empty());
+    assert(clean_title(R"(title="Better Now",artist="POST MALONE",url="song_spot="F" MediaBaseId="0"")") == "POST MALONE - Better Now");
+    assert(clean_title("<?xml version=\"1.0\"?><RadioInfo><Table><DB_DALET_ARTIST_NAME>Black &amp; Co</DB_DALET_ARTIST_NAME><DB_DALET_TITLE_NAME>Nadar</DB_DALET_TITLE_NAME></Table></RadioInfo>\r\n") == "Black & Co - Nadar");
+    assert(clean_title("{\"status\":1}").empty() && clean_title("_").empty() && clean_title(" -").empty() && clean_title(" - Morning Show") == "Morning Show" && clean_title("A\r\nB") == "A B" && clean_title("").empty());
+    assert(clean_title("Song*LOSE CONTROL*TEDDY SWIMS*2023*a492dcae") == "TEDDY SWIMS - LOSE CONTROL");
+    assert(clean_title("SALOME DE BAHIA - Outro Lougar || 765 || S || d03c") == "SALOME DE BAHIA - Outro Lougar");
+    assert(clean_title("\"Tonight\" von The Rubettes") == "The Rubettes - Tonight" && clean_title("Now On Air: EAGLES - ONE OF THESE NIGHTS") == "EAGLES - ONE OF THESE NIGHTS");
+    assert(clean_title("MAANAM / WYJATKOWO ZIMNY MAJ") == "MAANAM - WYJATKOWO ZIMNY MAJ" && clean_title("Years / Years - King") == "Years / Years - King");
+    assert(clean_title("Kir\xE1ly Linda - Szerelem") == "Kir\u00e1ly Linda - Szerelem" && clean_title("Ağlayayım mı") == "Ağlayayım mı" && clean_title("中国之声") == "中国之声");
 }
 
 static void test_id3()
