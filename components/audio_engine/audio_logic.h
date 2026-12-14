@@ -22,6 +22,8 @@ Format detect_format(std::string_view content_type, std::string_view url);
 // The stream URLs in an .m3u or .pls playlist (a station's servers, in order). None for HLS (#EXT-X-) playlists.
 std::vector<std::string> playlist_urls(std::string_view body);
 bool is_hls(std::string_view body);
+// Where the deflate data of a gzip file starts (its header varies in length), 0 if this isn't one.
+size_t gzip_data_offset(std::string_view body);
 
 // The same address over plain HTTP, or "" when it must stay on TLS: not https, or carrying a token or a password.
 std::string plain_http_url(std::string_view url);

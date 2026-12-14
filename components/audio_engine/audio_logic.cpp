@@ -77,6 +77,22 @@ Format detect_format(std::string_view content_type, std::string_view url)
 
 bool is_hls(std::string_view body) { return contains(body, "#EXT-X-"); }
 
+size_t gzip_data_offset(std::string_view b)
+{
+    if (b.size() < 18 || b.substr(0, 3) != "\x1f\x8b\x08") return 0;
+    const uint8_t flags = uint8_t(b[3]);
+    size_t at = 10;
+    if (flags & 4) at += 2 + uint8_t(b[10]) + (uint8_t(b[11]) << 8);  // extra field
+    for (const uint8_t text : {8, 16})                                // file name, comment: zero-terminated
+        if (flags & text) {
+            const size_t end = b.find('\0', at);
+            if (end == b.npos) return 0;
+            at = end + 1;
+        }
+    if (flags & 2) at += 2;  // header checksum
+    return at + 8 < b.size() ? at : 0;
+}
+
 std::string plain_http_url(std::string_view url)
 {
     if (url.substr(0, 8) != "https://" || url.find_first_of("?@") != url.npos) return {};
@@ -504,7 +520,47 @@ std::string_view between(std::string_view s, std::string_view open, std::string_
     return end == s.npos ? std::string_view{} : s.substr(at, end - at);
 }
 
-// UTF-8 as it is; anything else is taken as Latin-1 (old encoders): invalid text broke the Web Console's JSON too.
+// &amp; &quot; &apos; &#39; ... replaced by their characters; an unknown one stays.
+void unescape(std::string &s)
+{
+    for (size_t at = 0; (at = s.find('&', at)) != s.npos; at++) {
+        const size_t end = s.find(';', at);
+        if (end == s.npos || end - at > 8) continue;
+        const std::string name = s.substr(at + 1, end - at - 1);
+        uint32_t c = name == "amp" ? '&' : name == "quot" ? '"' : name == "apos" ? '\'' : 0;
+        if (name.size() > 1 && name[0] == '#')
+            c = uint32_t((name[1] | 32) == 'x' ? strtoul(name.c_str() + 2, nullptr, 16) : strtoul(name.c_str() + 1, nullptr, 10));
+        if (c < 32 || c > 0x10FFFF) continue;
+        std::string utf8;
+        put_utf8(utf8, c);
+        s.replace(at, end - at + 1, utf8);
+        at += utf8.size() - 1;
+    }
+}
+
+// Text that isn't UTF-8, from old encoders: Windows-1251 when letters above ASCII outnumber the ASCII ones (Russian),
+// else Windows-1252 (Latin-1 and typographic quotes, dashes, bullet).
+std::string from_windows(std::string_view s)
+{
+    int high = 0, ascii = 0;
+    for (const unsigned char c : s) high += c >= 0xC0, ascii += c < 0x80 && std::isalpha(c);
+    std::string out;
+    for (const unsigned char c : s) {
+        uint32_t u = c;
+        if (c == 0x85) u = 0x2026;
+        else if (c == 0x91 || c == 0x92) u = '\'';
+        else if (c == 0x93 || c == 0x94) u = '"';
+        else if (c == 0x95) u = 0x2022;
+        else if (c == 0x96 || c == 0x97) u = '-';
+        else if (high > ascii && c >= 0xC0) u = 0x410 + c - 0xC0;
+        else if (high > ascii && (c == 0xA8 || c == 0xB8)) u = c == 0xA8 ? 0x401 : 0x451;
+        else if (c >= 0x80 && c < 0xA0) continue;
+        put_utf8(out, u);
+    }
+    return out;
+}
+
+// UTF-8 as it is, anything else converted: invalid text broke the Web Console's JSON too.
 std::string to_utf8(std::string_view s)
 {
     for (size_t i = 0; i < s.size();) {
@@ -512,11 +568,7 @@ std::string to_utf8(std::string_view s)
         const size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : c >= 0xE0 && c < 0xF0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
         bool ok = n && i + n <= s.size();
         for (size_t k = 1; ok && k < n; k++) ok = (uint8_t(s[i + k]) & 0xC0) == 0x80;
-        if (!ok) {
-            std::string out;
-            for (const char b : s) put_utf8(out, uint8_t(b));
-            return out;
-        }
+        if (!ok) return from_windows(s);
         i += n;
     }
     return std::string(s);
@@ -526,6 +578,7 @@ std::string to_utf8(std::string_view s)
 std::string clean_title(std::string_view raw)
 {
     std::string text = to_utf8(trim(raw));
+    unescape(text);
     std::erase(text, '\r');
     std::replace(text.begin(), text.end(), '\n', ' ');
     std::string_view t = text;
@@ -533,11 +586,8 @@ std::string clean_title(std::string_view raw)
     for (const std::string_view p : {"now on air:", "now playing:", "on air:"})
         if (starts_with(p)) t = trim(t.substr(p.size()));
 
-    if (starts_with("<")) {  // <RadioInfo>: Cidade FM, M80, Rádio Comercial
-        std::string out = join(between(t, "<DB_DALET_ARTIST_NAME>", "<"), between(t, "<DB_DALET_TITLE_NAME>", "<"));
-        for (size_t at; (at = out.find("&amp;")) != out.npos;) out.erase(at + 1, 4);
-        return out;
-    }
+    if (starts_with("<"))  // <RadioInfo>: Cidade FM, M80, Rádio Comercial
+        return join(between(t, "<DB_DALET_ARTIST_NAME>", "<"), between(t, "<DB_DALET_TITLE_NAME>", "<"));
     if (starts_with("{\"")) return "";  // a server's JSON status
     if (starts_with("title=\"")) return contains(t, "song_spot=\"T\"") ? "" : extinf_title(t);
     // iHeartRadio: Artist - text="Song" song_spot="M" ... (T = promos and talk)
@@ -551,6 +601,11 @@ std::string clean_title(std::string_view raw)
     if (starts_with("\""))  // rbb: "Song" von Artist
         if (const size_t at = t.find("\" von "); at != t.npos) return join(t.substr(at + 6), t.substr(1, at - 1));
     if (std::none_of(t.begin(), t.end(), [](unsigned char c) { return c >= 0x80 || std::isalnum(c); })) return "";  // "_", "-"
+    for (const std::string_view tail : {".mp3", " - 0:00"})  // a file name; Relax FM's missing length
+        if (t.size() > tail.size() && contains(t.substr(t.size() - tail.size()), tail)) t = trim(t.substr(0, t.size() - tail.size()));
+    if (const size_t dash = t.find(" - "); dash != t.npos)  // Artist - Song | show, next song or station
+        if (const size_t bar = t.find(" | ", dash); bar != t.npos) t = trim(t.substr(0, bar));
+    if (starts_with("unknown - ")) t = t.substr(8);
     if (starts_with("- ")) t = trim(t.substr(2));  // no artist
     if (t.find(" - ") == t.npos)
         if (const size_t at = t.find(" / "); at != t.npos && t.find(" / ", at + 3) == t.npos) return join(t.substr(0, at), t.substr(at + 3));

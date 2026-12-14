@@ -22,6 +22,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
+#include "miniz.h"
 #include "output.h"
 #include "settings.h"
 
@@ -168,6 +169,26 @@ void close_client(esp_http_client_handle_t c)
     esp_http_client_cleanup(c);
 }
 
+// RTP (Portugal) sends about half of its playlists gzipped, asked for or not: unpacked in place, by the ROM's tinfl.
+void gunzip(std::string &body)
+{
+    const size_t at = gzip_data_offset(body);
+    if (!at) return;
+    uint32_t size;  // the last 4 bytes
+    memcpy(&size, body.data() + body.size() - 4, 4);
+    if (!size || size > app::PLAYLIST_MAX_BYTES) return;
+    auto *inf = static_cast<tinfl_decompressor *>(heap_caps_malloc(sizeof(tinfl_decompressor), MALLOC_CAP_SPIRAM));  // ~11 KB
+    if (!inf) return;
+    tinfl_init(inf);
+    std::string out(size, '\0');
+    auto *const to = reinterpret_cast<uint8_t *>(out.data());
+    size_t in = body.size() - at - 8, got = size;
+    if (tinfl_decompress(inf, reinterpret_cast<const uint8_t *>(body.data()) + at, &in, to, to, &got,
+                         TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF) == TINFL_STATUS_DONE && got == size)
+        body = std::move(out);
+    heap_caps_free(inf);
+}
+
 // Stream task only: the servers of the last .m3u / .pls opened this session, and the one in use. When it doesn't answer,
 // run_session() goes to the next (SHOUTcast stations list several, and the first may be down).
 std::vector<std::string> s_servers;
@@ -246,6 +267,7 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
         char buf[512];
         for (int n; body.size() < app::PLAYLIST_MAX_BYTES && (n = esp_http_client_read(c, buf, sizeof buf)) > 0;) body.append(buf, n);
         close_client(c);
+        gunzip(body);
         if (hls && is_hls(body)) {
             *hls = std::move(body);
             *error = "HLS";
@@ -330,6 +352,7 @@ bool fetch_text(std::string &url, std::string &body, std::string *error)
     while (body.size() < app::PLAYLIST_MAX_BYTES && (n = esp_http_client_read(c, buf, sizeof buf)) > 0) body.append(buf, n);
     hls_done(n == 0 && esp_http_client_is_complete_data_received(c));
     if (n < 0) *error = "playlist read failed";
+    gunzip(body);
     return n >= 0;
 }
 

@@ -60,6 +60,15 @@ static void test_icy_title()
     assert(icy_stream_title("StreamTitle='COLDPLAY~VIOLET HILL~VIVA LA VIDA~2008~~181~2026-12-14T10:35:15~2026-12-14T10:35:15~Virgin Radio';StreamUrl='';") == "COLDPLAY - VIOLET HILL");
     assert(icy_stream_title("StreamTitle='Virgin Radio Rock 2K~~~~~13~2026-12-14T09:37:47~2026-12-14T09:37:48~Virgin Radio Rock 2K~1.06~039069f0';").empty());
     assert(icy_stream_title("StreamTitle='A~B - C';") == "A~B - C" && icy_stream_title("StreamTitle='1~2~3~4~5~6~7~8~9';") == "1~2~3~4~5~6~7~8~9");
+    using namespace std::string_literals;
+    const std::string gz = "\x1f\x8b\x08"s, rest = "\0\0\0\0\0\x03"s, data(20, 'x');
+    assert(gzip_data_offset(gz + "\0"s + rest + data) == 10 && gzip_data_offset(gz + "\x08"s + rest + "a.m3u8\0"s + data) == 17);
+    assert(gzip_data_offset("#EXTM3U\n#EXT-X-VERSION:3\n") == 0 && gzip_data_offset(gz + "\x08"s + rest + data) == 0);
+    assert(clean_title("Chronic City - Key Biscayne | FM4 Conny Lee bis 1") == "Chronic City - Key Biscayne");
+    assert(clean_title("Asima | a - b") == "Asima | a - b" && clean_title("MayDance - inspire - 0:00") == "MayDance - inspire");
+    assert(clean_title("Unknown - Mask Off.mp3") == "Mask Off" && clean_title("Tom &amp; Jerry &#8226; It&#39;s &foo; A&B") == "Tom & Jerry \u2022 It's &foo; A&B");
+    assert(clean_title("\xCA\xE0\xEC\xE5\xF0\xED\xFB\xE9 \xEE\xF0\xEA\xE5\xF1\xF2\xF0 - A") == "Камерный оркестр - A");
+    assert(clean_title("Barak \x96 Bondadoso \x95 Wei\xDF" "e") == "Barak - Bondadoso \u2022 Wei\u00dfe");
     // Formats found on air (2026-12-14, 733 stations).
     assert(clean_title(R"(Gene Autry - text="Here Comes Santa Claus" song_spot="M" length="00:02:30")") == "Gene Autry - Here Comes Santa Claus");
     assert(clean_title(R"( - text="Spot Block End" amgTrackId="9876543")").empty() && clean_title(R"(LA's #1 - text="102.7 KIIS FM" song_spot="T" TAID="0")").empty());
