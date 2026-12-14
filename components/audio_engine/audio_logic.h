@@ -92,6 +92,8 @@ std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n);
 // Portugal's XML, Hotmix, rbb) become "Artist - Song", "" for ads, jingles and junk; other text stays as it is.
 std::string clean_title(std::string_view title);
 std::string icy_stream_title(std::string_view meta);
+// How far into the song its title was sent, where the station says so (United Radio web channels); -1 = it doesn't.
+int icy_elapsed_ms(std::string_view meta);
 
 // Removes ICY metadata blocks from a Shoutcast/Icecast stream. After every `metaint` audio bytes the server
 // sends one length byte (x16) and that many bytes of metadata.
@@ -158,6 +160,20 @@ private:
     Biquad band_[app::EQ_BANDS] = {};
     float preamp_ = 1;
     bool active_ = false;
+};
+
+// Plays faster or slower at the same pitch (podcasts): WSOLA. Pieces of STRETCH_SEQ_MS are taken from the recording
+// further apart (or closer) than they are laid down, each one slid to where it best matches the end of the last.
+class Stretch {
+public:
+    // Takes `frames` of interleaved stereo at `rate`; out = what is ready at `percent` speed (50..300), maybe nothing.
+    void feed(const int16_t *stereo, size_t frames, int rate, int percent, std::vector<int16_t> &out);
+    void reset();
+
+private:
+    std::vector<int16_t> in_, tail_;  // not used yet; the end of the last piece, to be crossfaded into the next
+    int rate_ = 0;
+    uint32_t frac_ = 0;  // hundredths of a frame left over by the skips
 };
 
 // Software volume: 0..100 percent -> Q15 gain on a squared curve (perceptually smoother than linear).

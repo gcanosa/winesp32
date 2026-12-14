@@ -30,6 +30,8 @@ struct Status {
     uint32_t position_ms = 0;
     uint32_t duration_ms = 0;  // 0 for live streams or when unknown
     bool seekable = false;     // a file (Content-Length known) in MP3 or AAC: seek() and resume positions work
+    int32_t title_ms = 0;      // live streams: position_ms when `title` began to be heard (< 0: before we tuned in)...
+    bool title_joined = true;  // ...or, when true, the song was already on when the stream was joined (its start isn't known)
     bool ended = false;        // stopped because a file played to its end (for auto-next / marking played)
 };
 
@@ -43,7 +45,9 @@ esp_err_t init();  // after bsp::init() (I2C bus) and settings::init() (output, 
 
 // Starts a stream or file: an http(s) URL, or "file:/sdcard/..." for one on the card (pausable in any format).
 // start_ms resumes a podcast; it is honored once the bitrate is known (MP3/AAC files).
-void play(const std::string &url, uint32_t start_ms = 0);
+// speed: percent, 100 = as recorded (podcasts; the pitch stays). It holds for what this call starts.
+void play(const std::string &url, uint32_t start_ms = 0, int speed = 100);
+void set_speed(int percent);      // of what plays now; positions and seeks stay in the file's own time
 // Plays an MP3 already in memory (a short clip); status().url reads "mem:". The data must stay valid until it ends.
 void play_memory(const uint8_t *data, size_t size);
 void stop();

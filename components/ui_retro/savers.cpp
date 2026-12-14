@@ -955,6 +955,8 @@ constexpr int CW = 368;
 constexpr int BADGE = 44, BADGE_X = W - 14 - BADGE, BADGE_Y = 32;
 
 // Pictures that are not covers (logos, tiles) stay in the clear part of the square, left of where it fades into the panel.
+constexpr int WORDS_ART = 52;  // the Lyrics saver: the cover, small, top left
+
 constexpr logo::Zone LOGO_ZONE = {16, 28, SCRIM_X - 32, PX - 56};
 
 struct Cover {
@@ -1001,6 +1003,10 @@ Want s_asked;
 uint32_t s_asked_at;
 std::string s_key;
 Palette s_pal, s_from, s_to;
+// The Lyrics saver: this one with the words laid over it while they can be shown in time.
+lv_obj_t *s_words, *s_words_img, *s_words_artist, *s_words_song;
+Karaoke s_karaoke;
+lv_timer_t *s_words_timer;
 
 void drop(Cover *c)
 {
@@ -1039,6 +1045,13 @@ void apply(const Palette &p)
     lv_obj_set_style_text_color(s_artist, rgb(p.artist), 0);
     lv_obj_set_style_text_color(s_song, rgb(p.song), 0);
     lv_obj_set_style_border_color(s_badge, rgb(scale(p.accent, 0.7f)), 0);
+    if (s_words) {
+        lv_obj_set_style_bg_color(s_words, rgb(p.top), 0);
+        lv_obj_set_style_bg_grad_color(s_words, rgb(p.bottom), 0);
+        lv_obj_set_style_text_color(s_words_artist, rgb(p.accent), 0);
+        lv_obj_set_style_text_color(s_words_song, rgb(p.song), 0);
+        karaoke_colors(s_karaoke, p.artist, lerp(p.top, p.accent, 0.45f));
+    }
     s_pal = p;
 }
 
@@ -1437,6 +1450,11 @@ void swap_in()
     lv_image_set_src(s_badge, s_badge_on ? &c->badge_dsc : nullptr);
     lv_obj_set_hidden(s_badge, !s_badge_on);
     lv_obj_set_style_opa(s_badge, s_badge_new ? 0 : LV_OPA_COVER, 0);
+    if (s_words) {
+        lv_image_set_src(s_words_img, c ? &c->dsc : nullptr);
+        if (c) lv_image_set_scale(s_words_img, uint32_t(WORDS_ART * 256 / H));
+        lv_obj_set_hidden(s_words_img, !c);
+    }
     if (had != s_badge_on) show_text(s_lines);  // the text moves under the badge, or back up
     place_edge(c && c->photo ? CW : PX);  // a wider cover, or a square logo: the fade and the panel move now, under the crossfade
     if (!s_old && !s_img) return apply(s_to);  // the placeholder, again
@@ -1455,7 +1473,7 @@ void swap_in()
 // accent color: drawing it as many small rectangles cost half a core (the screen is redrawn in 20-line strips).
 void wave_tick(lv_timer_t *)
 {
-    if (!s_wave_on || !s_wave_buf) return;
+    if (!s_wave_on || !s_wave_buf || (s_words && !lv_obj_is_hidden(s_words))) return;  // off, or under the words
     const audio::Levels lv = audio::levels();
     const logo::Rows now = logo::wave_alpha(s_wave_buf->data, int(s_wave_buf->header.stride), TEXT_W, WAVE_H, lv.wave, app::SCOPE_POINTS, 2);
     if (const uint32_t color = lerp(s_pal.accent, WHITE, 0.45f); color != s_wave_color) {
@@ -1469,6 +1487,41 @@ void wave_tick(lv_timer_t *)
     const lv_area_t dirty = {box.x1, box.y1 + std::min(now.first, s_wave_rows.first), box.x2, box.y1 + std::max(now.last, s_wave_rows.last)};
     s_wave_rows = now;
     lv_obj_invalidate_area(s_wave, &dirty);
+}
+
+void words_tick(lv_timer_t *)
+{
+    const lyrics::View v = lyrics::view();
+    lv_obj_set_hidden(s_words, !v.timed);
+    if (!v.timed) return;
+    set_text(s_words_artist, v.artist);
+    set_text(s_words_song, v.song);
+    karaoke_show(s_karaoke, v);
+}
+
+lv_obj_t *text(lv_obj_t *parent, const lv_font_t *font, int w);
+
+void words_build()
+{
+    s_words = lv_obj_create(s_scr);
+    lv_obj_remove_style_all(s_words);
+    lv_obj_set_size(s_words, W, H);
+    lv_obj_set_style_bg_opa(s_words, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_grad_dir(s_words, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_scrollable(s_words, false);
+    s_words_img = lv_image_create(s_words);
+    lv_image_set_pivot(s_words_img, 0, 0);
+    lv_obj_set_pos(s_words_img, 14, 12);
+    lv_obj_set_hidden(s_words_img, true);
+    s_words_artist = text(s_words, FONT_BIG, W - 100);
+    s_words_song = text(s_words, FONT_UI, W - 100);
+    for (auto [l, y] : {std::pair{s_words_artist, 18}, std::pair{s_words_song, 40}}) {
+        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(l, lv_font_get_line_height(lv_obj_get_style_text_font(l, LV_PART_MAIN)));
+        lv_obj_set_pos(l, 14 + WORDS_ART * CW / H + 12, y);
+    }
+    karaoke_build(s_karaoke, s_words, 10, 88, W - 20, false);
+    lv_obj_set_hidden(s_words, true);
 }
 
 void tick(lv_timer_t *)
@@ -1551,6 +1604,9 @@ void closed(lv_event_t *)
     s_session++;  // a job still out frees its own cover
     lv_timer_delete(s_timer);
     lv_timer_delete(s_wave_timer);
+    if (s_words_timer) lv_timer_delete(s_words_timer);
+    s_words_timer = nullptr;
+    s_words = nullptr;
     lv_anim_delete(s_scr, fade_step);
     for (Cover **c : {&s_cur, &s_old_cover, &s_in}) drop(*c), *c = nullptr;
     s_scr = s_img = s_old = s_wave = s_badge = nullptr;
@@ -1569,7 +1625,36 @@ uint16_t *station_logo_px(const std::string &name, const std::string &stream, co
 }
 }  // namespace
 
-lv_obj_t *art_saver_open()
+LyricsColors cover_colors(const LyricsColors &none)
+{
+    static cover::Want asked;
+    static uint32_t color, checked;  // color 0: none, or not here yet
+    if (!checked || lv_tick_elaps(checked) > 1000) {
+        checked = lv_tick_get() | 1;
+        cover::Want w = cover::now_lines().want;
+        if (w.term.empty() && w.file.empty()) w = {};
+        if (!(w == asked)) {
+            asked = w;
+            color = 0;
+            if (!w.term.empty() || !w.file.empty()) net::post([w] {
+                uint32_t avg = 0;
+                if (cover::Cover *c = w.file.empty() ? nullptr : cover::local_cover(w.file)) avg = c->color, cover::drop(c);
+                else if (const std::string url = media::cover_url(w.term, w.podcast, 100, w.hint); !url.empty())
+                    if (const net::Response r = net::get(url, app::ART_COVER_MAX_BYTES); r.ok()) heap_caps_free(nasa::decode(r.body, 64, 64, &avg, true));
+                if (!avg || !bsp::lock()) return;
+                if (w == asked) color = avg;
+                bsp::unlock();
+            });
+        }
+    }
+    if (!color) return none;
+    cover::Cover c;
+    c.color = color;
+    const cover::Palette p = cover::palette_for(&c);
+    return {p.top, p.artist, lerp(p.top, p.accent, 0.45f), p.accent, p.song};
+}
+
+lv_obj_t *art_saver_open(bool lyrics)
 {
     using namespace cover;
     s_session++;
@@ -1660,6 +1745,8 @@ lv_obj_t *art_saver_open()
     lv_obj_set_style_text_font(s_time, FONT_SMALL, 0);
     lv_obj_align(s_time, LV_ALIGN_TOP_RIGHT, -(W - TEXT_X - TEXT_W), H - 20);  // under the bar's right end
     lv_label_set_text(s_time, "");
+    s_words = nullptr;
+    if (lyrics) words_build();
     apply(palette_for(nullptr));
     lv_obj_set_hidden(s_track, true);
     lv_obj_set_hidden(s_fill, true);
@@ -1668,6 +1755,7 @@ lv_obj_t *art_saver_open()
     s_wave_color = 0xFFFFFFFF;
     s_timer = lv_timer_create(tick, 1000, nullptr);
     s_wave_timer = lv_timer_create(wave_tick, WAVE_FRAME_MS, nullptr);
+    s_words_timer = lyrics ? lv_timer_create(words_tick, 100, nullptr) : nullptr;
     s_edge = PX;
     lv_obj_add_event_cb(s_scr, closed, LV_EVENT_DELETE, nullptr);
     tick(nullptr);  // the first song straight away, its cover when it arrives

@@ -1,12 +1,12 @@
 idf_component_register(
     SRCS "web.cpp"
     INCLUDE_DIRS "include"
-    EMBED_FILES "../../web/manifest.webmanifest" "../../web/icon-192.png"
+    EMBED_FILES "../../web/manifest.webmanifest" "../../web/icon-192.png" "../../docs/logo.png"
     PRIV_REQUIRES ui_retro app_core audio_engine media_dir weather_service news_service board_bsp esp_http_server app_update esp_app_format esp_https_ota esp_http_client mbedtls nvs_flash
                   espressif__cjson esp_timer esp_driver_spi esp_driver_i2c)
 
 # The page, script and style go in gzipped (102 KB -> 31 KB) and are sent with Content-Encoding: gzip.
-foreach(name console.html console.js retro.css)
+foreach(name console.html console.js retro.css lyrics.html)
     set(src ${CMAKE_CURRENT_SOURCE_DIR}/../../web/${name})
     set(gz ${CMAKE_CURRENT_BINARY_DIR}/${name}.gz)
     add_custom_command(OUTPUT ${gz}

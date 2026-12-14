@@ -37,6 +37,10 @@ const LANG = {
     'Player': 'Reproductor', 'Stations': 'Emisoras', 'Weather': 'Clima', 'News': 'Noticias', 'System': 'Sistema',
     'STOPPED': 'PARADO', 'CONNECTING': 'CONECTANDO', 'BUFFERING': 'CARGANDO', 'PLAYING': 'SONANDO', 'PAUSED': 'PAUSA',
     'RECONNECTING': 'RECONEXIÓN', 'OFFLINE': 'SIN RED', 'STEREO': 'ESTÉREO', 'BUFFER': 'BÚFER', 'VOLUME': 'VOLUMEN', 'needs the external stereo output': 'requiere la salida estéreo externa', 'Double click: center': 'Doble clic: centro',
+    'LYRICS': 'LETRA', 'Amber': 'Ámbar', 'Cover colors': 'Colores de la tapa', 'Neon': 'Neón', 'Blue': 'Azul', 'Paper': 'Papel', 'Random (each song)': 'Al azar (cada canción)', 'fill word by word (estimated; off: the whole line lights up)': 'por palabra (estimado; si no, se ilumina la línea entera)',
+    'Full screen, for a TV or a monitor': 'Pantalla completa, para una TV o un monitor',
+    'SONGS HEARD': 'CANCIONES OÍDAS', 'Kept': 'Guardadas', 'Clear': 'Vaciar', 'Keep this song': 'Guardar esta canción', 'Podcast speed': 'Velocidad del podcast', 'Lyrics': 'Letra',
+    'Clear the list? Kept songs stay.': '¿Vaciar la lista? Las guardadas se quedan.', 'Nothing here yet: songs show up as the radio plays them.': 'Nada aún: las canciones aparecen cuando suenan en la radio.',
     'PLAY URL': 'URL', 'Play': 'Reproducir', 'EQUALIZER': 'ECUALIZADOR', 'Presets...': 'Presets...', 'Flat': 'Plano', 'Save...': 'Guardar...', 'Preset name': 'Nombre del preset',
     'Only 8 custom presets: delete one first.': 'Solo 8 presets propios: borra uno primero.',
     'Bass': 'Graves', 'Treble': 'Agudos', 'Speech': 'Voz', 'Classical': 'Clásica', 'QUICK PLAYLIST': 'LISTA RÁPIDA',
@@ -155,7 +159,7 @@ $('tabs').onclick = e => {
   tab = b.dataset.tab;
   document.querySelectorAll('#tabs .btn').forEach(x => x.classList.toggle('on', x === b));
   document.querySelectorAll('section').forEach(s => s.classList.toggle('show', s.id === tab));
-  ({ player: loadEq, stations: loadStations, playlists: loadPlaylists, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, clock: loadClock, system: loadSettings })[tab]?.();
+  ({ player: () => { loadEq(); loadSongs(); }, stations: loadStations, playlists: loadPlaylists, podcasts: loadPodcasts, weather: loadWeather, news: loadNews, clock: loadClock, system: loadSettings })[tab]?.();
 };
 
 // ----------------------------------------------------------------------------------------------- player
@@ -265,6 +269,8 @@ async function poll() {
   $('codec').textContent = a.codec || '---';
   $('buf').style.width = a.buffer_percent + '%';
   $('mode').textContent = radio ? 'RADIO' : n.mode === 'music' ? 'SD MUSIC' : 'PODCAST';
+  $('speed').hidden = n.mode !== 'podcast';
+  if (document.activeElement !== $('speed')) $('speed').value = a.podcast_speed;
   $('fav').classList.toggle('on', radio && n.favorite);
   $('fav').classList.toggle('dis', !radio);
   document.querySelectorAll('.seek').forEach(b => b.classList.toggle('dis', !a.seekable));
@@ -298,6 +304,30 @@ async function poll() {
   }
   if (n.revision !== shownRev) { shownRev = n.revision; loadQuick(); refreshStations(); }
 }
+
+// Songs the radio played: "time, kept, artist - song, station" a line, newest first (songs.tsv on the device).
+let songs = [], songsKept = false;
+async function loadSongs() {
+  const r = await fetch('/api/songs');
+  if (!r.ok) return;
+  songs = (await r.text()).split('\n').filter(Boolean).map(l => { const [at, kept, song, station] = l.split('\t'); return { at: +at, kept: kept === '1', song, station }; });
+  drawSongs();
+}
+function drawSongs() {
+  const when = at => new Date(at * 1000).toLocaleString([], { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  $('songs').innerHTML = songs.filter(s => !songsKept || s.kept).map(s => row(0, s.song, `${esc(s.station)} ${when(s.at)}`,
+    `<button class="btn${s.kept ? ' on' : ''}" data-at="${s.at}" title="${t('Keep this song')}">&#9829;</button>`)).join('') || `<div class="row muted">${t('Nothing here yet: songs show up as the radio plays them.')}</div>`;
+}
+$('songs').onclick = async e => {
+  const b = e.target.closest('[data-at]'), s = b && songs.find(x => x.at === +b.dataset.at);
+  if (!s) return;
+  const r = await api('/api/songs', { cmd: 'keep', at: s.at, on: !s.kept });
+  if (!r.error) { s.kept = !s.kept; drawSongs(); }
+};
+$('songsKept').onclick = () => { songsKept = !songsKept; $('songsKept').classList.toggle('on', songsKept); drawSongs(); };
+$('songsClear').onclick = async () => { if (confirm(t('Clear the list? Kept songs stay.'))) { await api('/api/songs', { cmd: 'clear' }); loadSongs(); } };
+$('speed').onchange = e => { player({ cmd: 'speed', value: +e.target.value }); e.target.blur(); };
+setInterval(() => tab === 'player' && !document.hidden && loadSongs(), 30000);
 
 let quickEpisodes = [], quickPodcast = null, favOnly = localStorage.favOnly === '1';
 $('quickFav').classList.toggle('on', favOnly);
@@ -839,6 +869,7 @@ $('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => 
   fillGenres();
   poll();
   loadEq();
+  loadSongs();
   // One at a time (an upload keeps the device's only server task busy, and the waiting polls used up its connections),
   // and none from a tab nobody sees. 10 s: a request that never came back doesn't stop them for good.
   let until = 0;

@@ -165,7 +165,9 @@
         <button class="btn" data-cmd="prev">|&lt;</button><button class="btn" data-cmd="play_pause">&#9654; / &#10074;&#10074;</button>
         <button class="btn" data-cmd="stop">&#9632;</button><button class="btn" data-cmd="next">&gt;|</button>
         <button class="btn seek" data-skip="-15">&lt;&lt;15</button><button class="btn seek" data-skip="30">30&gt;&gt;</button>
-        <button class="btn" id="fav" data-cmd="favorite">FAV &#9733;</button><span class="grow"></span><span class="pill amber" id="mode">RADIO</span>
+        <button class="btn" id="fav" data-cmd="favorite">FAV &#9733;</button>
+        <a class="btn" href="/lyrics" target="_blank" onclick="if (matchMedia('(hover: none)').matches) this.target = ''" title="Full screen, for a TV or a monitor">Karaoke</a>
+        <select id="speed" title="Podcast speed" hidden><option value="100">1x</option><option value="125">1.25x</option><option value="150">1.5x</option><option value="175">1.75x</option><option value="200">2x</option></select><span class="grow"></span><span class="pill amber" id="mode">RADIO</span>
       </div>
       <div class="rowf"><span class="k">VOLUME</span><input type="range" class="wa-range lit grow" id="vol" min="0" max="100"><span class="pill" id="volv">0</span>
         <span class="k" id="balK">BALANCE</span><span class="label">L</span><input type="range" class="wa-range lit grow" id="bal" min="-100" max="100" step="5" title="Double click: center"><span class="label">R</span><span class="pill" id="balv">C</span>
@@ -180,6 +182,8 @@
       <div class="eqgrid" id="eqGrid"></div>
     </div>
     <div class="raised box"><div class="rowf"><span class="label">QUICK PLAYLIST</span><span class="grow"></span><button class="btn" id="quickFav">&#9733; <span>Favorites</span><span id="quickCount"></span></button></div><div class="sunken list" id="quick"></div></div>
+    <div class="raised box"><div class="rowf"><span class="label">SONGS HEARD</span><span class="grow"></span><button class="btn" id="songsKept">&#9829; <span>Kept</span></button>
+      <a class="btn" href="/api/songs?format=csv" download="songs.csv">CSV</a><button class="btn admin" id="songsClear">Clear</button></div><div class="sunken list" id="songs" style="max-height:260px"></div></div>
   </section>
 
   <section id="stations">
@@ -329,8 +333,9 @@
       <div class="rowf"><span class="k">REPEAT</span><select data-set="play_mode"><option value="once">Off (stop after the last)</option><option value="folder">Repeat folder</option><option value="track">Repeat track</option></select> (SD music)</div>
       <div class="rowf"><span class="k">SHUFFLE</span><label><input type="checkbox" data-set="shuffle"> random order (SD music)</label></div>
       <div class="sub">SCREEN</div>
-      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option><option value="art">Cover art</option></select>
+      <div class="rowf"><span class="k">SHOW</span><select data-set="screensaver_mode"><option value="weather">Weather</option><option value="clock">Clock</option><option value="tour">Tour (all cards)</option><option value="blank">Blank (screen off)</option><option value="computer">PC screensaver</option><option value="nasa">NASA photos</option><option value="vu">VU meter</option><option value="art">Cover art</option><option value="lyrics">Lyrics</option></select>
         <select data-set="screensaver_computer"><option value="maze">3D maze</option><option value="pipes">Pipes</option><option value="stars">Starfield</option><option value="matrix">Matrix rain</option><option value="random">Random</option></select></div>
+      <div class="rowf"><span class="k">LYRICS</span><select data-set="lyrics_theme"><option value="lcd">LCD</option><option value="amber">Amber</option><option value="cover">Cover colors</option><option value="neon">Neon</option><option value="blue">Blue</option><option value="paper">Paper</option><option value="random">Random (each song)</option></select><label><input type="checkbox" data-set="lyrics_words"> fill word by word (estimated; off: the whole line lights up)</label></div>
       <div class="rowf"><span class="k">SCREENSAVER</span><select data-set="screensaver_min" data-num><option value="0">Off</option><option>1</option><option>5</option><option>10</option><option>30</option></select> min
         <label><input type="checkbox" data-set="screensaver_during_playback"> during playback</label>
         <label><input type="checkbox" data-set="screensaver_cycle"> cycle cities</label>

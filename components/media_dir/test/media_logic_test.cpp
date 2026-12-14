@@ -4,6 +4,7 @@
 #include <cassert>
 #include <cstdio>
 
+#include "lyrics.h"
 #include "media_logic.h"
 #include "xml.h"
 
@@ -318,8 +319,67 @@ static void test_playlists()
     assert((other.items == std::vector<PlaylistItem>{{"Pop/Some Song.mp3", ""}, {"http://r/s", "Radio"}}));
 }
 
+static void test_song_log()
+{
+    std::string log;
+    assert(log_song(log, 1000000, "A - One", "FM"));
+    assert(!log_song(log, 1000100, "A - One", "FM"));  // the same play
+    assert(log_song(log, 1000100, "A\t- \"Two\"", "FM"));
+    assert(log_song(log, 1000100, "B - Three", "Other"));  // the same second: still its own name
+    std::vector<int64_t> at;
+    each_song(log, [&](const HeardSong &s) { at.push_back(s.at); });
+    assert((at == std::vector<int64_t>{1000101, 1000100, 1000000}));
+    assert(log_keep(log, 1000000, true) && !log_keep(log, 1000000, true) && !log_keep(log, 5, true));
+    for (int i = 0; i < app::SONG_LOG_MAX + 5; i++) assert(log_song(log, 2000000 + i, "S - " + std::to_string(i), "FM"));
+    int kept = 0, rest = 0;
+    each_song(log, [&](const HeardSong &s) { (s.kept ? kept : rest)++; });
+    assert(kept == 1 && rest == app::SONG_LOG_MAX);
+    log_clear(log);
+    assert(log == "1000000\t1\tA - One\tFM\n");
+    int n = 0;
+    each_song("junk\n\n12\n77\t0\tX - Y", [&](const HeardSong &s) { n++, assert(s.at == 77 && s.song == "X - Y" && s.station.empty()); });
+    assert(n == 1);
+    assert(csv_cell("=1+\"a\"") == "\"'=1+\"\"a\"\"\"");
+}
+
+static void test_lyrics()
+{
+    using namespace lyrics;
+    using namespace lyrics::detail;
+    Text t;
+    assert(parse_lrc("[ar:Someone]\n[00:05.50] First\r\n[00:10.00][00:20.00]Again\n[00:15]\n[01:02.345]<01:02.50>By <01:03.00>word\nno stamp", t));
+    assert(t.synced && t.count() == 5);
+    assert(t.lines[0].ms == 5500 && t.line(0) == std::string("First"));
+    assert(t.lines[2].ms == 15000 && !*t.line(2) && t.line(3) == std::string("Again") && t.lines[3].ms == 20000);
+    assert(t.lines[4].ms == 62345 && t.line(4) == std::string("By word"));
+    assert(line_at(t, -100) == -1 && line_at(t, 5499) == -1 && line_at(t, 5500) == 0 && line_at(t, 99999) == 4);
+    assert(line_progress(t, 0, 5500) == 0 && line_progress(t, 0, 9900) == 1 && line_progress(t, 0, 7000) > 0.3f);
+    assert(!parse_lrc("just words", t) && !parse_lrc("", t));
+    assert(parse_plain("One\n\nTwo\n\n", t) && t.count() == 3 && !t.synced);
+
+    assert(plain_name("One (Remastered 2011) [Live]") == "One");
+    assert(plain_name("One - Radio Edit") == "One" && plain_name("Shakira Feat. Someone") == "Shakira");
+    assert(plain_name("(Untitled)") == "(Untitled)");
+    using Song = std::pair<std::string, std::string>;
+    for (const char *n : {"03 - A B - Song", "03. A B - Song", "01 A B - Song", "12_A B - Song", "A B - Song"}) assert(file_song(n) == Song("A B", "Song"));
+    assert(file_song("50 Cent - Song") == Song("50 Cent", "Song") && file_song("311 - Amber") == Song("311", "Amber"));
+    assert(file_song("03 Song").first.empty() && file_song("").second.empty());
+    assert(get_url("A&B", "C D", 0).ends_with("/get?artist_name=A%26B&track_name=C%20D"));
+
+    const char *list = R"([{"artistName":"Stranger","syncedLyrics":"[00:01.00]no","duration":100},
+        {"artistName":"The Band","plainLyrics":"plain","duration":100},
+        {"artistName":"The Band","syncedLyrics":"[00:01.00]far","duration":160},
+        {"artistName":"The Band","syncedLyrics":"[00:01.00]near","plainLyrics":"x","duration":102}])";
+    assert(parse_lrclib(list, "BAND", 100, t) && t.line(0) == std::string("near"));
+    assert(parse_lrclib(list, "Band feat. Guest", 0, t) && t.line(0) == std::string("far"));
+    assert(!parse_lrclib(list, "Nobody", 0, t) && !parse_lrclib("", "x", 0, t) && !parse_lrclib(nullptr, "x", 0, t));
+    assert(parse_lrclib(R"({"artistName":"The Band","plainLyrics":"a\nb","syncedLyrics":null})", "The Band", 0, t) && !t.synced && t.count() == 2);
+}
+
 int main()
 {
+    test_song_log();
+    test_lyrics();
     test_music();
     test_playlists();
     test_json();

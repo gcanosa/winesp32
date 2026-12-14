@@ -108,6 +108,7 @@ std::string upper(std::string s)
 
 // The queue (files picked by long press) is shown as a pseudo folder of the card's root.
 constexpr const char QUEUE_VIEW[] = "queue:";
+constexpr const char SONGS_VIEW[] = "songs:";  // what the radio played (media::song_log)
 // The playlists too: the list of them, and one of them ("playlist:" + its index), which work without a card.
 constexpr const char PLAYLISTS_VIEW[] = "playlists:", PLAYLIST_VIEW[] = "playlist:";
 int s_open_list;  // the playlist PLAYLIST_VIEW shows
@@ -232,6 +233,55 @@ int playlist_fill(lv_obj_t *&focus, int index)
     return int(list.items.size());
 }
 
+// Songs heard on the radio, newest first, a heading for each day; a tap keeps one (heart) or lets it go.
+int songs_fill(lv_obj_t *&focus)
+{
+    constexpr int ROWS = 100;  // ponytail: the rest is in the Web Console
+    const std::string log = media::song_log();
+    focus = back_row(tr("Songs heard"), [] { music_open(app::SD_MOUNT); });
+    if (!log.empty()) label(s_pl_list, "  Tap: keep a song. All of them, and a CSV file, in the Web Console.", LABEL, FONT_SMALL);
+    int count = 0, day = -1;
+    media::each_song(log, [&](const media::HeardSong &s) {
+        if (++count > ROWS) return;
+        const time_t at = time_t(s.at);
+        tm t;
+        localtime_r(&at, &t);
+        char text[40];
+        if (t.tm_yday != day) {
+            day = t.tm_yday;
+            static const char *const DAYS[] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+            snprintf(text, sizeof text, "  %s %04d-%02d-%02d", tr(DAYS[t.tm_wday]).c_str(), t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+            label(s_pl_list, text, AMBER, FONT_SMALL);
+        }
+        std::string from(s.station.substr(0, 18));  // the column is short: cut at a character
+        while (from.size() < s.station.size() && !from.empty() && (uint8_t(s.station[from.size()]) & 0xC0) == 0x80) from.pop_back();
+        snprintf(text, sizeof text, " %02d:%02d", t.tm_hour, t.tm_min);
+        lv_obj_t *r = list_row(s_pl_list, 0, std::string(s.song).c_str(), ((s.kept ? std::string(MONO_HEART) + " " : "") + from + text).c_str(), false);
+        if (s.kept) lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+        auto *id = new media::HeardSong{s.at, s.kept, {}, {}};
+        lv_obj_add_event_cb(r, [](lv_event_t *e) {
+            auto *id = static_cast<media::HeardSong *>(lv_event_get_user_data(e));
+            id->kept = !id->kept;
+            media::keep_song(id->at, id->kept);
+            lv_obj_t *r = lv_event_get_target_obj(e), *meta = lv_obj_get_child(r, -1);
+            const std::string text = lv_label_get_text(meta), heart = std::string(MONO_HEART) + " ";
+            lv_label_set_text(meta, (id->kept ? heart + text : text.substr(heart.size())).c_str());
+            lv_obj_set_style_text_color(r, rgb(id->kept ? AMBER : GREEN), 0);
+        }, LV_EVENT_CLICKED, id);
+        lv_obj_add_event_cb(r, [](lv_event_t *e) { delete static_cast<media::HeardSong *>(lv_event_get_user_data(e)); }, LV_EVENT_DELETE, id);
+    });
+    if (!count) label(s_pl_list, "  Nothing yet: songs show up here as the radio plays them.", LABEL, FONT_SMALL);
+    return count;
+}
+
+lv_obj_t *songs_row()
+{
+    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_AUDIO "  " + tr("Songs heard")).c_str(), "", false);
+    lv_obj_set_style_text_color(r, rgb(AMBER), 0);
+    lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(SONGS_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
+    return r;
+}
+
 lv_obj_t *playlists_row()
 {
     lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Playlists")).c_str(), std::to_string(media::playlists().size()).c_str(), false);
@@ -242,10 +292,12 @@ lv_obj_t *playlists_row()
 
 int music_fill(lv_obj_t *&focus)
 {
+    if (s_music_dir == SONGS_VIEW) return songs_fill(focus);
     if (s_music_dir == PLAYLISTS_VIEW) return playlists_fill(focus);  // streams need no card
     if (s_music_dir.rfind(PLAYLIST_VIEW, 0) == 0) return playlist_fill(focus, atoi(s_music_dir.c_str() + sizeof PLAYLIST_VIEW - 1));
     if (!bsp::sd_mounted()) {
         playlists_row();
+        songs_row();
         label(s_pl_list, "  No SD card.", AMBER, FONT_SMALL);
         return 0;
     }
@@ -257,6 +309,7 @@ int music_fill(lv_obj_t *&focus)
                          [] { music_open(s_music_dir.substr(0, s_music_dir.rfind('/'))); });
     } else {  // the card root: the playlists, then the queue
         playlists_row();
+        songs_row();
         if (const size_t queued = media::queue().size()) {
             lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
             lv_obj_set_style_text_color(r, rgb(AMBER), 0);
@@ -678,6 +731,7 @@ std::vector<MenuItem> misc_items()
                  pl_fill(s_pl_tab);
              });
          }}};
+    m.push_back({tr("Songs heard"), [] { music_open(SONGS_VIEW); }});
     if (!media::queue().empty()) m.push_back({tr("Save as playlist"), [] { media::playlist_from_queue(); }});
     return m;
 }

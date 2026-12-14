@@ -34,12 +34,32 @@ int preview_count()
 // 3 shuffle = random rounds. 1-3 are lit. (The Web Console can also set shuffle with a one-time round.)
 int play_state(const settings::Settings &s) { return s.shuffle ? 3 : int(s.play_mode); }
 
+// The same button during a podcast: its speed.
+std::string speed_text(int percent)
+{
+    char buf[16];
+    snprintf(buf, sizeof buf, "%gx", percent / 100.0);
+    return buf;
+}
+
 void show_play_mode()
 {
+    if (media::now().mode == media::Mode::Podcast) {
+        lv_obj_t *l = lv_obj_get_child(s_mode, 0);
+        if (const std::string t = speed_text(conf().podcast_speed); t != lv_label_get_text(l)) {
+            lv_label_set_text(l, t.c_str());
+            lv_obj_set_style_text_font(l, FONT_SMALL, 0);
+        }
+        lv_obj_set_state(s_mode, LV_STATE_CHECKED, conf().podcast_speed != 100);
+        return lv_obj_set_state(s_mode, LV_STATE_DISABLED, false);
+    }
     static const char *const SYMBOL[] = {LV_SYMBOL_LIST, LV_SYMBOL_LOOP, LV_SYMBOL_LOOP "1", LV_SYMBOL_SHUFFLE};
     const int state = play_state(conf());
     lv_obj_t *l = lv_obj_get_child(s_mode, 0);
-    if (strcmp(lv_label_get_text(l), SYMBOL[state]) != 0) lv_label_set_text(l, SYMBOL[state]);  // setting it redraws, changed or not
+    if (strcmp(lv_label_get_text(l), SYMBOL[state]) != 0) {  // setting it redraws, changed or not
+        lv_label_set_text(l, SYMBOL[state]);
+        lv_obj_set_style_text_font(l, FONT_UI, 0);
+    }
     lv_obj_set_state(s_mode, LV_STATE_CHECKED, state != 0);
     lv_obj_set_state(s_mode, LV_STATE_DISABLED, media::now().mode != media::Mode::Music);
 }
@@ -306,6 +326,9 @@ void player_build(lv_obj_t *tile)
     lv_label_set_long_mode(s_marquee, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
     lv_obj_set_width(s_marquee, 236);
     lv_obj_set_pos(s_marquee, 4, 3);
+    lv_obj_set_clickable(marq, true);  // the title opens its words
+    lv_obj_set_ext_click_area(marq, 4);
+    lv_obj_add_event_cb(marq, [](lv_event_t *) { nav(Page::Lyrics); }, LV_EVENT_CLICKED, nullptr);
     s_station = label(info, "", LABEL, FONT_UI);
     lv_label_set_recolor(s_station, true);
     lv_label_set_long_mode(s_station, LV_LABEL_LONG_MODE_DOTS);
@@ -365,6 +388,11 @@ void player_build(lv_obj_t *tile)
         nav(m == media::Mode::Radio ? Page::PL : Page::POD);
     });
     s_mode = transport(bar, 242, LV_SYMBOL_LIST, 34, [](lv_event_t *) {  // SD music: order / repeat folder / repeat track / shuffle
+        if (media::now().mode == media::Mode::Podcast) {
+            const auto *end = std::end(app::PODCAST_SPEEDS), *at = std::find(std::begin(app::PODCAST_SPEEDS), end, conf().podcast_speed);
+            media::set_podcast_speed(at == end || at + 1 == end ? app::PODCAST_SPEEDS[0] : at[1]);
+            return show_play_mode();
+        }
         settings::update([](settings::Settings &s) {
             const int next = (play_state(s) + 1) % 4;
             s.shuffle = next == 3;

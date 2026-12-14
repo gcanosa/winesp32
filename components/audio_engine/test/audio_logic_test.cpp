@@ -495,8 +495,44 @@ static void test_ts_audio()
     }
 }
 
+// The stretcher: length by the speed, the pitch unchanged, no jumps at the joins.
+void test_stretch()
+{
+    constexpr int RATE = 44100;
+    constexpr double F = 220;
+    for (int speed : {75, 125, 150, 200}) {
+        Stretch s;
+        std::vector<int16_t> in(2 * 1152), part, out;
+        constexpr int BLOCKS = 200;
+        for (int b = 0; b < BLOCKS; b++) {
+            for (int i = 0; i < 1152; i++) in[2 * i] = in[2 * i + 1] = int16_t(10000 * std::sin(2 * M_PI * F * (b * 1152 + i) / RATE));
+            s.feed(in.data(), 1152, RATE, speed, part);
+            out.insert(out.end(), part.begin(), part.end());
+        }
+        const double frames = out.size() / 2, want = BLOCKS * 1152 * 100.0 / speed;
+        assert(std::fabs(frames - want) < RATE / 10);
+        int rising = 0, jump = 0;
+        for (size_t i = 1; i < out.size() / 2; i++) {
+            rising += out[2 * i - 2] < 0 && out[2 * i] >= 0;
+            jump = std::max(jump, std::abs(out[2 * i] - out[2 * i - 2]));
+        }
+        assert(std::fabs(rising * RATE / frames - F) < 4);
+        assert(jump < 900);  // a 220 Hz sine moves 313 a frame at most
+    }
+}
+
+void test_icy_elapsed()
+{
+    const std::string head = "StreamTitle='Ramble On~Led Zeppelin~~1969~~243~2026-12-14T18:56:39~2026-12-14T18:57:11~Virgin Radio Classic Rock~", tail = "~3829';StreamUrl='';";
+    assert(icy_elapsed_ms(head + "32.20" + tail) == 32200 && icy_elapsed_ms(head + ".63" + tail) == 630);
+    assert(icy_elapsed_ms(head + tail) == -1 && icy_elapsed_ms(head + "x" + tail) == -1);
+    assert(icy_elapsed_ms("StreamTitle='Led Zeppelin - Ramble On';") == -1 && icy_elapsed_ms("") == -1);
+}
+
 int main()
 {
+    test_icy_elapsed();
+    test_stretch();
     test_ts_audio();
     test_ogg_flac();
     test_format();

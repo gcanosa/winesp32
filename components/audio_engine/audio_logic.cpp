@@ -490,7 +490,7 @@ bool is_timestamp(std::string_view s)
 //   web channels, 11 fields: song~artist~album~year~isrc~seconds~start~now~station~elapsed~id
 //   FM simulcasts, 9 fields: artist~song~album~year~isrc~seconds~start~now~station
 // -> "Artist - Song", "" for a jingle (the station's name alone). Anything else is returned as it is.
-std::string tilde_record(std::string_view title)
+std::vector<std::string_view> tilde_fields(std::string_view title)  // empty when it isn't one
 {
     std::vector<std::string_view> f;
     for (size_t from = 0;;) {
@@ -499,7 +499,14 @@ std::string tilde_record(std::string_view title)
         if (at == title.npos) break;
         from = at + 1;
     }
-    if ((f.size() != 9 && f.size() != 11) || !is_timestamp(f[6]) || !is_timestamp(f[7])) return std::string(title);
+    if ((f.size() != 9 && f.size() != 11) || !is_timestamp(f[6]) || !is_timestamp(f[7])) f.clear();
+    return f;
+}
+
+std::string tilde_record(std::string_view title)
+{
+    std::vector<std::string_view> f = tilde_fields(title);
+    if (f.empty()) return std::string(title);
     if (f.size() == 11) std::swap(f[0], f[1]);
     return f[0].empty() || f[1].empty() ? "" : std::string(f[0]) + " - " + std::string(f[1]);
 }
@@ -612,7 +619,8 @@ std::string clean_title(std::string_view raw)
     return tilde_record(t);
 }
 
-std::string icy_stream_title(std::string_view meta)
+namespace {
+std::string_view raw_title(std::string_view meta)
 {
     constexpr std::string_view key = "StreamTitle='";
     const size_t start = meta.find(key);
@@ -621,7 +629,18 @@ std::string icy_stream_title(std::string_view meta)
     // The title itself may contain apostrophes, so the end is the "';" that closes the field.
     size_t end = meta.find("';");
     if (end == std::string_view::npos) end = meta.rfind('\'');
-    return clean_title(meta.substr(0, end));
+    return meta.substr(0, end);
+}
+}  // namespace
+
+std::string icy_stream_title(std::string_view meta) { return clean_title(raw_title(meta)); }
+
+int icy_elapsed_ms(std::string_view meta)
+{
+    const std::vector<std::string_view> f = tilde_fields(raw_title(meta));
+    if (f.size() != 11 || f[9].empty() || f[9].find_first_not_of("0123456789.") != std::string_view::npos) return -1;
+    const double s = strtod(std::string(f[9]).c_str(), nullptr);  // "63.82", ".63"
+    return s < 3600 ? int(s * 1000 + 0.5) : -1;
 }
 
 bool is_ogg_flac(const uint8_t *p, size_t n)
@@ -941,6 +960,57 @@ float alarm_ramp(uint32_t ms)
 {
     const float start = app::ALARM_RAMP_START_PERCENT / 100.f;
     return std::min(1.f, start + (1 - start) * float(ms) / (app::ALARM_RAMP_S * 1000.f));
+}
+
+void Stretch::reset()
+{
+    if (in_.empty() && tail_.empty()) return;
+    in_.clear();
+    tail_.clear();
+    frac_ = 0;
+}
+
+void Stretch::feed(const int16_t *stereo, size_t frames, int rate, int percent, std::vector<int16_t> &out)
+{
+    if (rate != rate_) reset();
+    rate_ = rate;
+    out.clear();
+    in_.insert(in_.end(), stereo, stereo + frames * 2);
+    const size_t seq = size_t(rate) * 40 / 1000, seek = size_t(rate) * 12 / 1000, lap = size_t(rate) * 8 / 1000;  // frames
+    const size_t step = seq - lap, skip_max = step * size_t(percent) / 100 + 1, need = std::max(seek + seq, skip_max);
+    const size_t have = in_.size() / 2;
+    size_t at = 0;
+    // How well the piece at frame `o` goes on from the tail: their correlation, normalized (every 4th frame: enough for this).
+    const auto match = [&](size_t o) {
+        float corr = 0, energy = 1;
+        for (size_t i = 0; i < lap; i += 4) {
+            const float a = float(tail_[2 * i] + tail_[2 * i + 1]), b = float(in_[2 * (o + i)] + in_[2 * (o + i) + 1]);
+            corr += a * b, energy += b * b;
+        }
+        return corr * std::fabs(corr) / energy;
+    };
+    for (; have - at >= need;) {
+        size_t from = at;
+        if (!tail_.empty()) {
+            float best = match(at);
+            const auto look = [&](size_t lo, size_t hi, size_t by) {
+                for (size_t o = lo; o < hi; o += by)
+                    if (const float m = match(o); m > best) best = m, from = o;
+            };
+            look(at, at + seek, 4);
+            look(from > at + 3 ? from - 3 : at, std::min(from + 4, at + seek), 1);
+            for (size_t i = 0; i < lap; i++)
+                for (size_t c = 0; c < 2; c++)
+                    out.push_back(int16_t((tail_[2 * i + c] * int32_t(lap - i) + in_[2 * (from + i) + c] * int32_t(i)) / int32_t(lap)));
+        } else
+            out.insert(out.end(), in_.begin() + ptrdiff_t(2 * from), in_.begin() + ptrdiff_t(2 * (from + lap)));
+        out.insert(out.end(), in_.begin() + ptrdiff_t(2 * (from + lap)), in_.begin() + ptrdiff_t(2 * (from + step)));
+        tail_.assign(in_.begin() + ptrdiff_t(2 * (from + step)), in_.begin() + ptrdiff_t(2 * (from + seq)));
+        const uint32_t skip = uint32_t(step) * uint32_t(percent) + frac_;
+        at += skip / 100;
+        frac_ = skip % 100;
+    }
+    in_.erase(in_.begin(), in_.begin() + ptrdiff_t(2 * at));
 }
 
 }  // namespace audio::detail

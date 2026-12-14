@@ -96,6 +96,7 @@ inline constexpr EqPreset EQ_PRESETS[] = {
 };
 inline constexpr int PODCAST_SEEK_SHORT_S = 15;
 inline constexpr int PODCAST_SEEK_LONG_S = 30;
+inline constexpr int PODCAST_SPEEDS[] = {100, 125, 150, 175, 200};  // percent, the pitch stays
 inline constexpr int RESUME_SAVE_INTERVAL_S = 15;      // how often the playback position is persisted
 
 // ---------------------------------------------------------------- display / UI
@@ -212,6 +213,29 @@ inline constexpr Genre RADIO_GENRES[] = {
 inline constexpr size_t RSS_MAX_BYTES = 4 * 1024 * 1024;   // a feed is parsed as it arrives (never held): cap on what is read
 inline constexpr int RSS_MAX_EPISODES = 50;
 
+// ---------------------------------------------------------------- songs heard, lyrics
+inline constexpr int SONG_LOG_AFTER_S = 20;            // a song is logged once it was on this long (not while zapping)
+inline constexpr int SONG_LOG_MAX = 200;               // songs, and as many kept (hearted) ones on top
+inline constexpr int SONG_REPEAT_S = 30 * 60;          // the same song on the same station again this soon is the same play
+inline constexpr char LRCLIB_URL[] = "https://lrclib.net/api";  // free, no key
+inline constexpr size_t LYRICS_MAX_BYTES = 384 * 1024;  // a search answer: up to 20 versions, ~12 KB each
+inline constexpr int LYRICS_RETRY_S = 60;              // no answer (offline): ask again
+inline constexpr int LYRICS_BREAK_MS = 3000;           // a pause in the singing this long counts down in dots
+inline constexpr int LYRICS_NUDGE_MS = 500;            // the - and + buttons
+// Stations that send their titles steadily late, measured against LRCLIB's times over 40 minutes. Others are within a
+// second or two, or get their correction from the user's tap.
+struct LateTitles { const char *url; int ms; };  // part of the stream URL; on top of LYRICS_TITLE_LATE_MS
+inline constexpr LateTitles LYRICS_LATE[] = {
+    {"://icy.unitedradio.it/", 8500},     // the Virgin Radio Italy streams
+    {".ihrhls.com/", 10500},              // iHeartRadio HLS: titles only change every 10 s segment, 7.6 to 12.8 s late on Q104.3
+    {".xdevel.com/audio32s975552", 7500}, // Radio Cuore
+    {".radioparadise.com/", 4500},
+};
+inline constexpr int LYRICS_TITLE_LATE_MS = 600;       // radio: titles come this long after the song starts (measured on 5 stations)
+inline constexpr int LYRICS_TAP_LATE_MS = 600;         // a line is tapped this long after it is heard
+inline constexpr int LYRICS_LEAD_MS = 600;             // a line lights up this long before it is sung: time to read it
+inline constexpr int LYRICS_STATION_MAX_MS = 15000;    // a bigger correction is this song's (another version), not the station's
+
 // ---------------------------------------------------------------- exchange rates (Ticker clock face, rates.h)
 inline constexpr int RATES_REFRESH_MIN = 30;
 inline constexpr char FRANKFURTER_URL[] = "https://api.frankfurter.dev/v1/";                         // + "2026-11-24..?base=EUR&symbols=USD"
@@ -257,8 +281,8 @@ inline constexpr int SETTINGS_SAVE_DELAY_MS = 2000;    // batch rapid changes (v
 // Data files (storage::write): on the SD card while it is in use, else in LittleFS. The internal copy is refreshed
 // from RAM while nothing plays (an internal flash write pauses both cores: an audible gap), and at eject.
 inline constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podcasts.json", RESUME_FILE[] = "resume.json", QUEUE_FILE[] = "queue.txt",
-                              PLAYLISTS_FILE[] = "playlists.json";
-inline constexpr const char *DATA_FILES[] = {STATIONS_FILE, PODCASTS_FILE, RESUME_FILE, QUEUE_FILE, PLAYLISTS_FILE};
+                              PLAYLISTS_FILE[] = "playlists.json", SONGS_FILE[] = "songs.tsv";
+inline constexpr const char *DATA_FILES[] = {STATIONS_FILE, PODCASTS_FILE, RESUME_FILE, QUEUE_FILE, PLAYLISTS_FILE, SONGS_FILE};
 inline constexpr int PLAYLISTS_MAX = 20, PLAYLIST_ITEMS_MAX = 100;  // named lists of streams and card files (playlists.json stays small)
 inline constexpr int STORAGE_POLL_S = 30;              // no card-detect pin: look for a card / check it is still there
 
@@ -275,7 +299,7 @@ inline constexpr size_t WEB_PASSWORD_MIN = 4;
 // What the "user" role may change through POST /api/settings (EQ, units, refresh, clock look, alarms).
 inline constexpr const char *WEB_USER_SETTINGS[] = {"volume", "balance", "eq_on", "eq_preamp", "eq_bands", "eq_presets", "fahrenheit",
                                                     "weather_refresh_min", "home_auto_ip", "news_refresh_min",
-                                                    "news_max_items", "news_mark_new", "clock_skin", "clock_24h", "alarms"};
+                                                    "news_max_items", "news_mark_new", "podcast_speed", "lyrics_words", "clock_skin", "clock_24h", "alarms"};
 // Internet update (Web Console > System): the latest GitHub release, built clean by .github/workflows/release.yml.
 inline constexpr char UPDATE_RELEASES_URL[] = "https://api.github.com/repos/gcanosa/winesp32/releases/latest";
 inline constexpr char UPDATE_ASSET[] = "winesp32.bin";     // the release file to install

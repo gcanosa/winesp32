@@ -14,7 +14,8 @@ namespace settings {
 
 enum class EncoderDial : uint8_t { Volume, Station };
 enum class ClockSkin : uint8_t { Led, Lcd, Flip, Nixie, Weather, Analog, Ticker };  // Ticker needs news feeds
-enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer, Nasa, Vu, Art };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off; Nasa: photo slideshow; Vu: the Player visualizer full screen; Art: the cover of what plays
+enum class SaverMode : uint8_t { Weather, Clock, Tour, Blank, Computer, Nasa, Vu, Art, Lyrics };  // Tour: cities, News (with feeds), Clock in turn; Blank: backlight off; Nasa: photo slideshow; Vu: the Player visualizer full screen; Art: the cover of what plays; Lyrics: its words, the cover when there are none
+enum class LyricsTheme : uint8_t { Lcd, Amber, Cover, Neon, Blue, Paper, Random };  // the Lyrics screen; Cover: from the cover of what plays; Random: another with each song
 enum class PlayMode : uint8_t { Once, Folder, Track };  // SD music repeat: stop after the last track, repeat the folder, repeat the track
 enum class ComputerSaver : uint8_t { Maze, Pipes, Stars, Matrix, Random };  // SaverMode::Computer; Random picks one each time
 
@@ -105,6 +106,9 @@ struct Settings {
     PlayMode play_mode = PlayMode::Once;
     bool shuffle = false;  // SD music: random order, every track once per round (Once: then stop; Folder: another round)
     bool news_slides = false;  // News card: one headline at a time, rotating, instead of the list
+    LyricsTheme lyrics_theme = LyricsTheme::Lcd;
+    bool lyrics_words = false;  // the line being sung fills word by word (a guess: only lines are timed), else it lights up whole
+    int podcast_speed = 100;  // percent, one of app::PODCAST_SPEEDS
     // podcasts (Podcast Index API is free but needs a key pair)
     std::string podcast_index_key;
     std::string podcast_index_secret;

@@ -14,6 +14,13 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
   analog dial + calendar, and an LED news ticker with EUR/USD and the Argentine official and blue dollar), also usable as the screensaver.
   Up to 8 alarms (once or on chosen weekdays) that play a station or one of three tones (classic, chime, buzzer; rising from quiet, over any music, which ducks under it), snooze, and a countdown timer. An alarm or the timer can carry a reminder text, shown full-screen when it goes off, with or without sound. Time from NTP
   (server configurable), time zone automatic from the Home city or picked from a list / any POSIX TZ string.
+- Lyrics: tap the scrolling title on the Player. Words in time with the music (karaoke) for card files and radio songs,
+  from [LRCLIB](https://lrclib.net) (free, no key; it receives the artist and title, only while the lyrics are shown). On the radio, if the song was
+  already on when you tuned in, tap the line you hear; - and + correct the timing, remembered per station. Also a screensaver (SHOW > LYRICS), and
+  a big-screen page for a TV or monitor at `http://<device>/lyrics` (Web Console > Player > Karaoke), where lines can be tapped and nudged too. Both have color themes (LCD, Amber, Cover, Neon, Blue, Paper, or Random with each song); the page also has moving patterns.
+- Songs heard: every "Artist - Song" the radio played for 20 s or more, in PL > Music > Songs heard and in the Web Console (CSV
+  export). A heart keeps a song when the list of 200 rolls over.
+- Podcast speed: 1x to 2x at the same pitch, with the Player's mode button during an episode or in the Web Console.
 - Screensaver after 1-30 idle minutes (optionally also while playing): the Weather card cycling its cities, the Clock,
   or a Tour that slides through every city, News and the Clock in turn, every 20 s, 1 min or 5 min; or Blank, the backlight off.
   The Player's moon button turns the backlight off at any time; a touch or the knob brings it back at the same brightness.

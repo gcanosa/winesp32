@@ -27,6 +27,9 @@ int main()
     s.clock_skin = ClockSkin::Ticker;
     s.clock_palette = {1, 0, 2, 3, 0, 1, 7};
     s.screensaver_mode = SaverMode::Computer;
+    s.podcast_speed = 150;
+    s.lyrics_words = true;
+    s.lyrics_theme = LyricsTheme::Neon;
     s.screensaver_computer = ComputerSaver::Pipes;
     s.screensaver_cycle_s = 60;
     s.display_off_min = 60;

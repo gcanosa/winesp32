@@ -34,6 +34,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "lyrics.h"
 #include "media.h"
 #include "net.h"
 #include "news.h"
@@ -51,6 +52,10 @@ extern const uint8_t console_html_start[] asm("_binary_console_html_gz_start");
 extern const uint8_t console_html_end[] asm("_binary_console_html_gz_end");
 extern const uint8_t console_js_start[] asm("_binary_console_js_gz_start");
 extern const uint8_t console_js_end[] asm("_binary_console_js_gz_end");
+extern const uint8_t logo_start[] asm("_binary_logo_png_start");  // transparent, for the Lyrics page
+extern const uint8_t logo_end[] asm("_binary_logo_png_end");
+extern const uint8_t lyrics_html_start[] asm("_binary_lyrics_html_gz_start");
+extern const uint8_t lyrics_html_end[] asm("_binary_lyrics_html_gz_end");
 extern const uint8_t retro_css_start[] asm("_binary_retro_css_gz_start");
 extern const uint8_t retro_css_end[] asm("_binary_retro_css_gz_end");
 extern const uint8_t manifest_start[] asm("_binary_manifest_webmanifest_start");
@@ -384,9 +389,11 @@ esp_err_t asset(httpd_req_t *req, const uint8_t *start, const uint8_t *end, cons
 }
 
 esp_err_t get_index(httpd_req_t *req) { return asset(req, console_html_start, console_html_end, "text/html; charset=utf-8", true); }
+esp_err_t get_lyrics_page(httpd_req_t *req) { return asset(req, lyrics_html_start, lyrics_html_end, "text/html; charset=utf-8", true); }
 esp_err_t get_js(httpd_req_t *req) { return asset(req, console_js_start, console_js_end, "text/javascript", true); }
 esp_err_t get_css(httpd_req_t *req) { return asset(req, retro_css_start, retro_css_end, "text/css", true); }
 esp_err_t get_manifest(httpd_req_t *req) { return asset(req, manifest_start, manifest_end, "application/manifest+json"); }
+esp_err_t get_logo(httpd_req_t *req) { return asset(req, logo_start, logo_end, "image/png"); }
 esp_err_t get_icon(httpd_req_t *req) { return asset(req, icon_start, icon_end, "image/png"); }
 
 // ------------------------------------------------------------------------------------------------- status
@@ -443,10 +450,12 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddNumberToObject(a, "buffer_percent", st.buffer_percent);
     cJSON_AddNumberToObject(a, "position_ms", st.position_ms);
     cJSON_AddNumberToObject(a, "duration_ms", st.duration_ms);
+    if (!st.title.empty() && !st.title_joined) cJSON_AddNumberToObject(a, "title_ms", st.title_ms);  // a live stream's song: where it began
     cJSON_AddBoolToObject(a, "seekable", st.seekable);
     cJSON_AddNumberToObject(a, "volume", audio::volume());
     const settings::Settings conf = settings::get();
     cJSON_AddNumberToObject(a, "balance", conf.balance);
+    cJSON_AddNumberToObject(a, "podcast_speed", conf.podcast_speed);
     cJSON_AddBoolToObject(a, "external", conf.audio_output == app::AudioOutput::ExternalI2S);  // two speakers: the balance works
     cJSON *n = cJSON_AddObjectToObject(j.get(), "now");
     cJSON_AddStringToObject(n, "mode", now.mode == media::Mode::Radio ? "radio" : now.mode == media::Mode::Music ? "music" : "podcast");
@@ -536,6 +545,7 @@ esp_err_t post_player(httpd_req_t *req)
     else if (cmd == "seek") audio::seek(uint32_t(std::max(0, value)));
     else if (cmd == "skip") audio::seek(uint32_t(std::max<int64_t>(0, int64_t(audio::status().position_ms) + int64_t(value) * 1000)));
     else if (cmd == "volume") audio::set_volume(value);
+    else if (cmd == "speed") media::set_podcast_speed(value);  // percent, one of app::PODCAST_SPEEDS; podcasts only
     else if (cmd == "station") media::play_station(value);
     else if (cmd == "url" && !str(j.get(), "url").empty()) media::play_url(str(j.get(), "url"));
     else if (cmd == "history" && !str(j.get(), "url").empty()) media::play_history(str(j.get(), "url"));
@@ -694,6 +704,72 @@ esp_err_t post_playlist_import(httpd_req_t *req)
     Json j = obj();
     cJSON_AddNumberToObject(j.get(), "index", index);
     return send(req, j);
+}
+
+// GET /api/lyrics: what song, and where in it we are (the page asks every second); ?text=1 adds the words, [[ms, "line"], ...].
+esp_err_t get_lyrics(httpd_req_t *req)
+{
+    static const char *const states[] = {"none", "loading", "missing", "ready"};  // order = lyrics::State
+    const lyrics::View v = lyrics::view();
+    Json j = obj();
+    cJSON_AddStringToObject(j.get(), "state", states[int(v.state)]);
+    cJSON_AddStringToObject(j.get(), "artist", v.artist.c_str());
+    cJSON_AddStringToObject(j.get(), "song", v.song.c_str());
+    const media::Now now = media::now();
+    cJSON_AddStringToObject(j.get(), "station", (now.mode == media::Mode::Radio ? now.title : now.subtitle).c_str());  // or the folder, the show
+    cJSON_AddBoolToObject(j.get(), "playing", audio::status().state == audio::State::Playing);
+    cJSON_AddBoolToObject(j.get(), "radio", now.mode == media::Mode::Radio);
+    cJSON_AddBoolToObject(j.get(), "synced", v.text && v.text->synced);
+    cJSON_AddBoolToObject(j.get(), "timed", v.timed);
+    cJSON_AddNumberToObject(j.get(), "ms", v.ms);
+    cJSON_AddNumberToObject(j.get(), "offset_ms", v.offset_ms);
+    cJSON_AddNumberToObject(j.get(), "lines", v.text ? v.text->count() : 0);
+    if (v.text && !query(req, "text").empty()) {
+        cJSON *text = cJSON_AddArrayToObject(j.get(), "text");
+        for (int i = 0; i < v.text->count(); i++) {
+            cJSON *l = cJSON_CreateArray();
+            cJSON_AddItemToArray(l, cJSON_CreateNumber(v.text->lines[size_t(i)].ms));
+            cJSON_AddItemToArray(l, cJSON_CreateString(v.text->line(i)));
+            cJSON_AddItemToArray(text, l);
+        }
+    }
+    return send(req, j);
+}
+
+// POST /api/lyrics {"cmd": "sync", "line": 12}: that line is being sung now; {"cmd": "nudge", "ms": 500}.
+esp_err_t post_lyrics(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    if (cmd == "sync") lyrics::sync_to(num(j.get(), "line", -1));
+    else if (cmd == "nudge") lyrics::nudge(std::clamp(num(j.get(), "ms"), -60000, 60000));
+    else return fail(req, "400 Bad Request", "unknown cmd");
+    return ok(req);
+}
+
+// GET /api/songs: what the radio played, newest first, as songs.tsv has it (media.h); ?format=csv for a spreadsheet.
+esp_err_t get_songs(httpd_req_t *req)
+{
+    if (query(req, "format") != "csv") return send(req, media::song_log(), "text/tab-separated-values; charset=utf-8");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"songs.csv\"");
+    return send(req, "\xEF\xBB\xBF" + media::songs_csv(), "text/csv; charset=utf-8");  // the mark: Excel reads UTF-8 by it
+}
+
+// POST /api/songs {"cmd": "keep", "at": <its time>, "on": true} or {"cmd": "clear"} (all but the kept ones).
+esp_err_t post_songs(httpd_req_t *req)
+{
+    const Json j = json_body(req);
+    if (!j) return ESP_OK;
+    const std::string cmd = str(j.get(), "cmd");
+    const cJSON *at = cJSON_GetObjectItemCaseSensitive(j.get(), "at");
+    if (cmd == "keep" && cJSON_IsNumber(at)) media::keep_song(int64_t(at->valuedouble), cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j.get(), "on")));
+    else if (cmd == "clear") {
+        if (!is_admin(req)) return admin_only(req);
+        media::clear_songs();
+    }
+    else return fail(req, "400 Bad Request", "unknown cmd");
+    return ok(req);
 }
 
 // ----------------------------------------------------------------------------------------------- podcasts
@@ -1292,6 +1368,7 @@ esp_err_t start()
         {"/retro.css", HTTP_GET, get_css, ANY},
         {"/manifest.webmanifest", HTTP_GET, get_manifest, ANY},
         {"/icon-192.png", HTTP_GET, get_icon, ANY},
+        {"/logo.png", HTTP_GET, get_logo, ANY},
         {"/api/status", HTTP_GET, get_status, USER},
         {"/api/screenshot", HTTP_GET, get_screenshot, USER},
         {"/api/player", HTTP_POST, post_player, USER},
@@ -1304,6 +1381,11 @@ esp_err_t start()
         {"/api/playlists", HTTP_GET, get_playlists, USER},
         {"/api/playlists", HTTP_PUT, put_playlists, ADMIN},
         {"/api/playlists/import", HTTP_POST, post_playlist_import, ADMIN},
+        {"/lyrics", HTTP_GET, get_lyrics_page, ANY},
+        {"/api/lyrics", HTTP_GET, get_lyrics, USER},
+        {"/api/lyrics", HTTP_POST, post_lyrics, USER},
+        {"/api/songs", HTTP_GET, get_songs, USER},
+        {"/api/songs", HTTP_POST, post_songs, USER},
         {"/api/podcasts", HTTP_GET, get_podcasts, USER},
         {"/api/podcasts", HTTP_POST, post_podcasts, USER},
         {"/api/podcasts/search", HTTP_GET, get_search, USER},

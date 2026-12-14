@@ -212,8 +212,11 @@ void screensaver_rows(const settings::Settings &s)
     seg(off, {"NEVER", "15", "30", "60", "120"}, index_of({0, 15, 30, 60, 120}, s.display_off_min, 0),
         [](int i) { set([i](settings::Settings &s) { s.display_off_min = off_min[i]; }); });
     label(off, "MIN", LABEL, FONT_SMALL);
-    seg(row("SHOW"), {"WEATHER", "CLOCK", "TOUR", "BLANK", "PC", "NASA", "VU", "ART"}, int(s.screensaver_mode),
+    lv_obj_t *show = row("SHOW");
+    seg(show, {"WEATHER", "CLOCK", "TOUR", "BLANK", "PC", "NASA", "VU", "ART", "LYRICS"}, int(s.screensaver_mode),
         [](int i) { set([i](settings::Settings &s) { s.screensaver_mode = settings::SaverMode(i); }); });
+    lv_obj_set_width(lv_obj_get_child(show, 0), LV_PCT(100));  // nine of them: two lines
+    lv_obj_set_flex_flow(lv_obj_get_child(show, 0), LV_FLEX_FLOW_ROW_WRAP);
     seg(row("PC SAVER"), {"MAZE", "PIPES", "STARS", "MATRIX", "RANDOM"}, int(s.screensaver_computer), [](int i) {
         set([i](settings::Settings &s) {
             s.screensaver_computer = settings::ComputerSaver(i);

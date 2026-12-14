@@ -149,6 +149,7 @@ void run_actions(void *)
     case Page::Weather: weather_encoder(steps, click, long_press); break;
     case Page::News: news_encoder(steps, click, long_press); break;
     case Page::Clock: clock_encoder(steps, click, long_press); break;
+    case Page::Lyrics: lyrics_encoder(steps, click, long_press); break;
     default:
         if (long_press) back();
         break;
@@ -173,7 +174,7 @@ void filter(int &steps, bool &pressed)
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
     const bool menu = !s_saver && !s_dim && !clock_ringing() && !touch_cal_on() && page() != Page::Player && page() != Page::Weather &&
-                      page() != Page::News && page() != Page::Clock;
+                      page() != Page::News && page() != Page::Clock && page() != Page::Lyrics;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {
         s_steps += menu ? 0 : steps;
@@ -203,6 +204,13 @@ void tour_next()
         if (news && s_tour_step == cities) news_tour_arrive();
         show_tile(news && s_tour_step == cities ? 2 : 3);
     }
+}
+
+// Somebody reads along: neither dimmed nor covered by a screensaver while it plays (the display-off timer still counts).
+bool reading_lyrics()
+{
+    const audio::State st = audio::status().state;
+    return page() == Page::Lyrics && st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
 }
 
 bool busy_with_setup() { return page() == Page::WiFi || page() == Page::Diag || touch_cal_on(); }
@@ -268,7 +276,7 @@ void idle_tick(lv_timer_t *)
     }
     // Nobody around for dim_min: backlight down first; the screensaver (if any) still comes at its own time.
     if (const int dim = conf().dim_min;
-        dim > 0 && !s_dim && !s_blank && idle >= uint32_t(dim) * 60000 && !busy_with_setup() && !clock_ringing()) {
+        dim > 0 && !s_dim && !s_blank && idle >= uint32_t(dim) * 60000 && !busy_with_setup() && (s_saver || !reading_lyrics()) && !clock_ringing()) {
         s_dim = true;
         bsp::set_brightness(app::DIM_BRIGHTNESS);  // not saved, like the blank saver
         s_dim_catcher = catcher();
@@ -290,7 +298,7 @@ void idle_tick(lv_timer_t *)
         return;
     }
     const settings::Settings &conf = ui::conf();
-    if (conf.screensaver_min <= 0 || busy_with_setup()) return;
+    if (conf.screensaver_min <= 0 || busy_with_setup() || reading_lyrics()) return;
     const audio::State st = audio::status().state;
     const bool playing = st != audio::State::Stopped && st != audio::State::Paused && st != audio::State::Error;
     if (playing && !conf.screensaver_during_playback) return;
@@ -307,16 +315,18 @@ void screensaver_now()
     settings::Settings conf = settings::get();
     s_saver_for = {{conf.screensaver_mode, conf.screensaver_computer}};  // as configured, before the fallbacks below
     const audio::State st = audio::status().state;
-    if ((conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art) &&
+    if ((conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art || conf.screensaver_mode == settings::SaverMode::Lyrics) &&
         (st == audio::State::Stopped || st == audio::State::Paused || st == audio::State::Error))
         conf.screensaver_mode = settings::SaverMode::Clock;  // still meters / no cover say nothing: the clock instead
     if (conf.screensaver_mode == settings::SaverMode::Blank) return start_saver(true);  // stays on the page it was
     if (conf.screensaver_mode == settings::SaverMode::Computer || conf.screensaver_mode == settings::SaverMode::Nasa ||
-        conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art) {
+        conf.screensaver_mode == settings::SaverMode::Vu || conf.screensaver_mode == settings::SaverMode::Art ||
+        conf.screensaver_mode == settings::SaverMode::Lyrics) {
         nav(Page::Player);  // closes any open submenu; waking lands here
         lv_obj_t *scr = conf.screensaver_mode == settings::SaverMode::Nasa ? nasa_saver_open()
                         : conf.screensaver_mode == settings::SaverMode::Vu ? vu_saver_open()
                         : conf.screensaver_mode == settings::SaverMode::Art ? art_saver_open()
+                        : conf.screensaver_mode == settings::SaverMode::Lyrics ? art_saver_open(true)
                                                                             : computer_saver_open(conf.screensaver_computer);
         if (!scr) return start_saver(true);  // no PSRAM to spare: blank instead
         start_saver(false);

@@ -51,6 +51,14 @@ uint32_t url_hash(std::string_view url);  // FNV-1a
 std::string resume_to_json(const ResumeDb &db);
 ResumeDb resume_from_json(const char *json);
 
+// The song log (media.h): a song added on top, unless the station played it in the last app::SONG_REPEAT_S (then false).
+// Over app::SONG_LOG_MAX songs, or as many kept ones, the oldest go.
+bool log_song(std::string &log, int64_t at, std::string_view song, std::string_view station);
+bool log_keep(std::string &log, int64_t at, bool on);  // false if there is no such song, or it is so already
+void log_clear(std::string &log);                      // all but the kept ones
+// A CSV cell: quoted, and text a spreadsheet would run as a formula (a title comes from a stranger) made plain.
+std::string csv_cell(std::string_view text);
+
 // Playlists. An item plays if its url is a stream (http/https) or a card-relative music file; clean_playlist_item trims it
 // and says whether it does. The player holds a playlist as plain entries (media::tracks()): a card file as its path, a
 // stream as "url\tname"; entry_stream_url gives a stream entry's URL ("" for a file), track_title its name.

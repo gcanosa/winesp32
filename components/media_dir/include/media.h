@@ -24,6 +24,7 @@ struct Station {
     bool temp = false;  // a Browse pick on trial: the next pick takes its place; FAV keeps it
     std::string logo = {};  // URL of its picture (radio-browser's favicon), "" = none known
     std::string quality = {};  // "AAC 320": directory results only, as listed there; not saved
+    int lyrics_ms = 0;  // how far its title changes are from the songs' real start (lyrics.h), as the user corrected it
     bool operator==(const Station &) const = default;
 };
 
@@ -155,6 +156,39 @@ void prev();
 void play_pause();    // starts the current item if nothing is playing
 void stop();          // saves the resume position first
 void toggle_favorite();  // current station, or saves a pasted URL as a favorite station
+
+// ---- songs heard on the radio: every "Artist - Song" that stayed on for app::SONG_LOG_AFTER_S, newest first. Kept as the
+// text of songs.tsv ("unix time <tab> 1 if kept <tab> Artist - Song <tab> station" a line): a list of small strings would
+// sit in internal RAM.
+struct HeardSong {
+    int64_t at = 0;  // also what names it
+    bool kept = false;
+    std::string_view song, station;  // into the text
+};
+std::string song_log();
+void keep_song(int64_t at, bool on);  // a kept song stays when the log is full or cleared
+void clear_songs();
+template <typename F> void each_song(std::string_view log, F fn)
+{
+    while (!log.empty()) {
+        std::string_view line = log.substr(0, log.find('\n')), part[4];
+        log.remove_prefix(line.size() < log.size() ? line.size() + 1 : line.size());
+        for (std::string_view &p : part) {
+            p = line.substr(0, line.find('\t'));
+            line.remove_prefix(p.size() < line.size() ? p.size() + 1 : line.size());
+        }
+        HeardSong s{0, part[1] == "1", part[2], part[3]};
+        for (const char c : part[0])
+            if (c >= '0' && c <= '9' && s.at < (int64_t(1) << 40)) s.at = s.at * 10 + (c - '0');
+        if (s.at && !s.song.empty()) fn(s);
+    }
+}
+std::string songs_csv();  // local time, artist, song, station, kept
+
+void set_lyrics_offset(const std::string &stream_url, int ms);  // Station::lyrics_ms
+
+// ---- podcast speed: settings.podcast_speed, one of app::PODCAST_SPEEDS
+void set_podcast_speed(int percent);  // saved, and heard at once when an episode plays
 
 // ---- playlists: named lists of streams and card files, edited in the Web Console, played like SD music (loop, shuffle,
 // next/prev all work). A stream needs no card; a card file does. Kept in playlists.json with the other data files.

@@ -11,6 +11,7 @@
 #include "i18n.h"
 #include "lvgl.h"
 #include "pixel_art.h"
+#include "lyrics.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -30,11 +31,13 @@ inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 // built-in with a `fallback` font for accented letters and typographic punctuation (fonts/font_latin_*.c; the pixel
 // readouts get font_unscii_latin_*.c, drawn on the same grid), so headlines and stream titles in any Latin-script
 // language render. init_fonts() fills them; call it before building any screen.
-extern lv_font_t font_ui, font_small, font_mono, font_big;
+extern lv_font_t font_ui, font_small, font_mono, font_big, font_words, font_line;  // the last two: lyrics, 16 and 24 px
 inline const lv_font_t *const FONT_UI = &font_ui;
 inline const lv_font_t *const FONT_SMALL = &font_small;
 inline const lv_font_t *const FONT_MONO = &font_mono;
 inline const lv_font_t *const FONT_BIG = &font_big;
+inline const lv_font_t *const FONT_WORDS = &font_words;
+inline const lv_font_t *const FONT_LINE = &font_line;
 void init_fonts();
 
 // ------------------------------------------------------------------------------------------------ widgets
@@ -100,7 +103,7 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag, About };
+enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag, About, Lyrics };
 
 // Title bar: Wi-Fi and power mini icons, centered title between gold ridges, PL/EQ/POD/WTH/NEWS/CFG buttons (or a
 // PLAYER button on the swipe cards).
@@ -160,9 +163,30 @@ bool touch_cal_on();
 void touch_cal_cancel();  // back to the calibration it had
 lv_obj_t *computer_saver_open(settings::ComputerSaver kind);  // its own screen (savers.cpp); nullptr without memory
 lv_obj_t *nasa_saver_open();  // the same screen, a NASA photo slideshow
-lv_obj_t *art_saver_open();   // the cover of what plays, with artist and song beside it (needs the network)
+lv_obj_t *art_saver_open(bool lyrics = false);   // the cover of what plays, with artist and song beside it (needs the network); lyrics: its words instead, when there are any and they can be in time
 lv_obj_t *vu_saver_open();    // the Player's visualizer full screen, with what plays and the time
 void screen_off();     // backlight off until a touch or the knob (the Player's LCD button)
+// The words in time (lyrics.cpp): the line being sung, filling with color, two before it and three to come. In the Lyrics
+// screen and the Lyrics screensaver.
+struct Karaoke {
+    static constexpr int H = 212;
+    lv_obj_t *box = nullptr, *line[6] = {};  // line[2]: the current one
+    uint32_t lit = 0, unlit = 0;
+    int shown = -2, chars = -1;
+    bool words = false;  // settings.lyrics_words
+    const void *text = nullptr;
+    std::string rows;  // the current line, broken into rows
+};
+void karaoke_build(Karaoke &k, lv_obj_t *parent, int x, int y, int w, bool taps);  // taps: a line touched is the one being sung
+void karaoke_colors(Karaoke &k, uint32_t lit, uint32_t unlit);
+void karaoke_show(Karaoke &k, const lyrics::View &v);  // v.timed
+struct LyricsColors {
+    uint32_t bg, lit, unlit, artist, song;
+    bool operator==(const LyricsColors &) const = default;
+};
+LyricsColors cover_colors(const LyricsColors &none);  // savers.cpp: from the cover of what plays, looked up when it changes; `none` until then
+lv_obj_t *lyrics_open();
+void lyrics_encoder(int steps, bool click, bool long_press);  // volume, play / pause, back
 lv_obj_t *cfg_open();
 lv_obj_t *pl_open();
 lv_obj_t *eq_open();

@@ -20,6 +20,7 @@ extern "C" {
 LV_FONT_DECLARE(font_latin_10)  // fonts/font_latin_*.c, made by tools/gen_fonts.sh
 LV_FONT_DECLARE(font_latin_12)
 LV_FONT_DECLARE(font_latin_16)
+LV_FONT_DECLARE(font_latin_24)
 LV_FONT_DECLARE(font_unscii_latin_8)
 LV_FONT_DECLARE(font_unscii_latin_16)
 LV_FONT_DECLARE(font_icons_14)
@@ -785,7 +786,7 @@ void bevel(lv_obj_t *obj, Bevel b, int width)
     }, LV_EVENT_DRAW_POST, reinterpret_cast<void *>(v));
 }
 
-lv_font_t font_ui, font_small, font_mono, font_big;
+lv_font_t font_ui, font_small, font_mono, font_big, font_words, font_line;
 
 void init_fonts()
 {
@@ -797,6 +798,8 @@ void init_fonts()
     with(font_small, lv_font_montserrat_10, font_latin_10);
     with(font_mono, lv_font_unscii_8, font_unscii_latin_8);  // pixel accents on the same grid (then font_latin_10)
     with(font_big, lv_font_unscii_16, font_unscii_latin_16);
+    with(font_words, lv_font_montserrat_16, font_latin_16);
+    with(font_line, lv_font_montserrat_24, font_latin_24);
 }
 
 lv_obj_t *screen() { return window(nullptr); }

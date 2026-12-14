@@ -2,7 +2,7 @@
 # Generates the fallback fonts for text beyond ASCII (accents, Latin Extended-A, typographic quotes, dashes, ellipsis,
 # euro). ui::init_fonts() attaches them to LVGL's built-in fonts as `fallback`, so ASCII and the LV_SYMBOL icons still
 # come from the built-ins. Needs node (npx); the output is committed, so normal builds don't.
-#   font_latin_10/12/16:   Montserrat-Medium (SIL OFL, fonts/OFL.txt), behind the Montserrat UI fonts
+#   font_latin_10/12/16/24: Montserrat-Medium (SIL OFL, fonts/OFL.txt), behind the Montserrat UI fonts
 #   font_unscii_latin_8/16: unscii-8 (public domain, viznut.fi/unscii), behind the Unscii readouts. Same source and
 #                           options LVGL used for lv_font_unscii_8/16 (16 is unscii-8 doubled), so the pixels match.
 #                           Unscii lacks a few glyphs (single guillemets); those chain on to font_latin_*. Also three
@@ -38,7 +38,7 @@ for lo, hi in [(0x21, 0x7E), (0x3000, 0x303F), (0x3040, 0x30FF), (0x3131, 0x318E
     s.update(map(chr, range(lo, hi + 1)))
 print("".join(sorted(c for c in s if len(c) == 1 and c.isprintable())), end="")')
 conv() { npx --yes lv_font_conv@1.5.3 --format lvgl --lv-include lvgl.h --no-compress "$@"; }
-for size in 10 12 16; do
+for size in 10 12 16 24; do
     conv --font fonts/Montserrat-Medium.ttf -r "$LATIN,0x2039-0x203A,0x400-0x4FF" --size "$size" --bpp 4 \
         --lv-fallback font_cjk_12 --lv-font-name "font_latin_$size" -o "$OUT/font_latin_$size.c"
 done

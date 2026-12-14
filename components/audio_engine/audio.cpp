@@ -38,6 +38,7 @@ struct Request {
     Cmd cmd;
     std::string url;
     uint32_t ms;
+    int speed = 100;
 };
 
 std::mutex s_mutex;  // guards s_status, s_levels, s_request
@@ -70,6 +71,7 @@ std::atomic<uint32_t> s_audio_start;      // bytes before the first audio frame 
 std::atomic<uint32_t> s_bitrate;          // bits/s from the decoder, for byte-offset seeks
 std::atomic<uint32_t> s_resume_ms;        // start position waiting for the bitrate (0 = none)
 std::atomic<bool> s_paused;
+std::atomic<int> s_speed{100};            // percent, see play()
 std::atomic<int> s_volume;
 std::atomic<int> s_balance;
 std::atomic<float> s_fade{1.f};
@@ -97,9 +99,36 @@ struct {
     uint32_t bye = 0;      // frames since farewell()
 } s_mix;
 
-// HLS titles wait until their segment is heard: {bytes put in the ring before it, title}. Applied by status().
-std::deque<std::pair<uint32_t, std::string>> s_hls_titles;  // under s_mutex
-std::atomic<uint32_t> s_hls_sent;                          // bytes put in the ring this session (wraps)
+// A live stream's titles wait until their audio is heard (the ring holds up to half a minute of it). Applied by status().
+struct Title {
+    uint32_t at;  // bytes put in the ring before it
+    std::string text;
+    bool joined;  // the first of a connection: that song was already on
+    int into_ms;  // how far into the song it was sent, -1 = not known
+};
+std::deque<Title> s_titles;          // under s_mutex
+std::atomic<uint32_t> s_sent;        // bytes put in the ring this session (wraps)
+// The s_sent at which a new connection goes on after a lost one: half a frame, then the middle of another. The AAC decoder
+// takes the two for one and, with HE-AAC, gives noise for good ("robotic"), so it is replaced there. 0 = none.
+// ponytail: only the last one; a second drop within one ring of audio leaves the noise until that one is reached.
+std::atomic<uint32_t> s_splice;
+
+// Under s_mutex. The same title sent again changes nothing (the song goes on), unless it tells where in a joined song we are.
+void show_title(Title t, uint32_t ago_ms = 0)
+{
+    if (t.text == s_status.title && (!s_status.title_joined || t.into_ms < 0)) return;
+    s_status.title = std::move(t.text);
+    s_status.title_ms = int32_t(s_status.position_ms) - int32_t(ago_ms) - std::max(t.into_ms, 0);
+    s_status.title_joined = t.joined && t.into_ms < 0;
+}
+
+// Stream task. first: of this connection. A session's very first title shows at once: there is nothing on screen to keep.
+void queue_title(std::string text, bool first, int into_ms = -1)
+{
+    std::lock_guard lock(s_mutex);
+    if (first && s_status.title.empty() && s_titles.empty()) return show_title({0, std::move(text), true, into_ms});
+    s_titles.push_back({s_sent, std::move(text), first, into_ms});
+}
 
 template <typename F> void edit_status(F f)
 {
@@ -111,12 +140,12 @@ void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
 void set_reconnecting(const std::string &why) { edit_status([&](Status &s) { s.state = State::Reconnecting, s.error = why; }); }
 
 // yield: the engine's own request, dropped when the user's is already waiting in the single slot.
-void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0, bool yield = false)
+void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0, bool yield = false, int speed = 100)
 {
     {
         std::lock_guard lock(s_mutex);
         if (yield && s_has_request) return;
-        s_request = {cmd, url, ms};
+        s_request = {cmd, url, ms, speed};
         s_has_request = true;
     }
     xTaskNotifyGive(s_stream_task);
@@ -144,8 +173,9 @@ void reset_pipeline()
     for (int i = 0; i < 200 && s_audio_ack != next; i++) vTaskDelay(pdMS_TO_TICKS(5));
     std::lock_guard lock(s_mutex);  // status() compares these
     xStreamBufferReset(s_ring);  // safe: the audio task is no longer reading
-    s_hls_titles.clear();
-    s_hls_sent = 0;
+    s_titles.clear();
+    s_sent = 0;
+    s_splice = 0;
 }
 
 struct Headers {
@@ -402,7 +432,7 @@ bool feed_segment(std::string url, int bitrate_kbps, int prebuffer_ms, bool &sta
         int sent = first && s_format != Format::TS ? int(std::min<size_t>(id3v2_run(buf, size_t(n)), size_t(n))) : 0;
         while (sent < n && !s_has_request) {
             const size_t k = xStreamBufferSend(s_ring, buf + sent, size_t(n - sent), pdMS_TO_TICKS(100));
-            sent += int(k), s_hls_sent += uint32_t(k);
+            sent += int(k), s_sent += uint32_t(k);
         }
     }
     const bool complete = n == 0 && esp_http_client_is_complete_data_received(c);
@@ -431,6 +461,7 @@ void run_hls(std::string url, std::string body)
     uint64_t next = UINT64_MAX;  // sequence number of the next segment to fetch
     bool started = false, master = pl.master;
     std::string title;  // the last one queued
+    bool titled = false;
     int backoff = app::STREAM_RECONNECT_MIN_MS, failures = 0;  // failures: in a row, without one good segment
     std::string error;
     for (;;) {
@@ -462,8 +493,8 @@ void run_hls(std::string url, std::string body)
                     if (from <= next - first) now = &text;
                 if (now && *now != title) {
                     title = *now;
-                    std::lock_guard lock(s_mutex);
-                    s_hls_titles.emplace_back(s_hls_sent, title);
+                    queue_title(title, !titled);
+                    titled = true;
                 }
                 if (!feed_segment(pl.segments[next - first], bitrate_kbps, prebuffer_ms, started, &error)) goto retry;
                 if (s_has_request) return;
@@ -563,6 +594,8 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         s.error.clear();
         s.ended = false;
         s.position_ms = base_ms;
+        s.title_ms = 0;
+        s.title_joined = true;
     });
     if (url.rfind("file:", 0) == 0) return run_file(url.substr(5), offset);
     if (url == "mem:") {  // no network: the whole clip into the ring, then the end
@@ -621,6 +654,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             // A server that ignores Range sends the whole file again: skip up to where we were.
             // ponytail: without a length (chunked, no ICY) there is no telling a file from a radio: it plays from what comes.
             uint32_t skip = (offset > 0 && code == 200 && (!started || s_total > 0)) ? offset : 0;
+            if (started && code != 206 && !skip) s_splice = uint32_t(s_sent);
             if (!started) {
                 started = true;
                 live = length <= 0 && (h.metaint || h.bitrate_kbps || !h.name.empty());
@@ -630,6 +664,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
             }
             if (ogg) ogg->resync();  // the new connection starts on a page boundary
             IcyDemux demux(h.metaint);
+            bool titled = false;  // on this connection
             for (;;) {
                 const int n = esp_http_client_read(c, reinterpret_cast<char *>(buf), sizeof s_net_buf);
                 if (n <= 0 || s_has_request) break;
@@ -643,8 +678,9 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 bool got_meta;
                 size_t len = demux.feed(buf, size_t(n), &meta, &got_meta);
                 if (got_meta) {
-                    std::string title = icy_stream_title(meta);
-                    edit_status([&](Status &s) { s.title = std::move(title); });
+                    // A connection's first record is whatever the server had last, up to a minute old: its elapsed time is wrong.
+                    queue_title(icy_stream_title(meta), !titled, titled ? icy_elapsed_ms(meta) : -1);
+                    titled = true;
                 }
                 const uint8_t *data = buf;
                 if (skip) {
@@ -669,11 +705,16 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                         error = "bad Ogg stream";
                         break;
                     }
-                    if (!title.empty()) edit_status([&](Status &s) { s.title = std::move(title); });
+                    if (!title.empty()) {
+                        queue_title(std::move(title), !titled);
+                        titled = true;
+                    }
                     out = reinterpret_cast<const uint8_t *>(flac.data()), out_len = flac.size();
                 }
-                for (size_t sent = 0; sent < out_len && !s_has_request;)
-                    sent += xStreamBufferSend(s_ring, out + sent, out_len - sent, pdMS_TO_TICKS(100));
+                for (size_t sent = 0; sent < out_len && !s_has_request;) {
+                    const size_t k = xStreamBufferSend(s_ring, out + sent, out_len - sent, pdMS_TO_TICKS(100));
+                    sent += k, s_sent += uint32_t(k);
+                }
                 offset += len;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
             }
@@ -701,6 +742,7 @@ void stream_task(void *)
         while (take_request(r)) {  // a request arriving during a session ends it and is handled here
             if (r.cmd == Cmd::Play) {
                 s_resume_ms = r.ms;
+                s_speed = r.speed;
                 run_session(r.url, 0, 0);
             } else if (r.cmd == Cmd::Stop) {
                 reset_pipeline();
@@ -875,7 +917,9 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     std::vector<int16_t> stereo;
     esp_audio_simple_dec_info_t info = {};
     bool have_info = false;
-    uint64_t frames_played = 0, played_ms = 0;  // frames at the current rate, and the time before its last change
+    uint64_t played = 0, played_ms = 0;  // frames of the recording x 100 at the current rate, and the time before its last change
+    Stretch stretch;                     // another speed than 100%
+    std::vector<int16_t> stretched;
     int bad = 0;
     size_t silent = 0;  // bytes in since the last sound out
     Equalizer eq;
@@ -883,12 +927,26 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
     bool muted = false;  // a resume seek is pending: the session is about to restart elsewhere
     uint64_t meas_bytes = 0, meas_frames = 0;  // compressed bytes in, PCM frames out: bitrate when the decoder has none
 
+    uint32_t taken = 0;  // bytes out of the ring, as s_sent counts them in
     while (s_session == session) {
         if (s_paused) {
             idle_step();
             continue;
         }
-        const size_t n = xStreamBufferReceive(s_ring, in, in_size, pdMS_TO_TICKS(20));
+        size_t want = in_size;
+        if (const uint32_t splice = s_splice; splice && s_format == Format::AAC) {
+            const int32_t left = int32_t(splice - taken);
+            if (left > 0) want = std::min(want, size_t(left));  // up to it, then a new decoder
+            else {
+                s_splice = 0;
+                ESP_LOGI(TAG, "reconnected: new AAC decoder");
+                esp_audio_simple_dec_close(dec);
+                dec = nullptr;
+                if (!open_decoder(Format::AAC)) return fail(session, "decoder unavailable");
+            }
+        }
+        const size_t n = xStreamBufferReceive(s_ring, in, want, pdMS_TO_TICKS(20));
+        taken += uint32_t(n);
         if (n == 0) {
             if (s_eos) {  // a file played to its end
                 edit_status([](Status &s) {
@@ -1004,8 +1062,8 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                     (now.sample_rate != info.sample_rate || now.channel != info.channel || now.bits_per_sample != info.bits_per_sample)) {
                     ESP_LOGW(TAG, "format changed: %lu Hz %d ch -> %lu Hz %d ch (%u samples a block)", (unsigned long)info.sample_rate, info.channel,
                              (unsigned long)now.sample_rate, now.channel, unsigned(out.decoded_size / (now.bits_per_sample / 8 * now.channel)));
-                    played_ms += frames_played * 1000 / info.sample_rate;
-                    frames_played = 0;
+                    played_ms += played * 10 / info.sample_rate;
+                    played = 0;
                     info.sample_rate = now.sample_rate;
                     info.channel = now.channel;
                     info.bits_per_sample = now.bits_per_sample;
@@ -1040,18 +1098,25 @@ void play_session(uint32_t session, uint8_t *in, size_t in_size)
                 eq.configure(int(info.sample_rate), use.preamp, use.bands.data());
             }
             to_stereo(samples, frames, info.channel, downmix, stereo);
-            eq.process(stereo.data(), frames);
+            const int speed = s_speed;
+            if (speed != 100) {
+                stretch.feed(stereo.data(), frames, int(info.sample_rate), speed, stretched);
+                stereo.swap(stretched);
+            } else
+                stretch.reset();
+            const size_t out_frames = stereo.size() / 2;  // in bursts while stretching: may be none
+            eq.process(stereo.data(), out_frames);
             // Out in slices of about one MP3 frame: a FLAC block (4096 frames, 93 ms) would otherwise update the meters
             // and the scope a third as often as MP3 does.
-            for (size_t at = 0; at < frames; at += app::AUDIO_SLICE_FRAMES) {
+            for (size_t at = 0; at < out_frames; at += app::AUDIO_SLICE_FRAMES) {
                 int16_t *slice = stereo.data() + 2 * at;
-                const size_t n = std::min(frames - at, app::AUDIO_SLICE_FRAMES);
+                const size_t n = std::min(out_frames - at, app::AUDIO_SLICE_FRAMES);
                 analyze(slice, n, 2, int(info.sample_rate), lv.bands, lv.vu_left, lv.vu_right);  // shows the EQ
                 waveform(slice, n, lv.wave, app::SCOPE_POINTS);
                 mix(slice, n, info.sample_rate);
                 output::write(slice, n);
-                frames_played += n;
-                const uint32_t pos = s_base_ms + uint32_t(played_ms + frames_played * 1000 / info.sample_rate);
+                played += uint64_t(n) * speed;
+                const uint32_t pos = s_base_ms + uint32_t(played_ms + played * 10 / info.sample_rate);
                 std::lock_guard lock(s_mutex);
                 s_levels = lv;
                 s_status.position_ms = pos;
@@ -1101,7 +1166,8 @@ esp_err_t init()
     return ESP_OK;
 }
 
-void play(const std::string &url, uint32_t start_ms) { request(Cmd::Play, url, start_ms); }
+void play(const std::string &url, uint32_t start_ms, int speed) { request(Cmd::Play, url, start_ms, false, speed); }
+void set_speed(int percent) { s_speed = percent; }
 void play_memory(const uint8_t *data, size_t size)
 {
     s_mem_data = data, s_mem_size = size;
@@ -1137,7 +1203,7 @@ void resume()
     if (s_paused.exchange(false)) return set_state(State::Playing);
     const Status st = status();
     if (st.state == State::Stopped || st.state == State::Error) {
-        if (!st.url.empty()) play(st.url, st.ended ? 0 : st.position_ms);
+        if (!st.url.empty()) play(st.url, st.ended ? 0 : st.position_ms, s_speed);
     }
 }
 
@@ -1178,10 +1244,12 @@ settings::Eq eq()
 Status status()
 {
     std::lock_guard lock(s_mutex);
-    if (s_ring && !s_hls_titles.empty()) {
-        const uint32_t heard = s_hls_sent - uint32_t(xStreamBufferBytesAvailable(s_ring));
-        for (; !s_hls_titles.empty() && int32_t(heard - s_hls_titles.front().first) >= 0; s_hls_titles.pop_front())
-            s_status.title = std::move(s_hls_titles.front().second);
+    if (s_ring && !s_titles.empty()) {
+        const uint32_t heard = s_sent - uint32_t(xStreamBufferBytesAvailable(s_ring));
+        for (; !s_titles.empty() && int32_t(heard - s_titles.front().at) >= 0; s_titles.pop_front()) {
+            const uint32_t since = heard - s_titles.front().at;  // status() isn't called at the exact byte
+            show_title(std::move(s_titles.front()), s_status.bitrate_kbps > 0 ? since * 8 / uint32_t(s_status.bitrate_kbps) : 0);
+        }
     }
     Status st = s_status;
     if (s_ring) {

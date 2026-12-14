@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <ctime>
 #include <dirent.h>
+#include <memory>
 #include <mutex>
 #include <set>
 
@@ -13,6 +14,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "lyrics.h"
 #include "media.h"
 #include "media_logic.h"
 #include "net.h"
@@ -25,11 +27,11 @@ namespace {
 
 using namespace detail;
 const char *TAG = "media";
-using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE, app::PLAYLISTS_FILE;
+using app::STATIONS_FILE, app::PODCASTS_FILE, app::RESUME_FILE, app::QUEUE_FILE, app::PLAYLISTS_FILE, app::SONGS_FILE;
 constexpr size_t MAX_HISTORY = 30, MAX_POSITIONS = 200, MAX_FINISHED = 300;
 constexpr uint32_t FINISHED_TAIL_MS = 30000;  // stopping this close to the end counts as finished
 
-enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8, PLAYLISTS = 16 };
+enum Dirty : uint8_t { STATIONS = 1, PODCASTS = 2, RESUME = 4, QUEUE = 8, PLAYLISTS = 16, SONGS = 32 };
 
 std::recursive_mutex s_mutex;
 std::vector<Station> s_stations;
@@ -40,6 +42,7 @@ std::vector<Episode> s_episodes;  // the list the current episode was started fr
 std::vector<std::string> s_queue;   // files picked by hand: card-relative paths
 std::vector<Playlist> s_playlists;
 std::vector<std::string> s_tracks;  // what the current track was started with: card files (names in s_now.folder) or "url\tname" streams
+std::string s_songs;                // the song log, as songs.tsv has it
 std::atomic<uint8_t> s_dirty;
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_save_queued;
@@ -55,13 +58,14 @@ void save_now()
 {
     s_save_queued = false;
     const uint8_t dirty = s_dirty.exchange(0);
-    std::string stations, podcasts, resume, queue_text, playlists_text;
+    std::string stations, podcasts, resume, queue_text, playlists_text, songs;
     {
         std::lock_guard lock(s_mutex);
         if (dirty & STATIONS) stations = stations_to_json(s_stations);
         if (dirty & PODCASTS) podcasts = podcasts_to_json(s_podcasts);
         if (dirty & RESUME) resume = resume_to_json(s_db);
         if (dirty & QUEUE) queue_text = queue_to_text(s_queue);
+        if (dirty & SONGS) songs = s_songs;
         if (dirty & PLAYLISTS) playlists_text = playlists_to_json(s_playlists);
     }
     if (dirty & STATIONS) storage::write(STATIONS_FILE, stations);
@@ -69,6 +73,7 @@ void save_now()
     if (dirty & RESUME) storage::write(RESUME_FILE, resume);
     if (dirty & QUEUE) storage::write(QUEUE_FILE, queue_text);
     if (dirty & PLAYLISTS) storage::write(PLAYLISTS_FILE, playlists_text);
+    if (dirty & SONGS) storage::write(SONGS_FILE, songs);
 }
 
 void mark(uint8_t what, bool visible = true)  // visible: the lists show the change (UI and Web Console redraw)
@@ -150,6 +155,20 @@ std::string track_url(const Now &n)
     return "file:" + n.folder + "/" + entry;
 }
 
+// The radio's song goes in the log once it has been on for a while. Caller holds the lock.
+void watch_song(const audio::Status &st)
+{
+    static uint32_t s_hash, s_heard;
+    if (st.state != audio::State::Playing || st.url.rfind("http", 0) != 0 || s_now.mode == Mode::Podcast) return;
+    const uint32_t hash = url_hash(st.title) ^ url_hash(st.url);
+    if (hash != s_hash) s_hash = hash, s_heard = 0;
+    if (++s_heard != uint32_t(app::SONG_LOG_AFTER_S)) return;
+    const time_t now = time(nullptr);
+    const auto [artist, song] = split_title(st.title);
+    if (now < 1700000000 || artist.empty() || song.empty()) return;  // the clock is not set yet, or no song: a show's or the station's name
+    if (log_song(s_songs, now, st.title, s_now.station < 0 && !st.station.empty() ? st.station : s_now.title)) mark(SONGS, false);
+}
+
 void tick(void *)
 {
     static uint32_t n;
@@ -159,6 +178,7 @@ void tick(void *)
     const bool playing = st.state == audio::State::Playing;
     if (!playing || ++n % app::RESUME_SAVE_INTERVAL_S == 0) remember_position(st);
     watch_station(st);
+    watch_song(st);
     // A track played to its end: settings.play_mode / shuffle (next, stop after the last, repeat the folder or the
     // track, random). Once only: a new play clears "ended" before the next tick (a repeated track included).
     if (s_now.mode == Mode::Music && st.ended && st.url == track_url(s_now)) {
@@ -222,6 +242,7 @@ void init()
 {
     const std::string st = storage::read(STATIONS_FILE), pods = storage::read(PODCASTS_FILE), res = storage::read(RESUME_FILE), queue_text = storage::read(QUEUE_FILE),
                       lists = storage::read(PLAYLISTS_FILE);
+    std::string songs = storage::read(SONGS_FILE);
     {
         std::lock_guard lock(s_mutex);
         s_stations = stations_from_json(st.c_str());
@@ -231,6 +252,7 @@ void init()
         s_db = resume_from_json(res.c_str());
         s_queue = queue_from_text(queue_text);
         s_playlists = playlists_from_json(lists.c_str());
+        s_songs = std::move(songs);
         if (!s_stations.empty()) set_now_station(0);
     }
     ESP_LOGI(TAG, "%u stations, %u podcasts, %u resume positions", unsigned(s_stations.size()), unsigned(s_podcasts.size()),
@@ -257,6 +279,9 @@ void set_stations(std::vector<Station> list)
     std::lock_guard lock(s_mutex);
     const std::string playing = s_now.mode == Mode::Radio && s_now.station >= 0 && s_now.station < int(s_stations.size())
                                     ? s_stations[s_now.station].url : "";
+    for (Station &s : list)  // the Web Console doesn't send it back
+        for (const Station &old : s_stations)
+            if (old.url == s.url) s.lyrics_ms = old.lyrics_ms;
     s_stations = std::move(list);
     for (Station &s : s_stations) s.logo = detail::clean_logo(std::move(s.logo));  // from the Web Console: not trusted
     if (s_now.mode == Mode::Radio) {  // keep pointing at the same station after a reorder
@@ -645,7 +670,7 @@ void play_episode(const Podcast &p, const std::vector<Episode> &episodes, int in
         if (it != s_db.positions.end()) start = it->second;
         add_history(s_now.title, url, p.title);
     }
-    audio::play(url, start);
+    audio::play(url, start, settings::get().podcast_speed);
 }
 
 void play_history(const std::string &url)
@@ -772,6 +797,57 @@ void queue_clear()
 }
 
 void play_queue(int index) { play_track(app::SD_MOUNT, queue(), index, "QUEUE"); }
+
+void set_lyrics_offset(const std::string &stream_url, int ms)
+{
+    std::lock_guard lock(s_mutex);
+    for (Station &s : s_stations)
+        if (s.url == stream_url && s.lyrics_ms != ms) s.lyrics_ms = ms, mark(STATIONS, false);
+}
+
+void set_podcast_speed(int percent)
+{
+    if (std::find(std::begin(app::PODCAST_SPEEDS), std::end(app::PODCAST_SPEEDS), percent) == std::end(app::PODCAST_SPEEDS)) return;
+    settings::update([percent](settings::Settings &s) { s.podcast_speed = percent; });
+    std::lock_guard lock(s_mutex);
+    if (s_now.mode == Mode::Podcast) audio::set_speed(percent);
+}
+
+// ------------------------------------------------------------------------------------------- songs heard
+
+std::string song_log()
+{
+    std::lock_guard lock(s_mutex);
+    return s_songs;
+}
+
+void keep_song(int64_t at, bool on)
+{
+    std::lock_guard lock(s_mutex);
+    if (log_keep(s_songs, at, on)) mark(SONGS, false);
+}
+
+void clear_songs()
+{
+    std::lock_guard lock(s_mutex);
+    log_clear(s_songs);
+    mark(SONGS, false);
+}
+
+std::string songs_csv()
+{
+    std::string out = "time,artist,song,station,kept\r\n";
+    each_song(song_log(), [&](const HeardSong &s) {
+        const time_t at = time_t(s.at);
+        tm t;
+        localtime_r(&at, &t);
+        char when[24];
+        strftime(when, sizeof when, "%Y-%m-%d %H:%M", &t);
+        const auto [artist, song] = split_title(s.song);
+        out += std::string(when) + "," + csv_cell(artist) + "," + csv_cell(song) + "," + csv_cell(s.station) + (s.kept ? ",1\r\n" : ",0\r\n");
+    });
+    return out;
+}
 
 // ---------------------------------------------------------------------------------------------- playlists
 
@@ -943,3 +1019,151 @@ void toggle_favorite()
 }
 
 }  // namespace media
+
+// ------------------------------------------------------------------------------------------------ lyrics
+
+namespace lyrics {
+namespace {
+
+using namespace detail;
+std::mutex s_mutex;  // guards the result of the lookup: s_text, s_state, s_key, s_asked_at
+std::shared_ptr<const Text> s_text;
+State s_state = State::None;
+std::string s_key;       // "artist\nsong" the text is for
+int64_t s_asked_at;      // esp_timer us; a failed lookup is tried again
+bool s_failed;
+
+std::mutex s_view_mutex;  // the rest: view() and the corrections, from the screen and from the Web Console. Taken before s_mutex.
+std::string s_artist, s_song, s_url, s_file_title;
+bool s_radio;
+int s_base;              // ms into the song were it not for the offset
+int s_offset;            // this song's correction
+bool s_known;            // where the song is is known
+bool s_start_seen;       // radio: from its title change (so a correction is the station's)
+constexpr int32_t NO_TITLE = INT32_MIN;
+int32_t s_title_ms = NO_TITLE;
+uint32_t s_last_pos;
+
+void fetch(std::string key, std::string artist, std::string song, uint32_t duration_s)
+{
+    auto text = std::make_shared<Text>();
+    bool found = false, answered = false;
+    const auto ask = [&](const std::string &url, Text &to) {
+        const net::Response r = net::get(url, app::LYRICS_MAX_BYTES);
+        answered |= r.ok() || r.status == 404;
+        return r.ok() && parse_lrclib(r.body.c_str(), artist, duration_s, to);
+    };
+    found = ask(get_url(artist, song, duration_s), *text);
+    if ((!found || !text->synced) && answered) {  // not under that exact name, or only the words: any version of the song
+        Text other;
+        if (ask(search_url(artist, song), other) && (other.synced || !found)) *text = std::move(other), found = true;
+    }
+    ESP_LOGI("lyrics", "%s - %s: %s", artist.c_str(), song.c_str(), !found ? (answered ? "none" : "no answer") : text->synced ? "timed" : "words only");
+    std::lock_guard lock(s_mutex);
+    if (key != s_key) return;  // another song by now
+    s_state = found ? State::Ready : State::Missing;
+    s_text = found ? std::move(text) : nullptr;
+    s_failed = !answered;
+    s_asked_at = esp_timer_get_time();
+}
+
+int station_offset(const std::string &url)
+{
+    for (const media::Station &s : media::stations())
+        if (s.url == url && s.lyrics_ms) return s.lyrics_ms;
+    for (const app::LateTitles &l : app::LYRICS_LATE)
+        if (url.find(l.url) != std::string::npos) return l.ms;
+    return 0;
+}
+
+void moved()  // the user set s_offset
+{
+    if (s_start_seen && std::abs(s_offset) <= app::LYRICS_STATION_MAX_MS) media::set_lyrics_offset(s_url, s_offset);
+}
+
+}  // namespace
+
+View view()
+{
+    std::lock_guard one(s_view_mutex);
+    const audio::Status st = audio::status();
+    using S = audio::State;
+    View v;
+    const bool off = st.state == S::Stopped || st.state == S::Error || st.url == "mem:";
+    const bool file = st.url.rfind("file:", 0) == 0;
+    if (off || st.url.empty()) return v;
+    // What song: only when the title or the address changed (now() copies a lot).
+    if (st.url != s_url || st.title != s_file_title) {
+        const media::Now n = media::now();
+        s_url = st.url;
+        s_file_title = st.title;
+        s_radio = !file;
+        auto [artist, song] = file ? file_song(st.title.find(" - ") == std::string::npos ? n.title : st.title) : media::detail::split_title(st.title);
+        if (n.mode == media::Mode::Podcast) artist.clear();
+        s_artist = std::move(artist);
+        s_song = std::move(song);
+        s_title_ms = NO_TITLE;
+    }
+    if (s_title_ms != st.title_ms || st.position_ms + 2000 < s_last_pos) {  // a song starts, or the stream does
+        const bool same = s_title_ms != NO_TITLE && st.position_ms + 2000 >= s_last_pos;
+        if (same && s_radio && s_known && !s_start_seen && !st.title_joined) {
+            // The user tapped the line, and now the station says where the song is: the difference is the station's own delay.
+            s_start_seen = true;
+            s_offset += st.title_ms - s_title_ms;
+            moved();
+        } else if (s_radio || s_title_ms == NO_TITLE) {
+            s_known = file || !st.title_joined;
+            s_start_seen = !file && !st.title_joined;
+            s_offset = s_start_seen ? station_offset(st.url) : 0;
+        }
+        s_title_ms = st.title_ms;
+    }
+    s_last_pos = st.position_ms;
+    s_base = int(st.position_ms) - (file ? 0 : int(st.title_ms) - app::LYRICS_TITLE_LATE_MS);
+    if (s_artist.empty() || s_song.empty()) return v;
+
+    if (file && !st.duration_ms && st.state != S::Playing) {  // its length, for the lookup, is known in a moment
+        v.state = State::Loading;
+        return v;
+    }
+    const std::string key = s_artist + '\n' + s_song;
+    std::lock_guard lock(s_mutex);
+    if (key != s_key || (s_failed && s_state == State::Missing && esp_timer_get_time() - s_asked_at > app::LYRICS_RETRY_S * 1000000LL)) {
+        s_key = key;
+        s_state = State::Loading;
+        s_text = nullptr;
+        s_failed = false;
+        net::post([key, artist = s_artist, song = s_song, d = file ? st.duration_ms / 1000 : 0] { fetch(key, artist, song, d); });
+    }
+    v.state = s_state;
+    v.artist = s_artist;
+    v.song = s_song;
+    v.text = s_text;
+    v.timed = s_text && s_text->synced && s_known;
+    v.offset_ms = s_offset;
+    v.ms = s_base + s_offset + app::LYRICS_LEAD_MS;
+    v.radio = s_radio;
+    return v;
+}
+
+void sync_to(int line)
+{
+    std::lock_guard one(s_view_mutex);
+    {
+        std::lock_guard lock(s_mutex);
+        if (!s_text || !s_text->synced || line < 0 || line >= s_text->count()) return;
+        s_offset = int(s_text->lines[size_t(line)].ms) + app::LYRICS_TAP_LATE_MS - s_base;
+    }
+    s_known = true;
+    moved();
+}
+
+void nudge(int ms)
+{
+    std::lock_guard one(s_view_mutex);
+    if (!s_known) return;
+    s_offset += ms;
+    moved();
+}
+
+}  // namespace lyrics

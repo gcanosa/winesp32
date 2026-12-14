@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lyrics</title>
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="retro.css">
+<!-- Karaoke for a TV or a monitor. The device gives the words once per song and, every second, where in the song it is;
+     all the rest happens here. Plain old JS on purpose: TV browsers. -->
+<style>
+  /* The looks: --lit the line being sung, --dim the others, --a artist, --s song, --p the moving pattern. Cover sets its own (cover()). */
+  :root { --bg: #0A0A12; --lit: #00FF41; --dim: #0E8A34; --a: #FFB000; --s: #B8C4D8; --p: #00FF41; }
+  .amber { --bg: #0C0800; --lit: #FFB000; --dim: #8A5E00; --a: #FFD070; --s: #C08A30; --p: #FFB000; }
+  .neon { --bg: #16062A; --lit: #FF4FD8; --dim: #2BB8C8; --a: #00F0FF; --s: #D8B8FF; --p: #B040FF; }
+  .blue { --bg: #10208A; --lit: #FFE600; --dim: #FFFFFF; --a: #FFE600; --s: #FFFFFF; --p: #6FA0FF; }
+  .paper { --bg: #F2E8D0; --lit: #1A1A1A; --dim: #7A6E58; --a: #8A2A12; --s: #4A4436; --p: #C08A50; }
+  html, body { margin: 0; height: 100%; }
+  html { background: var(--bg); transition: background .8s; }
+  body { display: flex; flex-direction: column; font-family: var(--font); color: var(--lit); overflow: hidden; background: none; }
+  header, #words, footer { position: relative; z-index: 1; }
+  /* Patterns: transforms only, so the TV's graphics chip moves them and nothing is redrawn. */
+  #bg { position: fixed; top: 0; left: 0; right: 0; height: 100%; height: var(--h, 100%); overflow: hidden; }
+  #bg i { position: absolute; display: none; }
+  #bg.stars { opacity: .6; }
+  #bg.stars i { display: block; width: 2px; height: 2px; top: 0; left: 0; animation: up 120s linear infinite; }
+  #bg.stars i:nth-child(2) { width: 3px; height: 3px; animation-duration: 70s; }
+  #bg.stars i:nth-child(3) { display: none; }
+  @keyframes up { to { transform: translateY(-100vh); } }
+  #bg.grid { opacity: .35; perspective: 40vh; -webkit-mask-image: linear-gradient(transparent 52%, #000); mask-image: linear-gradient(transparent 52%, #000); }
+  #bg.grid i:first-child { display: block; left: -100%; right: -100%; top: 50%; height: 200%; transform-origin: top; animation: road 3s linear infinite;
+    background-image: linear-gradient(var(--p) 2px, transparent 2px), linear-gradient(90deg, var(--p) 2px, transparent 2px); background-size: 10vh 10vh; }
+  @keyframes road { from { transform: rotateX(72deg) translateY(-10vh); } to { transform: rotateX(72deg) translateY(0); } }
+  #bg.glow { opacity: .28; }
+  #bg.glow i { display: block; width: 90vmax; height: 90vmax; left: -30vmax; top: -40vmax; background: radial-gradient(closest-side, var(--p), transparent); animation: drift 38s ease-in-out infinite alternate; }
+  #bg.glow i:nth-child(2) { left: 45vw; top: 10vh; background: radial-gradient(closest-side, var(--a), transparent); animation-duration: 47s; animation-direction: alternate-reverse; }
+  #bg.glow i:nth-child(3) { left: 10vw; top: 40vh; background: radial-gradient(closest-side, var(--lit), transparent); animation-duration: 61s; }
+  @keyframes drift { from { transform: translate(-12vw, -8vh); } to { transform: translate(28vw, 24vh) scale(1.2); } }
+  @media (prefers-reduced-motion: reduce) { #bg i { animation: none !important; } }
+  #what { flex: 1; min-width: 0; }
+  #tuned { text-align: right; color: var(--s); max-width: 34vw; font-size: .85em; }
+  #tuned small { display: block; color: var(--dim); font-size: .65em; letter-spacing: .12em; }
+  #logo { height: 12vh; margin: -1vh 0 -2vh; }
+  .paper #logo { -webkit-filter: drop-shadow(0 0 2px #000); filter: drop-shadow(0 0 2px #000); }  /* its name is white */
+  header { display: flex; align-items: center; gap: 1em; padding: 2vh 3vw 1vh; font-size: calc(10px + 1.3vw); }
+  #artist { margin-right: .6em; color: var(--a); font-weight: bold; }
+  #song { color: var(--s); }
+  #hint { display: block; min-height: 1.3em; color: var(--a); font-size: .7em; }
+  #words { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 7vw; text-align: center; scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent); }
+  #words::before, #words::after { content: ""; display: block; height: 50%; }  /* not padding: that would push the footer out of a small screen */
+  #words::-webkit-scrollbar { display: none; }
+  #words p { margin: 0; padding: 1.1vh 0; min-height: 1em; line-height: 1.2; font-size: calc(14px + 2.6vw); color: var(--dim); cursor: pointer;
+    transform: scale(.72); transition: transform .35s ease-out, color .25s, opacity .35s; opacity: .6; }
+  #words p.next { opacity: 1; }
+  #words p.on { color: var(--lit); transform: scale(1.12); opacity: 1; font-weight: bold; }
+  /* The intro, and beside the note of a break: a dot goes out with each of the last ten seconds; before those they breathe. */
+  .dots { display: none; height: 1.5em; color: var(--lit); }
+  .on .dots { height: auto; margin-left: .4em; }
+  .dots b { display: inline-block; width: .4em; height: .4em; margin: 0 .2em; border-radius: 50%; background: currentColor; }
+  .dots.wait b { animation: wait 2s ease-in-out infinite; }
+  @keyframes wait { 0%, 60%, 100% { opacity: .35; } 25% { opacity: 1; } }
+  #words.page::before, #words.page::after { height: 4vh; }
+  #words.page p { opacity: 1; color: var(--lit); padding: .5vh 0; }
+  #words.plain p { cursor: default; }
+  #msg { position: absolute; inset: 0; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; color: var(--s); font-size: calc(12px + 1.6vw); pointer-events: none; }
+  footer { display: flex; align-items: center; gap: 8px; padding: 1vh 3vw 2vh; opacity: .25; transition: opacity .3s; }
+  #back { font-size: 14px; padding: 6px 12px; opacity: .25; transition: opacity .3s; text-decoration: none; white-space: nowrap; }
+  body:hover footer, footer:focus-within, body:hover #back, #back:focus { opacity: 1; }
+  footer .btn { font-size: 14px; padding: 6px 12px; }
+  #off { color: var(--s); min-width: 4.5em; text-align: center; font-family: var(--mono); }
+  /* Phones and tablets. dvh: the height left by the browser's own bars; env(): clear of the notch. */
+  html { height: var(--h, 100%); }
+  body { height: 100dvh; height: var(--h, 100dvh); box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) max(0px, calc(env(safe-area-inset-bottom) - 14px)) env(safe-area-inset-left); }
+  @media (hover: none) {
+    footer, #back { opacity: .85; }
+    footer { padding-bottom: 6px; }
+    #back { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+    footer .btn, #back { position: relative; height: 30px; min-width: 34px; padding: 0 9px; font-size: 11px; touch-action: manipulation; }
+    footer .btn::after, #back::after { content: ""; position: absolute; top: -7px; right: -4px; bottom: -7px; left: -4px; }  /* a finger gets 44 px */
+  }
+  @media (max-width: 700px) {
+    header { font-size: 16px; gap: .6em; align-items: flex-start; }
+    #artist, #song { display: block; margin: 0; overflow-wrap: anywhere; }
+    #logo { height: 52px; margin: 0; }
+    #back span { display: none; }
+    #words p { font-size: calc(17px + 3vw); }
+    #msg { font-size: 18px; padding: 0 8vw; text-align: center; }
+    footer { flex-wrap: wrap; justify-content: center; }
+    footer { row-gap: 7px; }
+    footer span:not([id]) { flex: 0 0 100% !important; }  /* - and + on a row of their own */
+  }
+  @media (max-height: 480px) {  /* a phone on its side */
+    header { padding: 6px 3vw 0; }
+    footer { padding: 4px 3vw 6px; }
+    #logo { height: 44px; margin: 0; }
+    #words p { font-size: calc(12px + 2vw); padding: 3px 0; }
+  }
+</style>
+</head>
+<body class="wa">
+<div id="bg"><i></i><i></i><i></i></div>
+<header><a class="btn" id="back" href="/" aria-label="Player">&#9664;&#xFE0E;<span> Player</span></a><div id="what"><span id="artist"></span><span id="song"></span><span id="hint"></span></div>
+  <div id="tuned"></div><img id="logo" src="logo.png" alt="WinESP32"></header>
+<div id="words"></div><div id="msg"></div>
+<footer><button class="btn" id="play">&#9654;&#xFE0E; / &#10074;&#10074;</button><button class="btn" id="look"></button><button class="btn" id="move"></button><span style="flex:1"></span>
+  <button class="btn" id="less">&minus;</button><span id="off">--</span><button class="btn" id="more">+</button>
+  <button class="btn" id="full">&#9974;</button></footer>
+<script>
+var $ = function (id) { return document.getElementById(id); }, ES = {
+  'Tap the line you hear': 'Toca la línea que suena', 'Out of time? Tap the line you hear': '¿Desfasada? Toca la línea que suena',
+  'Nothing with lyrics is playing.': 'No suena nada que tenga letra.', 'Looking for the lyrics...': 'Buscando la letra...',
+  'Colors': 'Colores', 'Pattern': 'Fondo', 'Amber': 'Ámbar', 'Cover': 'Tapa', 'Neon': 'Neón', 'Blue': 'Azul', 'Paper': 'Papel', 'None': 'Ninguno', 'Random': 'Al azar', 'Stars': 'Estrellas', 'Grid': 'Rejilla', 'Glow': 'Luces', 'TUNED TO': 'SINTONIZANDO',
+  'No lyrics for this one.': 'No hay letra para esta.', 'No connection to the device': 'Sin conexión con el equipo' }, es = false;
+function t(s) { return es && ES[s] || s; }
+function api(path, body) {
+  return fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then(function (r) {
+    if (r.status === 401) location.href = '/';  // log in there
+    return r.json();
+  });
+}
+var v = {}, lines = [], key = '', cur = -2, dots = null, base = 0, at = 0, handsOff = 0;
+function now() { return base + (v.playing ? performance.now() - at : 0); }  // ms into the song
+function build(text) {
+  lines = text; cur = -2;
+  var w = $('words'); w.textContent = ''; w.scrollTop = 0;
+  lines.forEach(function (l, i) {
+    var p = document.createElement('p'); p.textContent = l[1] || (v.synced ? '♪' : '');
+    p.onclick = function () { if (v.synced) api('/api/lyrics', { cmd: 'sync', line: i }).then(function () { handsOff = 0; poll(); }); };
+    w.appendChild(p);
+  });
+  if (!lines.length) return;
+  dots = document.createElement('div'); dots.className = 'dots';
+  for (var k = 0; k < 10; k++) dots.appendChild(document.createElement('b')).style.animationDelay = k * .12 + 's';
+}
+// The dots, when line i is a wait: before the first one (-1), or a break of 3 s or more. They only read the time.
+function count(i, ms) {
+  var next = i + 1, wait = i < 0 || !lines[i][1].trim(), p = $('words').children[Math.max(i, 0)];
+  while (next < lines.length && !lines[next][1].trim()) next++;
+  if (!v.timed || !wait || next === lines.length || (i >= 0 && lines[next][0] - lines[i][0] < 3000)) { dots.style.display = 'none'; return; }
+  if (dots.parentNode !== p || i < 0 !== (p.firstChild === dots)) p.insertBefore(dots, i < 0 ? p.firstChild : null);
+  dots.style.display = i < 0 ? 'block' : 'inline-block';  // beside the note: the line keeps its height
+  var left = lines[next][0] - ms;
+  dots.className = left > 10000 ? 'dots wait' : 'dots';
+  for (var k = 0; k < 10; k++) {
+    var on = Math.max(0, Math.min(1, left / 1000 - k)), b = dots.children[k].style;
+    b.opacity = left > 10000 ? '' : on; b.transform = 'scale(' + (.4 + .6 * on) + ')';
+  }
+}
+function draw() {
+  if (!lines.length) return;
+  if (!v.timed) { dots.style.display = 'none'; return; }
+  var ms = now(), i = -1;
+  while (i + 1 < lines.length && lines[i + 1][0] <= ms) i++;
+  count(i, ms);
+  if (i === cur) return;
+  cur = i;
+  var ps = $('words').children;
+  for (var k = 0; k < ps.length; k++) ps[k].className = k === i ? 'on' : Math.abs(k - i) === 1 ? 'next' : '';
+  var p = ps[Math.max(i, 0)], w = $('words');
+  if (performance.now() > handsOff) w.scrollTo({ top: p.offsetTop - (w.clientHeight - p.offsetHeight) / 2, behavior: 'smooth' });
+}
+// Colors and pattern: this browser's own, kept in it.
+var LOOKS = ['LCD', 'Amber', 'Cover', 'Neon', 'Blue', 'Paper', 'Random'], MOVES = ['None', 'Stars', 'Grid', 'Glow', 'Random'], look = 0, move = 0, dice = [0, 1], rolled = '', tint = null, covered = '';
+try { look = LOOKS.indexOf(localStorage.look); move = MOVES.indexOf(localStorage.move); } catch (e) {}
+look = Math.max(look, 0); move = Math.max(move, 0);
+// Random: another one with each song (never "None").
+function roll() {
+  var id = v.artist && v.song ? v.artist + '|' + v.song : '';
+  if (!id || id === rolled) return;
+  rolled = id;
+  var other = function (was, from, to) { var n = from + Math.floor(Math.random() * (to - from)); return n >= was && was >= from ? n + 1 : n; };
+  dice = [other(dice[0], 0, 5), other(dice[1], 1, 3)];
+  dress();
+}
+function lookOn() { return LOOKS[LOOKS[look] === 'Random' ? dice[0] : look]; }
+function dress() {
+  var root = document.documentElement, set = function (k, c) { c ? root.style.setProperty(k, c) : root.style.removeProperty(k); };
+  var c = lookOn() === 'Cover' && tint;
+  root.className = lookOn().toLowerCase(); $('bg').className = MOVES[MOVES[move] === 'Random' ? dice[1] : move].toLowerCase();
+  set('--bg', c && mix(c.avg, [0, 0, 0], .75)); set('--lit', c && mix(c.hue, [255, 255, 255], .7)); set('--dim', c && mix(c.hue, c.avg, .4));
+  set('--a', c && mix(c.hue, [255, 255, 255], .2)); set('--s', c && mix(c.hue, [255, 255, 255], .5)); set('--p', c && mix(c.hue, c.hue, 0));
+  $('look').textContent = t('Colors') + ': ' + t(LOOKS[look]); $('move').textContent = t('Pattern') + ': ' + t(MOVES[move]);
+  try { localStorage.look = LOOKS[look]; localStorage.move = MOVES[move]; } catch (e) {}
+}
+function mix(a, b, k) { return 'rgb(' + a.map(function (x, i) { return Math.round(x + (b[i] - x) * k); }).join(',') + ')'; }
+// The song's cover, found by this browser (iTunes), so the device has nothing to do. None: the LCD colors.
+function cover() {
+  var id = v.artist && v.song ? v.artist + ' ' + v.song : '';
+  if (lookOn() !== 'Cover' || id === covered) return;
+  covered = id;
+  var none = function () { if (id === covered) { tint = null; dress(); } };
+  if (!id) return none();
+  fetch('https://itunes.apple.com/search?media=music&entity=song&limit=5&term=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (r) {
+    var hit = r.results.filter(function (x) { return x.artworkUrl100 && x.artistName && id.toLowerCase().indexOf(x.artistName.toLowerCase()) >= 0; })[0];
+    if (!hit) return none();
+    var img = new Image(); img.crossOrigin = 'anonymous'; img.onerror = none;
+    img.onload = function () {
+      if (id !== covered) return;
+      var cv = document.createElement('canvas'), g = cv.getContext('2d'), sum = [0, 0, 0], best = 0, hue = null; cv.width = cv.height = 24;
+      g.drawImage(img, 0, 0, 24, 24);
+      var d = g.getImageData(0, 0, 24, 24).data;
+      for (var i = 0; i < d.length; i += 4) {  // the average, and the most colorful pixel
+        var px = [d[i], d[i + 1], d[i + 2]], hi = Math.max.apply(null, px), sat = hi - Math.min.apply(null, px);
+        px.forEach(function (x, k) { sum[k] += x / 576; });
+        if (sat > best) best = sat, hue = px.map(function (x) { return x * 255 / hi; });
+      }
+      tint = { avg: sum, hue: best > 40 ? hue : [255, 255, 255] }; dress();
+    };
+    img.src = hit.artworkUrl100;
+  }).catch(none);
+}
+(function () {  // each star twice, a screen apart: the loop has no seam
+  [70, 35].forEach(function (n, l) {
+    var s = []; while (n--) { var x = (Math.random() * 100).toFixed(1), y = Math.random() * 100; s.push(x + 'vw ' + y.toFixed(1) + 'vh var(--p)', x + 'vw ' + (y + 100).toFixed(1) + 'vh var(--p)'); }
+    $('bg').children[l].setAttribute('data-s', s.join());
+  });
+  var css = document.createElement('style');
+  css.textContent = [1, 2].map(function (k) { return '#bg.stars i:nth-child(' + k + '){box-shadow:' + $('bg').children[k - 1].getAttribute('data-s') + '}'; }).join('');
+  document.head.appendChild(css);
+})();
+var busy = false;
+function poll() {
+  if (busy || document.hidden) return;
+  busy = true;
+  var t0 = performance.now(), want = false;
+  api('/api/lyrics').then(function (r) {
+    var t1 = performance.now(), ms = r.ms + (r.playing ? (t1 - t0) / 2 : 0), was = v.timed;
+    v = r;
+    if (Math.abs(now() - ms) > 120 || !r.playing) base = ms, at = t1;  // small differences are the network's
+    var k = r.state + '|' + r.artist + '|' + r.song + '|' + r.lines;
+    if (was !== r.timed) cur = -2;
+    $('artist').textContent = r.artist; $('song').textContent = r.song; roll(); cover();
+    if ($('tuned').title !== r.station) {
+      $('tuned').title = r.station; $('tuned').textContent = r.station;
+      if (r.station && r.radio) { var s = document.createElement('small'); s.textContent = t('TUNED TO'); $('tuned').insertBefore(s, $('tuned').firstChild); }
+    }
+    $('words').className = (r.timed ? '' : 'page') + (r.synced ? '' : ' plain');
+    $('hint').textContent = r.synced && !r.timed ? t('Tap the line you hear') : r.timed && r.radio && !r.offset_ms ? t('Out of time? Tap the line you hear') : '';
+    $('off').textContent = r.timed ? (r.offset_ms < 0 ? '' : '+') + (r.offset_ms / 1000).toFixed(1) + 's' : '--';
+    $('msg').textContent = r.state === 'ready' ? '' : t(r.state === 'loading' ? 'Looking for the lyrics...' : r.state === 'missing' ? 'No lyrics for this one.' : 'Nothing with lyrics is playing.');
+    if (k === key) return;
+    if (r.state !== 'ready') { key = k; build([]); return; }
+    return api('/api/lyrics?text=1').then(function (x) { if (x.artist === r.artist && x.song === r.song && x.text) { key = k; build(x.text); } });
+  }).catch(function () { $('msg').textContent = t('No connection to the device'); }).then(function () { busy = false; draw(); });
+}
+// Somebody looks for a line by hand: don't pull the page back for a while.
+['wheel', 'touchmove'].forEach(function (e) { $('words').addEventListener(e, function () { handsOff = performance.now() + 6000; cur = -2; }, { passive: true }); });
+function nudge(ms) { api('/api/lyrics', { cmd: 'nudge', ms: ms }).then(poll); }
+$('less').onclick = function () { nudge(-500); }; $('more').onclick = function () { nudge(500); };
+$('play').onclick = function () { api('/api/player', { cmd: 'play_pause' }).then(poll); };
+$('look').onclick = function () { look = (look + 1) % LOOKS.length; dress(); covered = ''; cover(); };
+$('move').onclick = function () { move = (move + 1) % MOVES.length; dress(); };
+if (!document.documentElement.requestFullscreen) $('full').style.display = 'none';  // iPhone
+$('full').onclick = function () { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
+document.onkeydown = function (e) {  // a TV remote or a keyboard
+  if (/^(BUTTON|A)$/.test(e.target.tagName) && (e.key === 'Enter' || e.key === ' ')) return;
+  var f = { ArrowLeft: $('less'), ArrowRight: $('more'), ' ': $('play'), f: $('full'), c: $('look'), p: $('move') }[e.key];
+  if (f) { f.onclick(); e.preventDefault(); }
+};
+api('/api/settings').then(function (s) { es = s.language === 'es'; dress(); }).catch(function () {});
+// From an iPhone's home screen, iOS gives a height short of the screen by its status bar: the foot hung above the bottom.
+function fit() {
+  var wide = innerWidth > innerHeight, w = wide ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height), h = screen.width + screen.height - w;
+  var root = document.documentElement, gap = h - innerHeight;  // innerHeight: not changed by --h
+  root.style.removeProperty('--h');
+  if (navigator.standalone && innerWidth === w && gap > 0 && gap <= 64) root.style.setProperty('--h', h + 'px');
+}
+fit(); window.addEventListener('resize', fit);
+dress(); poll(); setInterval(poll, 1000); setInterval(draw, 50);
+</script>
+</body>
+</html>

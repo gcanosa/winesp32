@@ -9,6 +9,7 @@
 
 #include "app_config.h"
 #include "cJSON.h"
+#include "lyrics.h"
 #include "xml.h"
 
 namespace media::detail {
@@ -287,6 +288,7 @@ std::string stations_to_json(const std::vector<Station> &list)
         cJSON_AddBoolToObject(o, "favorite", s.favorite);
         if (s.temp) cJSON_AddBoolToObject(o, "temp", true);
         if (!s.logo.empty()) cJSON_AddStringToObject(o, "logo", s.logo.c_str());
+        if (s.lyrics_ms) cJSON_AddNumberToObject(o, "lyrics_ms", s.lyrics_ms);
         cJSON_AddItemToArray(arr, o);
     }
     return print(root);
@@ -305,6 +307,8 @@ std::vector<Station> stations_from_json(const char *json)
                   cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "temp")) != 0, clean_logo(str(o, "logo"))};
         if (s.url.empty()) continue;
         if (s.name.empty()) s.name = s.url;
+        if (const cJSON *ms = cJSON_GetObjectItemCaseSensitive(o, "lyrics_ms"); cJSON_IsNumber(ms))
+            s.lyrics_ms = std::clamp(ms->valueint, -app::LYRICS_STATION_MAX_MS, app::LYRICS_STATION_MAX_MS);
         out.push_back(std::move(s));
     }
     return out;
@@ -1095,4 +1099,246 @@ std::vector<Podcast> parse_search(Directory dir, const char *json)
     return out;
 }
 
+// ------------------------------------------------------------------------------------------- songs heard
+
+namespace {
+std::string one_cell(std::string_view text, size_t max)  // no tabs or line ends, cut at a character
+{
+    if (text.size() > max) {
+        while (max > 0 && (uint8_t(text[max]) & 0xC0) == 0x80) max--;
+        text = text.substr(0, max);
+    }
+    std::string out(text);
+    for (char &c : out)
+        if ((unsigned char)c < ' ') c = ' ';
+    return out;
+}
+
+void add_line(std::string &log, const HeardSong &s)
+{
+    log += std::to_string(s.at) + (s.kept ? "\t1\t" : "\t0\t");
+    log.append(s.song).append("\t").append(s.station).append("\n");
+}
+
+// The log with fn(song) deciding which lines stay (and, through the reference, how).
+template <typename F> std::string filter_log(const std::string &log, F fn)
+{
+    std::string out;
+    out.reserve(log.size() + 512);
+    each_song(log, [&](HeardSong s) {
+        if (fn(s)) add_line(out, s);
+    });
+    return out;
+}
+}  // namespace
+
+bool log_song(std::string &log, int64_t at, std::string_view song, std::string_view station)
+{
+    const std::string name = one_cell(song, 200), from = one_cell(station, 80);
+    if (name.empty()) return false;
+    bool repeat = false;
+    int64_t newest = 0;
+    each_song(log, [&](const HeardSong &s) {
+        newest = std::max(newest, s.at);
+        repeat |= s.song == name && s.station == from && at - s.at < app::SONG_REPEAT_S;
+    });
+    if (repeat) return false;
+    std::string top;
+    add_line(top, {std::max(at, newest + 1), false, name, from});  // the time names the song: never the same twice
+    int count[2] = {1, 0};
+    log = top + filter_log(log, [&](const HeardSong &s) { return ++count[s.kept] <= app::SONG_LOG_MAX; });
+    return true;
+}
+
+bool log_keep(std::string &log, int64_t at, bool on)
+{
+    bool changed = false;
+    std::string out = filter_log(log, [&](HeardSong &s) {
+        if (s.at == at && s.kept != on) s.kept = on, changed = true;
+        return true;
+    });
+    if (changed) log = std::move(out);
+    return changed;
+}
+
+void log_clear(std::string &log)
+{
+    log = filter_log(log, [](const HeardSong &s) { return s.kept; });
+}
+
+std::string csv_cell(std::string_view text)
+{
+    std::string out = "\"";
+    if (!text.empty() && std::string_view("=+-@").find(text[0]) != std::string_view::npos) out += '\'';
+    for (const char c : text) out.append(c == '"' ? 2 : 1, c);
+    return out + '"';
+}
+
 }  // namespace media::detail
+
+// ------------------------------------------------------------------------------------------------ lyrics
+
+namespace lyrics::detail {
+namespace {
+using namespace media::detail;
+
+void add_line(Text &out, uint32_t ms, std::string_view text)
+{
+    while (!text.empty() && (unsigned char)text.front() <= ' ') text.remove_prefix(1);
+    while (!text.empty() && (unsigned char)text.back() <= ' ') text.remove_suffix(1);
+    out.lines.push_back({ms, uint32_t(out.text.size())});
+    out.text.append(text).push_back('\0');
+}
+
+template <typename F> void each_line(std::string_view s, F fn)
+{
+    while (!s.empty()) {
+        const size_t end = std::min(s.find('\n'), s.size());
+        fn(s.substr(0, end));
+        s.remove_prefix(std::min(end + 1, s.size()));
+    }
+}
+
+// "mm:ss.xx" (also "mm:ss" and "mm:ss:xx") -> ms, -1 if it isn't one.
+int stamp(std::string_view s)
+{
+    int part[3] = {}, digits = 0, n = 0;
+    for (const char c : s) {
+        if (c >= '0' && c <= '9') {
+            if (++digits > 3) return -1;
+            part[n] = part[n] * 10 + (c - '0');
+        } else if ((c == ':' || (c == '.' && n == 1)) && digits && n < 2) n++, digits = 0;
+        else return -1;
+    }
+    if (n == 0 || digits == 0) return -1;
+    const int frac = n < 2 ? 0 : digits == 1 ? part[2] * 100 : digits == 2 ? part[2] * 10 : part[2];
+    return (part[0] * 60 + part[1]) * 1000 + frac;
+}
+
+std::string letters(std::string_view s)  // lower case, letters and digits only: "AC/DC" = "acdc"
+{
+    std::string out;
+    for (const unsigned char c : s)
+        if (c >= 0x80 || std::isalnum(c)) out += char(std::tolower(c));
+    return out;
+}
+
+bool alike(std::string_view a, std::string_view b)  // one within the other: "The Beatles" and "Beatles"
+{
+    const std::string x = letters(a), y = letters(b);
+    return !x.empty() && !y.empty() && (x.find(y) != std::string::npos || y.find(x) != std::string::npos);
+}
+}  // namespace
+
+bool parse_lrc(std::string_view lrc, Text &out)
+{
+    out = {};
+    each_line(lrc, [&](std::string_view line) {
+        std::vector<int> at;
+        while (!line.empty() && line[0] == '[') {
+            const size_t end = line.find(']');
+            const int ms = end == std::string_view::npos ? -1 : stamp(line.substr(1, end - 1));
+            if (ms < 0) break;
+            at.push_back(ms);
+            line.remove_prefix(end + 1);
+            while (!line.empty() && line[0] == ' ' && line.find('[') == 1) line.remove_prefix(1);
+        }
+        if (at.empty()) return;
+        std::string text;
+        while (!line.empty()) {  // "<01:02.50>word": the stamp goes
+            const size_t end = line[0] == '<' ? line.find('>') : std::string_view::npos;
+            if (end != std::string_view::npos && stamp(line.substr(1, end - 1)) >= 0) line.remove_prefix(end + 1);
+            else text += line[0], line.remove_prefix(1);
+        }
+        for (const int ms : at) add_line(out, uint32_t(ms), text);
+    });
+    std::stable_sort(out.lines.begin(), out.lines.end(), [](const Text::Line &a, const Text::Line &b) { return a.ms < b.ms; });
+    return out.synced = !out.lines.empty();
+}
+
+bool parse_plain(std::string_view plain, Text &out)
+{
+    out = {};
+    each_line(plain, [&](std::string_view line) { add_line(out, 0, line); });
+    while (!out.lines.empty() && !*out.line(out.count() - 1)) out.lines.pop_back();
+    return !out.lines.empty();
+}
+
+std::string plain_name(std::string_view name)
+{
+    std::string out;
+    int depth = 0;
+    for (const char c : name) {
+        if (c == '(' || c == '[') depth++;
+        else if ((c == ')' || c == ']') && depth) depth--;
+        else if (!depth) out += c;
+    }
+    std::string low = out;
+    for (char &c : low) c = char(std::tolower((unsigned char)c));
+    size_t end = out.size();
+    for (const char *cut : {" feat. ", " feat ", " ft. ", " ft ", " featuring ", " - "})
+        if (const size_t at = low.find(cut); at != std::string::npos && at > 0) end = std::min(end, at);
+    out.resize(end);
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    const size_t from = out.find_first_not_of(' ');
+    return from == std::string::npos ? std::string(name) : out.substr(from);  // "(Untitled)": all of it
+}
+
+std::pair<std::string, std::string> file_song(std::string_view name)
+{
+    const size_t digits = std::min(name.find_first_not_of("0123456789"), name.size()), text = name.find_first_not_of(" .-_", digits);
+    if (digits > 0 && digits <= 3 && text != std::string_view::npos && text > digits && name.substr(text).find(" - ") != std::string_view::npos &&
+        (name[0] == '0' || name.substr(digits, text - digits).find_first_of(".-_") != std::string_view::npos))
+        name.remove_prefix(text);
+    return split_title(name);
+}
+
+std::string get_url(const std::string &artist, const std::string &song, uint32_t duration_s)
+{
+    return std::string(app::LRCLIB_URL) + "/get?artist_name=" + encode(artist) + "&track_name=" + encode(song) +
+           (duration_s ? "&duration=" + std::to_string(duration_s) : "");
+}
+
+std::string search_url(const std::string &artist, const std::string &song)
+{
+    return std::string(app::LRCLIB_URL) + "/search?artist_name=" + encode(plain_name(artist)) + "&track_name=" + encode(plain_name(song));
+}
+
+bool parse_lrclib(const char *json, const std::string &artist, uint32_t duration_s, Text &out)
+{
+    out = {};
+    int best = -1;
+    const auto consider = [&](const cJSON *o) {
+        if (!alike(str(o, "artistName"), plain_name(artist))) return false;
+        Text t;
+        const bool synced = parse_lrc(str(o, "syncedLyrics"), t);
+        if (!synced && !parse_plain(str(o, "plainLyrics"), t)) return false;
+        const cJSON *d = cJSON_GetObjectItemCaseSensitive(o, "duration");
+        const int off = duration_s && cJSON_IsNumber(d) ? std::min(std::abs(d->valueint - int(duration_s)), 100) : 0;
+        if (const int score = (synced ? 1000 : 0) + 100 - off; score > best) best = score, out = std::move(t);
+        return false;
+    };
+    const std::string_view body = json ? json : "";
+    const size_t start = body.find_first_not_of(" \r\n\t");
+    if (start != std::string_view::npos && body[start] == '[') each_result(body, nullptr, consider);
+    else consider(parse(json).get());
+    return best >= 0;
+}
+
+int line_at(const Text &t, int ms)
+{
+    int i = -1;
+    while (i + 1 < t.count() && int(t.lines[size_t(i + 1)].ms) <= ms) i++;
+    return i;
+}
+
+float line_progress(const Text &t, int i, int ms)
+{
+    if (i < 0 || i >= t.count()) return 0;
+    const int from = int(t.lines[size_t(i)].ms), next = i + 1 < t.count() ? int(t.lines[size_t(i + 1)].ms) : from + 5000;
+    // Most of the time to the next line, but a short line before a long break isn't stretched over it.
+    const int sung = std::min((next - from) * 85 / 100, 1500 + 120 * int(strlen(t.line(i))));
+    return sung <= 0 ? 1 : std::clamp(float(ms - from) / float(sung), 0.f, 1.f);
+}
+
+}  // namespace lyrics::detail
