@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "app_config.h"
+
 namespace audio::detail {
 namespace {
 
@@ -224,10 +226,17 @@ bool starts(std::string_view s, std::string_view prefix) { return s.substr(0, pr
 HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
 {
     HlsPlaylist p;
-    std::string audio;  // EXT-X-MEDIA audio rendition (DEFAULT=YES wins)
-    bool audio_default = false;
+    struct Rendition {
+        std::string group, url;  // url "" = the audio is in the variant's own segments
+        bool def;
+    };
+    std::vector<Rendition> audio;  // EXT-X-MEDIA audio renditions
     float extinf = 0;
-    long long best = -1, stream_bw = -1;  // stream_bw: BANDWIDTH of the STREAM-INF waiting for its URI line
+    // The STREAM-INF waiting for its URI line, and the best one so far. Rank: 3 audio within the cap (highest wins),
+    // 2 audio above it, 1 video or a codec the decoder lacks (lowest wins in both).
+    long long bw = -1, best_bw = 0;
+    int rank = 0, best_rank = 0;
+    std::string group, best_group;
     while (!body.empty()) {
         const size_t eol = body.find_first_of("\r\n");
         const std::string_view line = trim(body.substr(0, eol));
@@ -235,11 +244,16 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
         if (line.empty()) continue;
         if (starts(line, "#EXT-X-STREAM-INF")) {
             p.master = true;
-            stream_bw = atoll(std::string(attr(line, "BANDWIDTH")).c_str());
-        } else if (starts(line, "#EXT-X-MEDIA:") && attr(line, "TYPE") == "AUDIO" && !attr(line, "URI").empty()) {
+            bw = std::max(0LL, atoll(std::string(attr(line, "BANDWIDTH")).c_str()));
+            group = attr(line, "AUDIO");
+            const std::string_view codecs = attr(line, "CODECS");
+            const bool video = !attr(line, "RESOLUTION").empty() || contains(codecs, "avc") || contains(codecs, "hvc") ||
+                               contains(codecs, "hev") || (!codecs.empty() && !contains(codecs, "mp4a"));
+            rank = video ? 1 : bw > app::HLS_MAX_BANDWIDTH ? 2 : 3;
+        } else if (starts(line, "#EXT-X-MEDIA:") && attr(line, "TYPE") == "AUDIO") {
             p.master = true;
-            const bool def = attr(line, "DEFAULT") == "YES";
-            if (audio.empty() || (def && !audio_default)) audio = resolve_url(base_url, attr(line, "URI")), audio_default = def;
+            const std::string_view uri = attr(line, "URI");
+            audio.push_back({std::string(attr(line, "GROUP-ID")), uri.empty() ? "" : resolve_url(base_url, uri), attr(line, "DEFAULT") == "YES"});
         } else if (starts(line, "#EXT-X-TARGETDURATION:")) {
             p.target_duration = atoi(std::string(line.substr(22)).c_str());
         } else if (starts(line, "#EXT-X-MEDIA-SEQUENCE:")) {
@@ -253,9 +267,10 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
         } else if (starts(line, "#EXT-X-MAP:")) {
             p.fmp4 = true;
         } else if (line[0] != '#') {
-            if (stream_bw >= 0) {  // the URI line after a STREAM-INF
-                if (best < 0 || stream_bw < best) best = stream_bw, p.variant = resolve_url(base_url, line);
-                stream_bw = -1;
+            if (bw >= 0) {  // the URI line after a STREAM-INF
+                if (rank > best_rank || (rank == best_rank && (rank == 3 ? bw > best_bw : bw < best_bw)))
+                    best_rank = rank, best_bw = bw, best_group = group, p.variant = resolve_url(base_url, line);
+                bw = -1;
             } else if (!p.master) {
                 p.segments.push_back(resolve_url(base_url, line));
                 p.durations.push_back(extinf);
@@ -263,8 +278,12 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
             }
         }
     }
-    if (!audio.empty()) p.variant = audio, best = 0;  // its bandwidth isn't listed separately
-    p.bandwidth = best > 0 ? int(best) : 0;
+    // The chosen variant's own rendition (its group; DEFAULT=YES wins). A video variant without a group takes any.
+    const Rendition *pick = nullptr;
+    for (const Rendition &r : audio)
+        if ((best_group.empty() ? best_rank < 2 && !r.url.empty() : r.group == best_group) && (!pick || (r.def && !pick->def))) pick = &r;
+    if (pick && !pick->url.empty()) p.variant = pick->url;
+    p.bandwidth = pick && best_rank != 3 ? 0 : int(std::min(best_bw, 100'000'000LL));  // a video's says nothing about its rendition
     return p;
 }
 
@@ -401,6 +420,36 @@ std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n)
     return best;
 }
 
+namespace {
+// "2026-12-14T09:35:07"
+bool is_timestamp(std::string_view s)
+{
+    constexpr std::string_view shape = "0000-00-00T00:00:00";
+    if (s.size() != shape.size()) return false;
+    for (size_t i = 0; i < s.size(); i++)
+        if (shape[i] == '0' ? !std::isdigit(uint8_t(s[i])) : s[i] != shape[i]) return false;
+    return true;
+}
+
+// United Radio (Virgin Radio Italy, Radio 105, Radio Monte Carlo) sends a record, again every ~30 s with a new time:
+//   web channels, 11 fields: song~artist~album~year~isrc~seconds~start~now~station~elapsed~id
+//   FM simulcasts, 9 fields: artist~song~album~year~isrc~seconds~start~now~station
+// -> "Artist - Song", "" for a jingle (the station's name alone). Anything else is returned as it is.
+std::string tilde_record(std::string_view title)
+{
+    std::vector<std::string_view> f;
+    for (size_t from = 0;;) {
+        const size_t at = title.find('~', from);
+        f.push_back(trim(title.substr(from, at == title.npos ? at : at - from)));
+        if (at == title.npos) break;
+        from = at + 1;
+    }
+    if ((f.size() != 9 && f.size() != 11) || !is_timestamp(f[6]) || !is_timestamp(f[7])) return std::string(title);
+    if (f.size() == 11) std::swap(f[0], f[1]);
+    return f[0].empty() || f[1].empty() ? "" : std::string(f[0]) + " - " + std::string(f[1]);
+}
+}  // namespace
+
 std::string icy_stream_title(std::string_view meta)
 {
     constexpr std::string_view key = "StreamTitle='";
@@ -410,7 +459,7 @@ std::string icy_stream_title(std::string_view meta)
     // The title itself may contain apostrophes, so the end is the "';" that closes the field.
     size_t end = meta.find("';");
     if (end == std::string_view::npos) end = meta.rfind('\'');
-    return std::string(trim(meta.substr(0, end)));
+    return tilde_record(trim(meta.substr(0, end)));
 }
 
 bool is_ogg_flac(const uint8_t *p, size_t n)

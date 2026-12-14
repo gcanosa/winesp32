@@ -804,6 +804,13 @@ std::string parse_deezer_cover(const char *json, std::string_view term, int px)
 
 std::string radio_by_url_url(const std::string &stream_url) { return std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=" + encode(stream_url); }
 
+std::string other_scheme(std::string_view url)
+{
+    if (url.substr(0, 7) == "http://") return "https://" + std::string(url.substr(7));
+    if (url.substr(0, 8) == "https://") return "http://" + std::string(url.substr(8));
+    return "";
+}
+
 std::string parse_radio_logo(const char *json)
 {
     std::string logo;
@@ -873,25 +880,135 @@ static void tidy(Station &s)
     if (s.name.size() > 64 && s.name.rfind(' ', 64) != std::string::npos) s.name.resize(s.name.rfind(' ', 64));
 }
 
-std::vector<Station> parse_radio_search(const char *json)
+std::string station_key(std::string_view name)
+{
+    std::vector<std::string> words(1);
+    for (size_t i = 0; i < name.size(); i++) {
+        const unsigned char c = name[i];
+        if (c == 0xE2 && i + 2 < name.size() && (unsigned char)name[i + 1] == 0x80) {  // U+2000..203F: curly quotes, dashes
+            i += 2;
+            continue;
+        }
+        if (c == '\'') continue;
+        if (c >= 0x80 || c == '+' || std::isalnum(c)) words.back() += char(std::tolower(c));
+        else if (!words.back().empty()) words.emplace_back();
+    }
+    const auto is_codec = [](const std::string &w) {
+        for (const char *k : {"mp3", "aac", "aac+", "aacp", "heaac", "flac", "hls", "kbps", "kbit", "kb", "hq", "hd"})
+            if (w == k) return true;
+        return false;
+    };
+    const auto is_rate = [](const std::string &w, bool bare) {  // "128k", "128kbps"; a bare "128" only next to a codec word
+        const size_t end = w.find_first_not_of("0123456789");
+        if (end == 0 || w.empty()) return false;
+        const std::string unit = end == std::string::npos ? "" : w.substr(end);
+        return unit == "k" || unit == "kbps" || unit == "kbit" || unit == "kb" || (bare && unit.empty() && end == std::string::npos && w.size() >= 2);
+    };
+    std::string key;
+    for (size_t i = 0; i < words.size(); i++) {
+        const bool beside = (i > 0 && is_codec(words[i - 1])) || (i + 1 < words.size() && is_codec(words[i + 1]));
+        if (!is_codec(words[i]) && !is_rate(words[i], beside)) key += words[i];
+    }
+    return key;
+}
+
+namespace {
+struct Listed {
+    Station st;
+    std::string key, host;  // host: of its homepage, "" if none
+    int score;              // how good it sounds, roughly
+};
+
+std::string homepage_host(std::string_view url)
+{
+    const size_t at = url.find("://");
+    if (at == std::string_view::npos) return "";
+    url.remove_prefix(at + 3);
+    const std::string host = lower(url.substr(0, url.find_first_of("/:?#")));
+    return host.rfind("www.", 0) == 0 ? host.substr(4) : host;
+}
+
+Listed listed(Station s, const std::string &codec, double bitrate, const std::string &homepage)
+{
+    const bool flac = codec == "FLAC", aac = codec.rfind("AAC", 0) == 0;
+    if (bitrate >= 8000) bitrate /= 1000;  // some entries are in bits/s
+    const int kbps = flac || (bitrate >= 8 && bitrate <= 512) ? int(bitrate) : 0;  // else unknown or nonsense
+    s.quality = codec + (kbps > 0 && !flac ? " " + std::to_string(kbps) : "");
+    tidy(s);
+    // AAC does with about two thirds of MP3's bits; unknown counts as the usual 128; FLAC never goes first by itself.
+    const int score = flac ? -1 : (kbps ? kbps : 128) * (aac && kbps ? 3 : 2);
+    std::string key = station_key(s.name);
+    return {std::move(s), std::move(key), homepage_host(homepage), score};
+}
+
+// Keeps the order of the stations, but puts the streams of one (same name, country and homepage) together where its
+// first one is, the best first.
+std::vector<Station> best_first(std::vector<Listed> list)
 {
     std::vector<Station> out;
+    std::vector<bool> used(list.size());
+    for (size_t i = 0; i < list.size(); i++) {
+        if (used[i]) continue;
+        std::vector<size_t> same;
+        for (size_t k = i; k < list.size(); k++) {
+            const Listed &a = list[i], &b = list[k];
+            if (k != i && (used[k] || a.key.empty() || a.key != b.key || a.st.country != b.st.country || a.host != b.host)) continue;
+            used[k] = true;
+            same.push_back(k);
+        }
+        std::stable_sort(same.begin(), same.end(), [&](size_t a, size_t b) { return list[a].score > list[b].score; });
+        for (const size_t k : same) out.push_back(std::move(list[k].st));
+    }
+    return out;
+}
+}  // namespace
+
+std::vector<Station> parse_radio_search(const char *json, bool flac)
+{
+    std::vector<Listed> found;
     const Json root = parse(json);
     const cJSON *o;
     cJSON_ArrayForEach(o, root.get())
     {
-        const std::string codec = str(o, "codec");
+        std::string codec = str(o, "codec");
+        const double bitrate = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "bitrate"));
         const bool hls = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "hls")) ||
                          cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "hls")) == 1;
-        if (!hls && codec != "MP3" && codec != "AAC" && codec != "AAC+") continue;
+        if (hls) codec = "HLS";
+        // Ogg FLAC is listed as OGG, like Opus and Vorbis: told by its bitrate or its name.
+        else if (codec == "OGG" && (bitrate >= 600 || lower(str(o, "name")).find("flac") != std::string::npos)) codec = "FLAC";
+        if (!hls && codec != "MP3" && codec != "AAC" && codec != "AAC+" && !(flac && codec == "FLAC")) continue;
         Station s{str(o, "name"), str(o, "url_resolved"), str(o, "tags"), str(o, "countrycode"), false, false, clean_logo(str(o, "favicon"))};
         if (s.url.empty()) s.url = str(o, "url");
-        if (s.url.empty() || std::any_of(out.begin(), out.end(), [&](const Station &x) { return x.url == s.url; })) continue;
-        tidy(s);
-        out.push_back(std::move(s));
+        if (s.url.empty() || std::any_of(found.begin(), found.end(), [&](const Listed &x) { return x.st.url == s.url; })) continue;
+        found.push_back(listed(std::move(s), codec, bitrate, str(o, "homepage")));
     }
+    return best_first(std::move(found));
+}
+
+}  // namespace media::detail
+
+std::vector<int> media::sorted_stations(const std::vector<Station> &list, StationSort by)
+{
+    struct Key {
+        int kbps, index;
+        std::string name;
+    };
+    std::vector<Key> keys;
+    for (const Station &s : list) {
+        const size_t rate = s.quality.find_last_of(' ');  // "AAC 320"; FLAC first, no bitrate last
+        const size_t from = std::find_if(s.name.begin(), s.name.end(), [](unsigned char c) { return c >= 0x80 || std::isalnum(c); }) - s.name.begin();
+        keys.push_back({s.quality == "FLAC" ? 9999 : rate == std::string::npos ? 0 : atoi(s.quality.c_str() + rate + 1), int(keys.size()),
+                        detail::lower(std::string_view(s.name).substr(from))});  // "-- # Top 100" goes under T
+    }
+    if (by == StationSort::Bitrate) std::stable_sort(keys.begin(), keys.end(), [](const Key &a, const Key &b) { return a.kbps > b.kbps; });
+    if (by == StationSort::Name) std::stable_sort(keys.begin(), keys.end(), [](const Key &a, const Key &b) { return a.name < b.name; });
+    std::vector<int> out;
+    for (const Key &k : keys) out.push_back(k.index);
     return out;
 }
+
+namespace media::detail {
 
 std::pair<std::string, std::string> shoutcast_request(const StationQuery &q)
 {
@@ -903,7 +1020,7 @@ std::pair<std::string, std::string> shoutcast_request(const StationQuery &q)
 
 std::vector<Station> parse_shoutcast_search(const char *json)
 {
-    std::vector<std::pair<int, Station>> found;  // listeners, station
+    std::vector<std::pair<int, Listed>> found;  // listeners, station
     const Json root = parse(json);
     const cJSON *o;
     cJSON_ArrayForEach(o, root.get())
@@ -912,14 +1029,15 @@ std::vector<Station> parse_shoutcast_search(const char *json)
         const double id = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "ID"));
         if ((format != "audio/mpeg" && format != "audio/aacp" && format != "audio/aac") || !(id > 0)) continue;
         Station s{str(o, "Name"), app::SHOUTCAST_TUNEIN_URL + std::to_string((long long)id), str(o, "Genre"), "", false, false, ""};
-        tidy(s);
-        found.emplace_back(int(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "Listeners"))), std::move(s));
+        found.emplace_back(int(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "Listeners"))),
+                           listed(std::move(s), format == "audio/mpeg" ? "MP3" : format == "audio/aacp" ? "AAC+" : "AAC",
+                                  cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(o, "Bitrate")), str(o, "IceUrl")));
     }
     std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
-    std::vector<Station> out;
+    std::vector<Listed> top;
     for (auto &[listeners, s] : found)
-        if (out.size() < size_t(app::RADIO_SEARCH_LIMIT)) out.push_back(std::move(s));
-    return out;
+        if (top.size() < size_t(app::RADIO_SEARCH_LIMIT)) top.push_back(std::move(s));
+    return best_first(std::move(top));
 }
 
 std::vector<Podcast> parse_search(Directory dir, const char *json)

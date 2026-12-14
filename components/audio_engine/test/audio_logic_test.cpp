@@ -55,6 +55,11 @@ static void test_icy_title()
     assert(icy_stream_title("StreamTitle='Guns N' Roses - Don't Cry';") == "Guns N' Roses - Don't Cry");
     assert(icy_stream_title("StreamTitle='';").empty());
     assert(icy_stream_title("nothing").empty());
+    // United Radio records: song first on the web channels (11 fields), artist first on FM (9), no artist = a jingle.
+    assert(icy_stream_title("StreamTitle='Hotel California~Eagles~~1977~~376~2026-12-14T09:35:07~2026-12-14T09:35:38~Virgin Radio Classic Rock~31.51~cd59417c-0877';StreamUrl='';") == "Eagles - Hotel California");
+    assert(icy_stream_title("StreamTitle='COLDPLAY~VIOLET HILL~VIVA LA VIDA~2008~~181~2026-12-14T10:35:15~2026-12-14T10:35:15~Virgin Radio';StreamUrl='';") == "COLDPLAY - VIOLET HILL");
+    assert(icy_stream_title("StreamTitle='Virgin Radio Rock 2K~~~~~13~2026-12-14T09:37:47~2026-12-14T09:37:48~Virgin Radio Rock 2K~1.06~039069f0';").empty());
+    assert(icy_stream_title("StreamTitle='A~B - C';") == "A~B - C" && icy_stream_title("StreamTitle='1~2~3~4~5~6~7~8~9';") == "1~2~3~4~5~6~7~8~9");
 }
 
 static void test_id3()
@@ -211,7 +216,15 @@ void test_hls()
                                     "#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS=\"mp4a.40.5\"\r\n"
                                     "lo/index.m3u8\r\n",
                                     "https://r.example/live/master.m3u8");
-    assert(m.master && m.variant == "https://r.example/live/lo/index.m3u8" && m.bandwidth == 64000);
+    assert(m.master && m.variant == "https://r.example/live/hi/index.m3u8" && m.bandwidth == 320000);
+    const auto variant = [](const std::string &text) { return parse_hls("#EXTM3U\n" + text, "http://h/m.m3u8").variant; };
+    const std::string video = "#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=640x360,CODECS=\"avc1.4d401f,mp4a.40.2\"\nvideo\n";
+    const std::string lo = "#EXT-X-STREAM-INF:BANDWIDTH=64000\nlo\n", big = "#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS=\"mp4a.40.2\"\nbig\n";
+    assert(variant(video + lo + big) == "http://h/lo" && variant(video + big) == "http://h/big" && variant(video) == "http://h/video");
+    assert(variant("#EXT-X-STREAM-INF:BANDWIDTH=300000,CODECS=\"fLaC\"\nflac\n" + lo) == "http://h/lo");
+    const std::string groups = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"l\",DEFAULT=YES,URI=\"al\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"h\",DEFAULT=YES,URI=\"ah\"\n";
+    assert(variant(groups + "#EXT-X-STREAM-INF:BANDWIDTH=48000,AUDIO=\"l\"\nvl\n#EXT-X-STREAM-INF:BANDWIDTH=128000,AUDIO=\"h\"\nvh\n") == "http://h/ah");
+    assert(variant("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"x\"\n#EXT-X-STREAM-INF:BANDWIDTH=128000,AUDIO=\"x\"\nown\n") == "http://h/own");  // no URI: in the stream
     const HlsPlaylist a = parse_hls("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"en\",DEFAULT=YES,URI=\"audio/en.m3u8\"\n"
                                     "#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO=\"a\"\nvideo.m3u8\n",
                                     "https://v.example/m.m3u8");

@@ -52,7 +52,7 @@ void test_cover()
     // station logos: kept short and as plain http(s) URLs
     assert(clean_logo("https://x.org/l.png") == "https://x.org/l.png" && clean_logo("").empty());
     assert(clean_logo("ftp://x.org/l.png").empty() && clean_logo("https://x.org/a b.png").empty() && clean_logo("javascript:alert(1)").empty());
-    assert(clean_logo("https://x.org/" + std::string(300, 'a')).empty());
+    assert(clean_logo("https://x.org/" + std::string(app::LOGO_URL_MAX, 'a')).empty());
     assert(webp_original_url("https://www.rockfm.fm/files/webp_185_185/uploads/2024/12/10/a.jpeg") == "https://www.rockfm.fm/files/image_185_185/uploads/2024/12/10/a.jpeg");
     assert(webp_original_url("https://x.org/files/webp_a_1/b.jpg").empty() && webp_original_url("https://x.org/l.png").empty());
     assert(favicon_url("https://theranchradio.org/favicon.ico") == std::string(app::FAVICON_URL) + "theranchradio.org&sz=128");
@@ -69,10 +69,12 @@ void test_cover()
     assert(radio_by_url_url("http://a/b?c=d") == std::string(app::RADIO_BROWSER_URL) + "/stations/byurl?url=http%3A%2F%2Fa%2Fb%3Fc%3Dd");
     const char *rb = R"([{"name":"A","favicon":""},{"name":"B","favicon":"x y"},{"name":"C","favicon":"http://i/logo.png"},{"name":"D","favicon":"http://i/other.png"}])";
     assert(parse_radio_logo(rb) == "http://i/logo.png" && parse_radio_logo("[]").empty() && parse_radio_logo("oops").empty());
+    assert(other_scheme("http://a/b") == "https://a/b" && other_scheme("https://a/b") == "http://a/b" && other_scheme("file:/a").empty());
     {  // the logo travels with the station: radio-browser search -> JSON -> M3U
-        const auto found = parse_radio_search(R"([{"name":"Q104.3","url_resolved":"http://s/q","codec":"AAC","tags":"rock","countrycode":"US","favicon":"https://i/q.png"},
+        auto found = parse_radio_search(R"([{"name":"Q104.3","url_resolved":"http://s/q","codec":"AAC","tags":"rock","countrycode":"US","favicon":"https://i/q.png"},
             {"name":"NoLogo","url_resolved":"http://s/n","codec":"MP3","favicon":"not a url"}])");
         assert(found.size() == 2 && found[0].logo == "https://i/q.png" && found[1].logo.empty());
+        for (Station &s : found) s.quality.clear();  // not saved
         assert(stations_from_json(stations_to_json(found).c_str()) == found);
         const auto back = from_m3u(to_m3u(found));
         assert(back.size() == 2 && back[0].logo == "https://i/q.png" && back[1].logo.empty());
@@ -164,20 +166,42 @@ void test_search()
     assert(radio[1].name == "Live HLS" && radio[1].genre.empty());
     assert(radio[2].url == "http://d" && radio[2].name == "http://d");
     assert(parse_radio_search("{}").empty());
-    assert(radio_search_url({"rock & roll", "", "", StationOrder::Popular, false}).find("&name=rock%20%26%20roll") != std::string::npos);
-    const std::string browse = radio_search_url({"", "hip hop", "BR", StationOrder::Trending, false});
+
+    // One station's streams together, the best first; the others keep their order.
+    const char *streams = R"([
+        {"name":"Paradise 64k AAC","url":"u64","codec":"AAC","bitrate":64,"homepage":"https://www.p.com/"},
+        {"name":"Other","url":"o","codec":"MP3","bitrate":0},
+        {"name":"Paradise FLAC","url":"uf","codec":"OGG","bitrate":1441,"homepage":"https://p.com/home"},
+        {"name":"Paradise","url":"u192","codec":"MP3","bitrate":192,"homepage":"http://p.com"},
+        {"name":"Paradise","url":"copycat","codec":"MP3","bitrate":320,"homepage":"http://p.eu"},
+        {"name":"Paradise 320 AAC","url":"u320","codec":"AAC","bitrate":320000,"homepage":"http://p.com"},
+        {"name":"Opus","url":"op","codec":"OGG","bitrate":96}])";
+    const auto urls = [](const std::vector<Station> &l) { std::string out; for (const Station &s : l) out += s.url + " "; return out; };
+    const auto best = parse_radio_search(streams);
+    assert(urls(best) == "u320 u192 u64 o copycat " && best[0].quality == "AAC 320" && best[3].quality == "MP3");
+    const auto lossless = parse_radio_search(streams, true);
+    assert(urls(lossless) == "u320 u192 u64 uf o copycat " && lossless[3].quality == "FLAC");
+    const std::vector<Station> mix = {{"beta", "", "", "", false, false, "", "MP3 128"}, {"-- # Alpha", "", "", "", false, false, "", "MP3"},
+                                      {"Gamma", "", "", "", false, false, "", "FLAC"}, {"Delta", "", "", "", false, false, "", "AAC+ 320"}};
+    assert((sorted_stations(mix, StationSort::Default) == std::vector<int>{0, 1, 2, 3}));
+    assert((sorted_stations(mix, StationSort::Bitrate) == std::vector<int>{2, 3, 0, 1}));
+    assert((sorted_stations(mix, StationSort::Name) == std::vector<int>{1, 0, 3, 2}));
+    assert(station_key("Virgin Radio Rock ’70") == station_key("Virgin Radio Rock '70") && station_key("Rock '70") != station_key("Rock '80"));
+    assert(station_key("Soma (128k MP3)") == "soma" && station_key("Radio 24") == "radio24" && station_key("WALM 2 HD") == "walm2");
+    assert(radio_search_url({"rock & roll", "", "", StationOrder::Popular, false, false}).find("&name=rock%20%26%20roll") != std::string::npos);
+    const std::string browse = radio_search_url({"", "hip hop", "BR", StationOrder::Trending, false, false});
     assert(browse.find("order=clicktrend") != std::string::npos && browse.find("&tag=hip%20hop") != std::string::npos);
     assert(browse.find("&countrycode=BR") != std::string::npos && browse.find("&name=") == std::string::npos);
     assert(radio_search_url({}).find("order=clickcount") != std::string::npos);
 
     const auto sc = parse_shoutcast_search(R"([{"ID":7,"Name":"Small","Format":"audio/mpeg","Genre":"Jazz","Listeners":3},
-        {"ID":100342572,"Name":" Mystery FM ","Format":"audio/mpeg","Genre":"dance, House","Listeners":34308},
+        {"ID":100342572,"Name":" Mystery FM ","Format":"audio/mpeg","Genre":"dance, House","Bitrate":128,"Listeners":34308},
         {"ID":9,"Name":"Flac","Format":"audio/flac","Listeners":99999}, {"ID":10,"Name":"AAC+","Format":"audio/aacp","Listeners":5}])");
-    assert(sc.size() == 3 && sc[0].name == "Mystery FM" && sc[0].genre == "Dance" && sc[0].country.empty());
+    assert(sc.size() == 3 && sc[0].name == "Mystery FM" && sc[0].genre == "Dance" && sc[0].country.empty() && sc[0].quality == "MP3 128");
     assert(sc[0].url == std::string(app::SHOUTCAST_TUNEIN_URL) + "100342572" && sc[1].name == "AAC+" && sc[2].name == "Small");
     assert(parse_shoutcast_search("{}").empty());
-    assert(shoutcast_request({"mystery fm", "", "", StationOrder::Popular, true}) == std::make_pair(std::string(app::SHOUTCAST_DIR_URL) + "/Search/UpdateSearch", std::string("query=mystery%20fm")));
-    assert(shoutcast_request({"", "jazz", "", StationOrder::Popular, true}).second == "genrename=jazz" && shoutcast_request({}).first.ends_with("/Home/Top"));
+    assert(shoutcast_request({"mystery fm", "", "", StationOrder::Popular, true, false}) == std::make_pair(std::string(app::SHOUTCAST_DIR_URL) + "/Search/UpdateSearch", std::string("query=mystery%20fm")));
+    assert(shoutcast_request({"", "jazz", "", StationOrder::Popular, true, false}).second == "genrename=jazz" && shoutcast_request({}).first.ends_with("/Home/Top"));
 
     const auto countries = parse_countries(R"([{"name":"Germany","iso_3166_1":"DE","stationcount":6618},
         {"name":"The United States Of America","iso_3166_1":"US","stationcount":12033},

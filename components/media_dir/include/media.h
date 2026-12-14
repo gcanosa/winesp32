@@ -23,6 +23,7 @@ struct Station {
     bool favorite = false;
     bool temp = false;  // a Browse pick on trial: the next pick takes its place; FAV keeps it
     std::string logo = {};  // URL of its picture (radio-browser's favicon), "" = none known
+    std::string quality = {};  // "AAC 320": directory results only, as listed there; not saved
     bool operator==(const Station &) const = default;
 };
 
@@ -86,12 +87,15 @@ struct StationQuery {
     std::string country;  // ISO 3166-1 code, "" = anywhere
     StationOrder order = StationOrder::Popular;
     bool shoutcast = false;  // SHOUTcast's directory instead: name, else genre, else its top list (no country or order)
+    bool flac = false;       // radio-browser: FLAC streams too (~1.4 Mbps, need good Wi-Fi)
 };
+enum class StationSort : uint8_t { Default, Bitrate, Name };  // of results already here; Default = as find_stations gave them
+std::vector<int> sorted_stations(const std::vector<Station> &list, StationSort by);  // indexes into list
 struct Country {
     std::string name, code;
     int stations = 0;
 };
-std::vector<Station> find_stations(const StationQuery &q, std::string *error);  // playable codecs only
+std::vector<Station> find_stations(const StationQuery &q, std::string *error);  // playable codecs only, a station's best stream first
 std::vector<Country> station_countries(std::string *error);                     // most stations first
 
 // ---- podcasts

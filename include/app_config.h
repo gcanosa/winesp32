@@ -62,6 +62,7 @@ inline constexpr int STATION_OFFLINE_MS = 20000;
 inline constexpr int STATION_SKIP_MAX = 3;
 inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chains (podtrac, spotify...) run to 5
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
+inline constexpr int HLS_MAX_BANDWIDTH = 400'000;       // bits/s: the best audio variant up to this (320 kbps plus TS overhead)
 inline constexpr int HLS_LIVE_START_TARGETS = 3;       // live HLS starts this many target durations (by #EXTINF) behind the newest (RFC 8216 6.3.3)
 inline constexpr int SAVER_BUFFER_FULL_MS = 30000;   // the Art / VU savers' buffer bar on a stream is full at this much audio
 inline constexpr int HLS_LIVE_PREBUFFER_MS = 12000;   // live HLS plays (and replays after an underrun) once this much is buffered
@@ -121,7 +122,7 @@ inline constexpr size_t LOGO_MAX_BYTES = 128 * 1024;
 inline constexpr int LOGO_MAX_AREA = 256 * 256;        // JPEG: decoded pixels, scaled down by libjpeg to fit
 inline constexpr int LOGO_PNG_MAX_AREA = 512 * 512;    // PNG can't be scaled while decoding: RGBA 1 MB, up to 3x that with the
                                                        // decoder's scratch, all PSRAM (~3.6 MB free while playing); 369 px logos are common
-inline constexpr size_t LOGO_URL_MAX = 200;            // longer favicon URLs are dropped
+inline constexpr size_t LOGO_URL_MAX = 320;            // longer favicon URLs are dropped (Virgin Radio Italy's have 275)
 inline constexpr int ART_FADE_MS = 700;              // cover and panel colors crossfade
 inline constexpr int ART_RETRY_S = 60;               // no cover came (offline, or the search found none): ask again
 inline constexpr int NASA_RETRY_S = 30;          // after a failed photo download

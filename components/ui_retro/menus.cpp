@@ -85,6 +85,8 @@ std::vector<media::Station> s_found;
 std::vector<media::Country> s_countries;     // fetched once per boot
 uint32_t s_qid;
 bool s_shoutcast;  // Browse asks SHOUTcast instead of radio-browser.info
+media::StationSort s_sort = media::StationSort::Default;  // of the results shown
+bool s_flac;       // radio-browser: FLAC streams too
 
 void pl_fill(int tab);
 
@@ -310,6 +312,7 @@ void browse_show(BView v)
 void run_query(media::StationQuery q, const std::string &what)
 {
     q.shoutcast = s_shoutcast;
+    q.flac = s_flac;
     q.country = s_shoutcast ? "" : s_country;
     s_title = tr(what) + "  -  " + (s_shoutcast ? std::string("SHOUTcast") : s_country.empty() ? tr("anywhere") : s_country_name);
     s_found.clear();
@@ -362,7 +365,7 @@ void name_search()
         s_pl_entry = nullptr;
         if (text && !text->empty()) {
             s_last_name = *text;
-            run_query({*text, "", "", media::StationOrder::Popular, false}, "\"" + *text + "\"");
+            run_query({*text, "", "", media::StationOrder::Popular}, "\"" + *text + "\"");
         } else {
             pl_fill(BROWSE);
         }
@@ -406,6 +409,10 @@ void browse_home(lv_obj_t *&focus)
         s_shoutcast = i == 1;
         later([] { browse_show(BView::Home); });  // SHOUTcast has no order or country buttons
     });
+    if (!s_shoutcast) {
+        label(src, " FLAC", LABEL, FONT_SMALL);
+        checkbox(src, s_flac, [](bool on) { s_flac = on; });
+    }
     const std::string where = LV_SYMBOL_GPS " " + (s_country.empty() ? tr("Anywhere") : s_country_name);
     const Quick quick[] = {{LV_SYMBOL_KEYBOARD " Name", 82}, {s_shoutcast ? "Top" : "Popular", 82}, {"Trending", 82}, {"Top voted", 82}, {where.c_str(), 124}};
     lv_obj_t *top = button_grid(s_pl_list);
@@ -423,8 +430,8 @@ void browse_home(lv_obj_t *&focus)
             switch (int(uintptr_t(lv_event_get_user_data(e)))) {
             case 0: later(name_search); break;
             case 1: later([] { run_query({}, s_shoutcast ? "Top" : "Popular"); }); break;
-            case 2: later([] { run_query({"", "", "", media::StationOrder::Trending, false}, "Trending"); }); break;
-            case 3: later([] { run_query({"", "", "", media::StationOrder::Votes, false}, "Top voted"); }); break;
+            case 2: later([] { run_query({"", "", "", media::StationOrder::Trending}, "Trending"); }); break;
+            case 3: later([] { run_query({"", "", "", media::StationOrder::Votes}, "Top voted"); }); break;
             default: later(show_countries); break;
             }
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
@@ -436,7 +443,7 @@ void browse_home(lv_obj_t *&focus)
         lv_obj_t *b = button(grid, app::RADIO_GENRES[i].label, 113, 28, FONT_UI);
         lv_obj_add_event_cb(b, [](lv_event_t *e) {
             const app::Genre &g = app::RADIO_GENRES[uintptr_t(lv_event_get_user_data(e))];
-            later([&g] { run_query({"", g.tag, "", media::StationOrder::Popular, false}, g.label); });
+            later([&g] { run_query({"", g.tag, "", media::StationOrder::Popular}, g.label); });
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
     }
 }
@@ -480,10 +487,22 @@ int browse_results(lv_obj_t *&focus)
 {
     focus = back_row(s_title);
     status_line(s_status);
-    for (int i = 0; i < int(s_found.size()); i++) {
+    if (s_found.size() > 1) {
+        lv_obj_t *bar = hbox(s_pl_list, 6);
+        lv_obj_set_style_pad_all(bar, 2, 0);
+        label(bar, "  SORT", LABEL, FONT_SMALL);
+        segmented(bar, {"Default", "Bitrate", "Name"}, int(s_sort), [](int i) {
+            s_sort = media::StationSort(i);
+            later([] { browse_show(BView::Results); });
+        });
+    }
+    int row = 0;
+    for (const int i : media::sorted_stations(s_found, s_sort)) {
         const media::Station &st = s_found[i];
-        const std::string meta = st.genre + (st.genre.empty() || st.country.empty() ? "" : " - ") + st.country;
-        lv_obj_t *r = list_row(s_pl_list, i + 1, st.name.c_str(), meta.c_str(), false);
+        std::string meta = st.genre;
+        for (const std::string &part : {st.country, st.quality})
+            if (!part.empty()) meta += (meta.empty() ? "" : " - ") + part;
+        lv_obj_t *r = list_row(s_pl_list, ++row, st.name.c_str(), meta.c_str(), false);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
             if (i < int(s_found.size())) {  // pick = try it: on trial until FAV keeps it
@@ -493,7 +512,7 @@ int browse_results(lv_obj_t *&focus)
             }
             later(back);
         }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
-        if (i == 0) focus = r;
+        if (row == 1) focus = r;
     }
     return int(s_found.size());
 }

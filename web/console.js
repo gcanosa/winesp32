@@ -56,6 +56,7 @@ const LANG = {
     'A stream address starts with http:// or https://': 'La dirección de una emisión empieza con http:// o https://',
     'saved; %d items dropped: they need an http(s) address, or an SD path like Pop/Song.mp3': 'guardada; %d elementos descartados: necesitan una dirección http(s) o una ruta de la SD como Pop/Cancion.mp3',
     'A playlist mixes radio streams and SD files. Streams work without a card; the Player\'s loop and shuffle buttons apply to the playlist.': 'Una lista mezcla emisoras y archivos de la SD. Las emisoras funcionan sin tarjeta; los botones de repetir y aleatorio del reproductor se aplican a la lista.', '%d stations added': '%d emisoras agregadas',
+    'Default order': 'Orden normal', 'By bitrate': 'Por bitrate', 'By name': 'Por nombre',
     'DISCOVER STATIONS': 'DESCUBRIR EMISORAS', 'Trending': 'Tendencia',
     'Top voted': 'Más votadas', 'Any genre': 'Cualquier género', 'Anywhere': 'Todo el mundo',
     'Station name (optional)': 'Nombre de la emisora (opcional)', 'Find': 'Buscar', 'Searching...': 'Buscando...',
@@ -377,26 +378,36 @@ $('stSave').onclick = async () => {
 const GENRES = { Pop: 'pop', Rock: 'rock', Jazz: 'jazz', Classical: 'classical', Electronic: 'electronic', Chillout: 'chillout', Ambient: 'ambient',
   'Hip-hop': 'hip hop', Latin: 'latin', Oldies: 'oldies', '80s': '80s', Metal: 'metal', Country: 'country', Blues: 'blues', Reggae: 'reggae', News: 'news' };
 const fillGenres = () => { $('rbTag').innerHTML += Object.entries(GENRES).map(([l, tag]) => `<option value="${tag}">${t(l)}</option>`).join(''); };
-let found = [], rbOrder = 'popular', rbCountries = false;
+let listed = [], found = [], rbOrder = 'popular', rbCountries = false;
 $('rbOrder').onclick = e => { const b = e.target.closest('[data-o]'); if (!b) return; rbOrder = b.dataset.o;
   document.querySelectorAll('#rbOrder .btn').forEach(x => x.classList.toggle('on', x === b)); $('rbSearch').onclick(); };
-$('rbTag').onchange = $('rbCountry').onchange = () => $('rbSearch').onclick();
+$('rbTag').onchange = $('rbCountry').onchange = $('rbFlac').onchange = () => $('rbSearch').onclick();
 $('rbSource').onchange = () => {  // SHOUTcast has no country filter or order: its lists come by listeners
-  const sc = !!$('rbSource').value; $('rbCountry').disabled = sc; $('rbOrder').style.display = sc ? 'none' : ''; $('rbSearch').onclick(); };
+  const sc = !!$('rbSource').value; $('rbCountry').disabled = sc; $('rbOrder').style.display = $('rbFlacBox').style.display = sc ? 'none' : ''; $('rbSearch').onclick(); };
 async function loadCountries() {
   if (rbCountries) return; rbCountries = true;
   const r = await api('/api/stations/countries');
   $('rbCountry').innerHTML += (r.countries || []).map(c => `<option value="${esc(c.code)}">${esc(c.name)} (${c.stations})</option>`).join('');
 }
 $('rbSearch').onclick = async () => {
-  const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder, source: $('rbSource').value });
+  const p = new URLSearchParams({ q: $('rbQ').value.trim(), tag: $('rbTag').value, country: $('rbCountry').value, order: rbOrder, source: $('rbSource').value, flac: $('rbFlac').checked ? 1 : 0 });
   $('rbMsg').textContent = t('Searching...'); $('rbList').innerHTML = '';
   const r = await api('/api/stations/search?' + p);
-  found = r.results || [];
+  listed = r.results || [];
+  drawFound();
   $('rbMsg').textContent = r.error || tf('%d stations: click one to try it (FAV keeps it), + adds it to the list.', found.length);
-  $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country].filter(Boolean).join(' - ')),
-    `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
 };
+// Same order as sorted_stations() on the device: FLAC first and no bitrate last, names from their first letter or digit.
+const rbRate = s => s.quality === 'FLAC' ? 9999 : +(/ (\d+)$/.exec(s.quality || '') || [0, 0])[1];
+const rbName = s => s.name.replace(/^[^\p{L}\p{N}]+/u, '');
+function drawFound() {
+  const by = $('rbSort').value;
+  found = [...listed];
+  if (by) found.sort(by === 'rate' ? (a, b) => rbRate(b) - rbRate(a) : (a, b) => rbName(a).localeCompare(rbName(b)));
+  $('rbList').innerHTML = found.map((s, i) => row(i + 1, s.name, esc([s.genre, s.country, s.quality].filter(Boolean).join(' - ')),
+    `<button class="btn" data-rb="1" data-i="${i}">&#9654;</button><button class="btn" data-rb="0" data-i="${i}">+</button>`)).join('');
+}
+$('rbSort').onchange = drawFound;
 $('rbQ').onkeydown = e => { if (e.key === 'Enter') $('rbSearch').onclick(); };  // a false return would swallow the key
 $('rbList').onclick = async e => {
   const b = e.target.closest('[data-rb]'), row = e.target.closest('.row');  // the row itself plays on trial, like the PLAY button

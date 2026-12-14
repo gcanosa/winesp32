@@ -598,14 +598,15 @@ esp_err_t put_stations(httpd_req_t *req)
 
 // GET /api/stations/search?q=name&tag=jazz&country=BR&order=popular|trending|votes (all optional): radio-browser.info,
 // playable codecs only. No parameters = the most played stations worldwide. &source=shoutcast asks SHOUTcast's
-// directory instead (name, else genre, else its top list; country and order don't apply there).
+// directory instead (name, else genre, else its top list; country and order don't apply there). &flac=1 lists
+// radio-browser's FLAC streams too. "quality" is the directory's codec and bitrate ("AAC 320").
 esp_err_t get_station_search(httpd_req_t *req)
 {
     const std::string order = query(req, "order");
     media::StationQuery q{query(req, "q"), query(req, "tag"), query(req, "country"),
                           order == "votes" ? media::StationOrder::Votes : order == "trending" ? media::StationOrder::Trending
                                                                                                : media::StationOrder::Popular,
-                          query(req, "source") == "shoutcast"};
+                          query(req, "source") == "shoutcast", query(req, "flac") == "1"};
     return async_json(req, [q] {
         std::string error;
         const std::vector<media::Station> found = media::find_stations(q, &error);
@@ -618,6 +619,7 @@ esp_err_t get_station_search(httpd_req_t *req)
             cJSON_AddStringToObject(o, "genre", st.genre.c_str());
             cJSON_AddStringToObject(o, "country", st.country.c_str());
             cJSON_AddStringToObject(o, "logo", st.logo.c_str());
+            cJSON_AddStringToObject(o, "quality", st.quality.c_str());
             cJSON_AddItemToArray(arr, o);
         }
         if (found.empty()) cJSON_AddStringToObject(j.get(), "error", error.c_str());

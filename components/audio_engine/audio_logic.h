@@ -49,7 +49,7 @@ private:
 // One HLS playlist (RFC 8216). A master playlist only fills `variant`; a media playlist fills the rest.
 struct HlsPlaylist {
     bool master = false;
-    std::string variant;      // master: audio rendition if there is one, else the lowest-bandwidth stream
+    std::string variant;      // master: the best audio-only stream up to app::HLS_MAX_BANDWIDTH, or its audio rendition
     int bandwidth = 0;        // bits/s of the chosen variant, 0 if unknown
     int target_duration = 0;  // seconds
     uint64_t media_sequence = 0;            // sequence number of segments[0]
@@ -81,7 +81,7 @@ std::string id3v2_title(const uint8_t *p, size_t n);
 // from p, length}; {0, 0} without one wholly inside p[0..n).
 std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n);
 
-// "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song".
+// "StreamTitle='Artist - Song';StreamUrl='';" -> "Artist - Song". United Radio's `~` records come out the same way.
 std::string icy_stream_title(std::string_view meta);
 
 // Removes ICY metadata blocks from a Shoutcast/Icecast stream. After every `metaint` audio bytes the server

@@ -302,6 +302,7 @@ int add_station(const Station &added)
 {
     Station st = added;
     st.logo = detail::clean_logo(std::move(st.logo));
+    st.quality.clear();  // a search result's label
     std::lock_guard lock(s_mutex);
     for (size_t i = 0; i < s_stations.size(); i++)
         if (s_stations[i].url == st.url) {
@@ -339,9 +340,15 @@ Station station(int index)
 
 std::string find_station_logo(const std::string &stream_url, bool *answered)
 {
-    const net::Response r = net::get(detail::radio_by_url_url(stream_url), 8 * 1024);  // a few records, parsed one at a time
-    *answered = r.ok();
-    return r.ok() ? detail::parse_radio_logo(r.body.c_str()) : "";
+    // The directory lists http:// and https:// as different streams, and often only one has the logo: both are asked.
+    for (const std::string &url : {stream_url, detail::other_scheme(stream_url)}) {
+        if (url.empty()) continue;
+        const net::Response r = net::get(detail::radio_by_url_url(url), 8 * 1024);  // a few records, parsed one at a time
+        *answered = r.ok();
+        if (!r.ok()) return "";
+        if (std::string logo = detail::parse_radio_logo(r.body.c_str()); !logo.empty()) return logo;
+    }
+    return "";
 }
 
 void set_station_logo(const std::string &stream_url, const std::string &logo)
@@ -361,7 +368,7 @@ std::vector<Station> find_stations(const StationQuery &q, std::string *error)
         *error = r.error;
         return {};
     }
-    std::vector<Station> out = q.shoutcast ? parse_shoutcast_search(r.body.c_str()) : parse_radio_search(r.body.c_str());
+    std::vector<Station> out = q.shoutcast ? parse_shoutcast_search(r.body.c_str()) : parse_radio_search(r.body.c_str(), q.flac);
     if (out.empty()) *error = "no stations found";
     return out;
 }

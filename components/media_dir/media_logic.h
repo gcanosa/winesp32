@@ -123,12 +123,15 @@ std::string parse_deezer_cover(const char *json, std::string_view term, int px);
 // radio-browser's record of a stream URL, and the logo in it: the first favicon that is a short http(s) URL, "".
 std::string radio_by_url_url(const std::string &stream_url);
 std::string parse_radio_logo(const char *json);
+std::string other_scheme(std::string_view url);  // http://x <-> https://x, "" for anything else
 std::pair<std::string, std::string> split_title(std::string_view text);
 
-// radio-browser.info: station query URL, and the results the decoder can play (MP3, AAC/AAC+, HLS), deduped by
-// stream URL, in the order given. Countries come with the number of working stations in each.
+// radio-browser.info: station query URL, and the results the decoder can play (MP3, AAC/AAC+, HLS; FLAC when asked),
+// deduped by stream URL, in the order given, but the streams of one station together, the best first (FLAC last). Countries come with the number of working stations in each.
 std::string radio_search_url(const StationQuery &q);
-std::vector<Station> parse_radio_search(const char *json);
+std::vector<Station> parse_radio_search(const char *json, bool flac = false);
+// What tells one station's entries apart from another's: the name in lower case without codec, bitrate and punctuation.
+std::string station_key(std::string_view name);
 std::string radio_countries_url();
 // SHOUTcast's directory: the endpoint path and form body for a query, and its playable results (MP3, AAC), most
 // listeners first, at most app::RADIO_SEARCH_LIMIT, each with its tune-in playlist as URL.
