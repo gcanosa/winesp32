@@ -190,7 +190,11 @@ inline constexpr char RADAR_MAPS_URL[] = "https://api.rainviewer.com/public/weat
 inline constexpr int RADAR_ZOOM = 6;               // the screen then spans about 430 x 230 km at 40 degrees
 inline constexpr int RADAR_TILE_PX = 512;          // one picture per frame, centred on the city
 inline constexpr char RADAR_STYLE[] = "2/1_0";     // Universal Blue, smoothed, no snow colors
-inline constexpr int RADAR_FRAMES = 13;            // 10 minutes apart; 234 KB of PSRAM each while the screen is open
+inline constexpr int RADAR_FRAMES = 13;            // 10 minutes apart; 3..100 KB of PSRAM each (packed)
+// The firmware runs from PSRAM, which leaves ~2.2 MB: frames kept for a screensaver are capped, and loading stops (with the
+// newest frames) rather than leaving less than the floor.
+inline constexpr size_t RADAR_CACHE_BYTES = 768 * 1024;
+inline constexpr size_t RADAR_PSRAM_FLOOR = 512 * 1024;
 inline constexpr int RADAR_FRAME_MS = 500;
 inline constexpr int RADAR_RELOAD_MS = 10 * 60 * 1000;
 inline constexpr size_t RADAR_MAX_BYTES = 512 * 1024;
@@ -263,7 +267,7 @@ inline constexpr size_t NEWS_TITLE_MAX_BYTES = 200;
 inline constexpr size_t NEWS_SUMMARY_MAX_BYTES = 480;
 inline constexpr int64_t NEWS_NEW_MAX_AGE_S = 24 * 3600;  // a headline stops being NEW this long after it was published, viewed or not
 // CFG > ABOUT credits.
-inline constexpr uint32_t BOOT_CHIME_MS = 5900;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
+inline constexpr uint32_t BOOT_CHIME_MS = 3200;  // assets/boot_chime.mp3 (tools/gen_boot_chime.py): the splash stays up this long
 // Power off (audio::farewell): the music fades out, assets/off_chime.pcm (tools/gen_boot_chime.py) comes in over its tail.
 inline constexpr uint32_t OFF_FADE_MS = 3000;
 inline constexpr uint32_t OFF_CHIME_AT_MS = 1600;  // the music is then at a fifth of its level, and still fading
