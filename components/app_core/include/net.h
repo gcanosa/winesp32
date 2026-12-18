@@ -20,8 +20,17 @@ struct Response {
     bool ok() const { return status >= 200 && status < 300; }
 };
 using Headers = std::vector<std::pair<std::string, std::string>>;
+// A connection kept open between get()s to the same host (no new TLS handshake). Use it from one task at a time.
+struct Keep {
+    void *client = nullptr;
+    Keep() = default;
+    Keep(const Keep &) = delete;
+    Keep &operator=(const Keep &) = delete;
+    ~Keep() { close(); }
+    void close();
+};
 // Blocking GET with redirects and the certificate bundle. Needs ~8 KB of stack (TLS): call it from net jobs.
-Response get(const std::string &url, size_t max_bytes, const Headers &headers = {});
+Response get(const std::string &url, size_t max_bytes, const Headers &headers = {}, Keep *keep = nullptr);
 // The same as a POST of a form body ("a=1&b=2", already encoded): for sites that answer only POST (SHOUTcast's directory).
 Response post_form(const std::string &url, const std::string &form, size_t max_bytes);
 // The same, handing the body over piece by piece as it arrives instead of holding it (a 3 MB feed needs no 3 MB block).

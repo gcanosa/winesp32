@@ -81,6 +81,7 @@ void nav(Page to)
     case Page::Diag: s_page = to, diag_open(); break;
     case Page::About: s_page = to, about_open(); break;
     case Page::Lyrics: s_page = to, lyrics_open(); break;
+    case Page::Radar: s_page = to, radar_open(); break;
     case Page::WiFi: open_wifi_setup(); break;
     }
 }
@@ -90,9 +91,9 @@ void back()
     if (s_page == Page::WiFi) return wifi_back();
     if (s_page == Page::About) return nav(s_about_from);
     if (s_sub) {
-        const bool story = s_page == Page::Story;
+        const bool over_card = s_page == Page::Story || s_page == Page::Radar;
         close_sub();
-        if (!story) show_tile(0);  // a story goes back to its card, menus to the player
+        if (!over_card) show_tile(0);  // a story or the radar goes back to its card, menus to the player
     } else if (s_page == Page::Weather || s_page == Page::News || s_page == Page::Clock) {
         show_tile(0);
     }
@@ -186,7 +187,8 @@ bool screenshot(const char *page, int settle_ms, const std::function<bool(const 
 {
     static constexpr struct { const char *name; Page page; } PAGES[] = {
         {"player", Page::Player}, {"weather", Page::Weather}, {"news", Page::News}, {"clock", Page::Clock}, {"pl", Page::PL},
-        {"eq", Page::EQ}, {"pod", Page::POD}, {"cfg", Page::CFG}, {"about", Page::About}, {"lyrics", Page::Lyrics}};
+        {"eq", Page::EQ}, {"pod", Page::POD}, {"cfg", Page::CFG}, {"about", Page::About}, {"lyrics", Page::Lyrics},
+        {"radar", Page::Radar}};
     if (page && *page) {
         in_lvgl_task([name = std::string(page)] {  // a copy: the request's string may be gone if this runs late
             wake_screensaver();

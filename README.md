@@ -6,7 +6,7 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
 - Radio: MP3 / AAC / AAC+ / OGG streams, `.m3u` / `.pls` playlists, HLS (`.m3u8`, packed AAC or MPEG-TS), ICY titles, favorites.
   Station search in radio-browser.info or SHOUTcast; station logos found automatically when missing or broken.
 - Podcasts: search iTunes, Podcast Index (free key) or Fyyd, or paste an RSS URL. Subscriptions, resume positions, history.
-- Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities.
+- Weather: Open-Meteo, Home found by IP or set by hand, plus 3 cities. Each city has a rain radar: the past 2 hours over a coastline map (RADAR; data by [RainViewer](https://www.rainviewer.com/), for personal use; the city's coordinates are sent to it).
 - News: your RSS / Atom feeds (up to 8) merged into one list by publication date, duplicates removed, NEW marks, and a story
   view with a QR code to open the article on a phone. Text renders in Latin (with accents), Cyrillic, Greek, Chinese,
   Japanese and Korean (a 12 px pixel font for the last three).
@@ -21,7 +21,7 @@ A retro 90s desktop-player style internet radio, podcast player and weather dash
 - Songs heard: every "Artist - Song" the radio played for 20 s or more, in PL > Music > Songs heard and in the Web Console (CSV
   export). A heart keeps a song when the list of 200 rolls over.
 - Podcast speed: 1x to 2x at the same pitch, with the Player's mode button during an episode or in the Web Console.
-- Screensaver after 1-30 idle minutes (optionally also while playing): the Weather card cycling its cities, the Clock,
+- Screensaver after 1-30 idle minutes (optionally also while playing): the Weather card cycling its cities (each followed by its radar), the Clock,
   or a Tour that slides through every city, News and the Clock in turn, every 20 s, 1 min or 5 min; or Blank, the backlight off.
   The Player's moon button turns the backlight off at any time; a touch or the knob brings it back at the same brightness.
 - Web Console on port 80: player, station editor (M3U/JSON import and export), podcasts, weather, news feeds, clock and alarms, settings, Wi-Fi, OTA.

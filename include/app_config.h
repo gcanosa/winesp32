@@ -184,6 +184,17 @@ inline constexpr char OPEN_METEO_GEOCODING_URL[] = "https://geocoding-api.open-m
 inline constexpr char IP_GEO_URL[] = "https://ipwho.is/";
 inline constexpr char IP_GEO_FALLBACK_URL[] = "http://ip-api.com/json/";  // free tier is HTTP only
 
+// ---------------------------------------------------------------- weather radar (RainViewer: free for personal use,
+// past 2 hours only, zoom <= 7, 100 requests a minute)
+inline constexpr char RADAR_MAPS_URL[] = "https://api.rainviewer.com/public/weather-maps.json";
+inline constexpr int RADAR_ZOOM = 6;               // the screen then spans about 430 x 230 km at 40 degrees
+inline constexpr int RADAR_TILE_PX = 512;          // one picture per frame, centred on the city
+inline constexpr char RADAR_STYLE[] = "2/1_0";     // Universal Blue, smoothed, no snow colors
+inline constexpr int RADAR_FRAMES = 13;            // 10 minutes apart; 234 KB of PSRAM each while the screen is open
+inline constexpr int RADAR_FRAME_MS = 500;
+inline constexpr int RADAR_RELOAD_MS = 10 * 60 * 1000;
+inline constexpr size_t RADAR_MAX_BYTES = 512 * 1024;
+
 // ---------------------------------------------------------------- podcasts
 inline constexpr char ITUNES_SEARCH_URL[] = "https://itunes.apple.com/search";
 // Google's favicon service, no key: answers 404 (with a generic globe) for a site it has no icon for, and that is skipped.

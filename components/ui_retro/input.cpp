@@ -88,6 +88,7 @@ void wake()
     s_last_input = lv_tick_get();
     if (s_saver_catcher) lv_obj_delete_async(s_saver_catcher);
     s_saver_catcher = nullptr;
+    radar_forget();
     if (s_blank) {  // back where it was, at the brightness it had
         s_blank = false;
         draw_frames(true);
@@ -101,6 +102,7 @@ void wake()
         lv_obj_delete(s_pc_screen);
         s_pc_screen = nullptr;
     }
+    if (page() == Page::Radar) back();
     show_tile(0);
 }
 
@@ -150,6 +152,7 @@ void run_actions(void *)
     case Page::News: news_encoder(steps, click, long_press); break;
     case Page::Clock: clock_encoder(steps, click, long_press); break;
     case Page::Lyrics: lyrics_encoder(steps, click, long_press); break;
+    case Page::Radar: radar_encoder(steps, click, long_press); break;
     default:
         if (long_press) back();
         break;
@@ -174,7 +177,8 @@ void filter(int &steps, bool &pressed)
 
     // LVGL only ever sees a press as one short click, delivered on release: a long press must not also click.
     const bool menu = !s_saver && !s_dim && !clock_ringing() && !touch_cal_on() && page() != Page::Player && page() != Page::Weather &&
-                      page() != Page::News && page() != Page::Clock && page() != Page::Lyrics;
+                      page() != Page::News && page() != Page::Clock && page() != Page::Lyrics &&
+                      page() != Page::Radar;
     const bool lvgl_click = menu && click;
     if (!menu || long_press || click) {
         s_steps += menu ? 0 : steps;
@@ -292,6 +296,11 @@ void idle_tick(lv_timer_t *)
         if (s_blank) return;
         if (now - s_saver_cycled_at < uint32_t(conf.screensaver_cycle_s) * 1000) return;
         s_saver_cycled_at = now;
+        // Weather and Tour: each city's card is followed by its radar.
+        if (conf.screensaver_mode == settings::SaverMode::Weather || conf.screensaver_mode == settings::SaverMode::Tour) {
+            if (page() == Page::Weather && radar_available()) return nav(Page::Radar);
+            if (page() == Page::Radar) back();  // to the card, then on to what is next
+        }
         if (conf.screensaver_mode == settings::SaverMode::Tour) tour_next();
         else if (conf.screensaver_mode == settings::SaverMode::Weather && conf.screensaver_cycle && weather_city_count() > 1)
             weather_show_city((weather_city() + 1) % weather_city_count(), true);

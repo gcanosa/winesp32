@@ -21,8 +21,8 @@
 #include "ui_internal.h"
 #include "wifi.h"
 
-extern const uint8_t off_chime_start[] asm("_binary_off_chime_pcm_start");
-extern const uint8_t off_chime_end[] asm("_binary_off_chime_pcm_end");
+extern const uint8_t off_chime_start[] asm("_binary_off_chime_pcm_z_start");
+extern const uint8_t off_chime_end[] asm("_binary_off_chime_pcm_z_end");
 
 namespace ui {
 namespace {
@@ -296,8 +296,16 @@ void clock_sleep_now(bool chime)
 {
     if (chime && settings::get().boot_chime) {
         bsp::set_brightness(0);
-        const uint32_t ms = audio::farewell(reinterpret_cast<const int16_t *>(off_chime_start), size_t(off_chime_end - off_chime_start) / 2);
-        vTaskDelay(pdMS_TO_TICKS(ms + 200));  // and what is still in the DMA buffers
+        // packed by tools/gen_boot_chime.py; unpacked into PSRAM and never freed, as sleep follows
+        const uint8_t *z = off_chime_start;
+        const size_t len = z[0] | z[1] << 8 | z[2] << 16 | size_t(z[3]) << 24;
+        auto *pcm = reinterpret_cast<uint16_t *>(const_cast<uint8_t *>(inflate_psram(z + 4, size_t(off_chime_end - z) - 4, len)));
+        if (pcm) {
+            for (int pass = 0; pass < 2; pass++)  // second differences back to samples
+                for (size_t i = 1; i < len / 2; i++) pcm[i] = uint16_t(pcm[i] + pcm[i - 1]);
+            const uint32_t ms = audio::farewell(reinterpret_cast<const int16_t *>(pcm), len / 2);
+            vTaskDelay(pdMS_TO_TICKS(ms + 200));  // and what is still in the DMA buffers
+        }
     }
     media::stop();
     vTaskDelay(pdMS_TO_TICKS(400));  // the audio task closes the stream and the amp

@@ -1325,7 +1325,8 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
             for (int y = 0; y < 6; y++) fill(L, a.x1 + 1, a.y1 + 1 + y, w - 2, 1, ROWS[y]);
         }, LV_EVENT_DRAW_MAIN, nullptr);
     };
-    const bool card = active == Page::Weather || active == Page::News || active == Page::Clock;  // swipe cards get one PLAYER button
+    // swipe cards get one PLAYER button, the radar (over its card) one BACK
+    const bool card = active == Page::Weather || active == Page::News || active == Page::Clock || active == Page::Radar;
     ridge();
     lv_obj_t *t = label(bar, title, 0xE8E8F4, FONT_UI);
     lv_obj_set_style_text_letter_space(t, 1, 0);
@@ -1343,15 +1344,17 @@ lv_obj_t *titlebar(lv_obj_t *parent, const char *title, Page active)
                                {"WTH", Page::Weather, 26, &ICON_SUN}, {"NEWS", Page::News, 26, &ICON_NEWS}, {"CLK", Page::Clock, 26, &ICON_CLOCK},
                                {"CFG", Page::CFG, 26, &ICON_GEAR}};
     static const Nav player[] = {{"PLAYER", Page::Player, 62}};
+    static const Nav close[] = {{"BACK", Page::Radar, 62}};  // nav() to the open page goes back
     // the Wi-Fi setup manages its own exits
-    for (const Nav &n : active == Page::WiFi ? std::span<const Nav>() : card ? std::span<const Nav>(player) : std::span<const Nav>(menu)) {
+    for (const Nav &n : active == Page::WiFi ? std::span<const Nav>() : active == Page::Radar ? std::span<const Nav>(close) : card ? std::span<const Nav>(player)
+                                                                                      : std::span<const Nav>(menu)) {
         lv_obj_t *b = button(bar, n.icon ? nullptr : n.text, n.width, 20, FONT_UI);
         if (n.icon) {
             lv_obj_t *g = canvas_obj(b, 12, 12);
             lv_obj_center(g);
             lv_obj_add_event_cb(g, draw_nav_icon, LV_EVENT_DRAW_MAIN, const_cast<NavIcon *>(n.icon));
         }
-        if (n.page == active || (active == Page::Story && n.page == Page::News) || (active == Page::Alarms && n.page == Page::Clock)) lv_obj_add_state(b, LV_STATE_CHECKED);
+        if ((n.page == active && active != Page::Radar) || (active == Page::Story && n.page == Page::News) || (active == Page::Alarms && n.page == Page::Clock)) lv_obj_add_state(b, LV_STATE_CHECKED);
         lv_obj_add_event_cb(b, [](lv_event_t *e) { nav(Page(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
                             reinterpret_cast<void *>(uintptr_t(n.page)));
     }

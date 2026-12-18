@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes assets/boot_chime.mp3, the sound logo played under the boot splash, and assets/off_chime.pcm (needs ffmpeg).
+"""Makes assets/boot_chime.mp3, the sound logo played under the boot splash, and assets/off_chime.pcm.z (needs ffmpeg).
 
 A slow, warm rising arpeggio in D major, low (D3 up to C#5, nothing above), meant to feel hopeful rather than bright:
 D3 A3 D4 E4 F#4 A4, then the major seventh C#5 hanging open, which resolves into a D major add9 chord (D3 A3 E4 F#4)
@@ -10,10 +10,13 @@ at PEAK_DB. ~5.6 s, stereo 96 kbps (~67 KB in the firmware).
 
 The power-off sound is its short answer, same instrument: down the chord (A4 F#4 D4 A3) onto a low D, ~1.8 s.
 """
+import array
 import os
 import re
 import subprocess
 import tempfile
+import struct
+import zlib
 
 PEAK_DB = -1.0
 LEN_S = 5.6
@@ -49,6 +52,16 @@ def channel(notes, right):
                     for f, t0, d, lvl, pan, a in notes)
 
 
+def pack(path):
+    """PCM -> u32 length + zlib of its second differences (16-bit, wrapping): a third of the size, nothing lost."""
+    v = array.array("H", open(path, "rb").read())
+    for _ in range(2):
+        v = array.array("H", ((b - a) & 0xFFFF for a, b in zip([0, *v], v)))
+    with open(path + ".z", "wb") as f:
+        f.write(struct.pack("<I", 2 * len(v)) + zlib.compress(v.tobytes(), 9))
+    os.remove(path)
+
+
 def render(name, notes, length, fade):
     out = os.path.join(root, "assets", name)
     with tempfile.TemporaryDirectory() as tmp:
@@ -69,3 +82,4 @@ def render(name, notes, length, fade):
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 render("boot_chime.mp3", NOTES, LEN_S, 1.2)
 render("off_chime.pcm", OFF_NOTES, OFF_LEN_S, 0.5)
+pack(os.path.join(root, "assets", "off_chime.pcm"))

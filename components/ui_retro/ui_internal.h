@@ -103,7 +103,7 @@ lv_obj_t *list(lv_obj_t *parent, int x, int y, int w, int h);
 lv_obj_t *list_row(lv_obj_t *list, int number, const char *name, const char *meta, bool current, int height = 22);
 
 // ------------------------------------------------------------------------------------------- navigation
-enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag, About, Lyrics };
+enum class Page : uint8_t { Player, Weather, News, Clock, Story, PL, EQ, POD, CFG, Alarms, WiFi, Diag, About, Lyrics, Radar };
 
 // Title bar: Wi-Fi and power mini icons, centered title between gold ridges, PL/EQ/POD/WTH/NEWS/CFG buttons (or a
 // PLAYER button on the swipe cards).
@@ -185,6 +185,10 @@ struct LyricsColors {
     bool operator==(const LyricsColors &) const = default;
 };
 LyricsColors cover_colors(const LyricsColors &none);  // savers.cpp: from the cover of what plays, looked up when it changes; `none` until then
+void radar_open();  // rain radar of the Weather card's current city (radar.cpp)
+void radar_encoder(int steps, bool click, bool long_press);  // step through the frames, play / pause, back
+bool radar_available();  // the current city has a location and Wi-Fi is up
+void radar_forget();     // frees the pictures kept for the next time
 lv_obj_t *lyrics_open();
 void lyrics_encoder(int steps, bool click, bool long_press);  // volume, play / pause, back
 lv_obj_t *cfg_open();

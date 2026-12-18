@@ -106,7 +106,7 @@ bool transient(esp_err_t err, int status)
 }
 
 Response fetch(const std::string &url, size_t max_bytes, const Headers &headers, const std::function<void(std::string_view)> *chunks,
-               const std::string *form = nullptr)
+               const std::string *form = nullptr, Keep *keep = nullptr)
 {
     Response r;
     const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
@@ -130,7 +130,13 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
         cfg.crt_bundle_attach = esp_crt_bundle_attach;
         cfg.buffer_size = 2048;
         cfg.buffer_size_tx = 2048;  // the default 512 bytes is shorter than some redirect URLs
-        esp_http_client_handle_t c = esp_http_client_init(&cfg);
+        esp_http_client_handle_t c = keep ? static_cast<esp_http_client_handle_t>(keep->client) : nullptr;
+        if (c && (esp_http_client_set_url(c, url.c_str()) != ESP_OK || esp_http_client_set_user_data(c, &sink) != ESP_OK)) {
+            keep->close();
+            c = nullptr;
+        }
+        const bool reused = c != nullptr;
+        if (!c) c = esp_http_client_init(&cfg);
         if (!c) {
             r.error = "bad URL";
             return r;
@@ -144,8 +150,14 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
         const int64_t tried_at = esp_timer_get_time();
         err = esp_http_client_perform(c);
         r.status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
-        esp_http_client_cleanup(c);
-        if (sink.no_memory || !transient(err, r.status)) break;
+        // kept only when the whole reply was read; a server that has dropped it meanwhile fails once and is retried
+        if (keep && err == ESP_OK && !sink.no_memory) keep->client = c;
+        else {
+            esp_http_client_cleanup(c);
+            if (keep) keep->client = nullptr;
+        }
+        // a kept connection the server closed fails in more ways than a new one (no headers, a failed write): all retried
+        if (sink.no_memory || !(transient(err, r.status) || (reused && err != ESP_OK))) break;
         // A host that let the connect time out won't answer the next try either: it only held the net task 8 s more.
         if (err == ESP_ERR_HTTP_CONNECT && esp_timer_get_time() - tried_at >= int64_t(app::STREAM_HTTP_TIMEOUT_MS) * 1000) break;
     }
@@ -180,7 +192,16 @@ void post(std::function<void()> job)
     if (s_task) xTaskNotifyGive(s_task);
 }
 
-Response get(const std::string &url, size_t max_bytes, const Headers &headers) { return fetch(url, max_bytes, headers, nullptr); }
+Response get(const std::string &url, size_t max_bytes, const Headers &headers, Keep *keep)
+{
+    return fetch(url, max_bytes, headers, nullptr, nullptr, keep);
+}
+
+void Keep::close()
+{
+    if (client) esp_http_client_cleanup(static_cast<esp_http_client_handle_t>(client));
+    client = nullptr;
+}
 
 Response post_form(const std::string &url, const std::string &form, size_t max_bytes) { return fetch(url, max_bytes, {}, nullptr, &form); }
 

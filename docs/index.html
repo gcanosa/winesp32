@@ -83,8 +83,9 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; margin: 18
 .bar { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 4px; margin-bottom: 3px;
   background: linear-gradient(var(--btn-top), var(--btn-bot)); border-bottom: 1px solid var(--edge); }
 .bar h2 { margin: 0; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; white-space: nowrap; }
-.bar::before, .bar::after { content: ""; flex: 1; height: 7px;
-  background: repeating-linear-gradient(var(--grip-hi) 0 1px, var(--grip-lo) 1px 2px); }
+/* two raised gold bars in a dark edge, as on the device and in web/retro.css */
+.bar::before, .bar::after { content: ""; flex: 1; height: 8px; box-sizing: border-box; border: 1px solid #06060A;
+  background: linear-gradient(#CFB573 0 1px, #F4E6BC 1px 2px, #C6C7C9 2px 3px, #4F4A3E 3px 4px, #A38A5D 4px 5px, #CFB573 5px 6px); }
 section { scroll-margin-top: 44px; }
 .body { padding: 10px 14px 14px; }
 

@@ -35,6 +35,10 @@ void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
     lv_obj_t *now = panel(tile, 5, 29, 470, 150, Bevel::Sunken, 2);
     lv_obj_set_pos(sprite(now, 96, c.valid ? w.icon : art::Icon::Cloud), 12, 14);
 
+    lv_obj_t *radar = button(now, "RADAR", 96, 26, FONT_SMALL);
+    lv_obj_set_pos(radar, 12, 116);
+    lv_obj_add_event_cb(radar, [](lv_event_t *) { nav(Page::Radar); }, LV_EVENT_CLICKED, nullptr);
+
     // Where, top right: flag, city, country. Kept above the condition line (y 82) and right of the temperature.
     constexpr int RIGHT = 444, WIDTH = 140;
     if (const Country *k = country(c.country)) {
