@@ -72,9 +72,14 @@ void draw_strip(lv_event_t *e)
         const int g = (s_ticker_pos + c) % total;
         if (g % 6 == 5) continue;
         const uint8_t bits = art::led_glyph(s_ticker[g / 6])[g % 6];
-        for (int r = 0; r < 7; r++)
-            if (bits >> r & 1) rect(L, x0 + c * PITCH, y0 + r * PITCH, PITCH - 1, PITCH - 1, GREEN);
+        for (int r = 0; r < 7;) {  // one rectangle per run of lit LEDs down the column, not one per LED: 20 redraws a second
+            int end = r;
+            while (end < 7 && bits >> end & 1) end++;
+            if (end > r) rect(L, x0 + c * PITCH, y0 + r * PITCH, PITCH - 1, (end - r) * PITCH - 1, GREEN);
+            r = end + 1;
+        }
     }
+    for (int r = 1; r < 7; r++) rect(L, x0, y0 + r * PITCH - 1, cols * PITCH, 1, 0x050508);  // the gaps between the LEDs
 }
 
 void update_meters();

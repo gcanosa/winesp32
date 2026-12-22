@@ -348,13 +348,13 @@ void player_build(lv_obj_t *tile)
     s_kbps = pill(row, nullptr);
     label(row, "kbps", LABEL, FONT_SMALL);
     s_khz = pill(row, nullptr);
-    lv_obj_set_style_margin_left(lv_obj_get_parent(s_khz), 6, 0);
+    lv_obj_set_style_margin_left(lv_obj_get_parent(s_khz), 2, 0);
     label(row, "kHz", LABEL, FONT_SMALL);
     s_mono = label(row, "MONO", BEV_HI, FONT_SMALL);
-    lv_obj_set_style_margin_left(s_mono, 8, 0);
+    lv_obj_set_style_margin_left(s_mono, 3, 0);
     s_stereo = label(row, "STEREO", BEV_HI, FONT_SMALL);
-    s_codec = label(row, "---", AMBER, FONT_MONO);
-    lv_obj_set_style_margin_left(s_codec, 8, 0);
+    s_codec = label(info, "---", AMBER, FONT_MONO);  // from the right edge: at the end of the row it ran out of the box
+    lv_obj_align(s_codec, LV_ALIGN_TOP_RIGHT, -6, 55);
     s_vol = slider_row(info, 78, "VOL", 0, app::MAX_VOLUME, &s_vol_val, [](lv_event_t *e) {
         audio::set_volume(lv_slider_get_value(lv_event_get_target_obj(e)));
     }, 168, Track::Level);
