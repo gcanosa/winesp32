@@ -303,7 +303,7 @@ HlsPlaylist parse_hls(std::string_view body, std::string_view base_url)
             const std::string_view uri = attr(line, "URI");
             audio.push_back({std::string(attr(line, "GROUP-ID")), uri.empty() ? "" : resolve_url(base_url, uri), attr(line, "DEFAULT") == "YES"});
         } else if (starts(line, "#EXT-X-TARGETDURATION:")) {
-            p.target_duration = atoi(std::string(line.substr(22)).c_str());
+            p.target_duration = std::clamp(atoi(std::string(line.substr(22)).c_str()), 0, 60);  // it sets how long a reload waits
         } else if (starts(line, "#EXT-X-MEDIA-SEQUENCE:")) {
             p.media_sequence = strtoull(std::string(line.substr(22)).c_str(), nullptr, 10);
         } else if (starts(line, "#EXTINF:")) {

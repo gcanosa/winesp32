@@ -255,6 +255,7 @@ void test_hls()
                                     "http://h/a/list.m3u8");
     assert(!p.master && p.target_duration == 6 && p.media_sequence == 4711 && !p.endlist && !p.encrypted && !p.fmp4);
     assert(p.segments.size() == 3 && p.segments[0] == "http://h/a/seg4711.ts" && p.segments[2] == "http://cdn/seg4713.ts");
+    assert(parse_hls("#EXTM3U\n#EXT-X-TARGETDURATION:2000000000\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").target_duration == 60);
     const HlsPlaylist e = parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\na.m4s\n#EXT-X-ENDLIST\n", "http://h/l.m3u8");
     assert(e.encrypted && e.fmp4 && e.endlist && e.segments.size() == 1);
     assert(!parse_hls("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:4,\na.ts\n", "http://h/l.m3u8").encrypted);

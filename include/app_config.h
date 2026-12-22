@@ -29,7 +29,8 @@ inline constexpr int MAX_VOLUME = 100;                 // cap for small speakers
 inline constexpr size_t STREAM_RING_BYTES = 512 * 1024; // PSRAM; spec range 256 KB..1 MB
 inline constexpr int STREAM_PREBUFFER_MS = 5000;       // start decoding once this much audio is buffered...
 inline constexpr size_t STREAM_PREBUFFER_BYTES = 64 * 1024; // ...or this much when the bitrate is unknown
-// New-episode alerts for subscribed podcasts: checked once at boot (when Wi-Fi is up) and then this often, with the news feeds.
+// New-episode alerts for subscribed podcasts: checked once at boot (when Wi-Fi is up) and then this often per show, with the news feeds;
+// a show whose feed didn't answer is asked again at the next news refresh.
 inline constexpr int64_t PODCAST_CHECK_S = 12 * 3600;
 inline constexpr size_t PODCAST_PEEK_BYTES = 64 * 1024;  // read from each feed: the newest episodes come first (a Range request, where the server takes one)
 inline constexpr size_t PODCAST_NEW_PER_SHOW = 3;        // at most this many alerts per show
@@ -60,11 +61,13 @@ inline constexpr int STREAM_RECONNECT_MAX_MS = 30000;
 // (red in the lists) and the next one is tried; after this many in a row it stays put, retrying (network down).
 inline constexpr int STATION_OFFLINE_MS = 20000;
 inline constexpr int STATION_SKIP_MAX = 3;
+inline constexpr int TRACK_SKIP_MAX = 10;  // unplayable tracks passed over in a row (a folder of nothing but them)
 inline constexpr int STREAM_MAX_REDIRECTS = 8;         // podcast tracking chains (podtrac, spotify...) run to 5
 inline constexpr size_t PLAYLIST_MAX_BYTES = 128 * 1024; // HLS playlists of long live windows run to tens of KB
 inline constexpr int HLS_MAX_BANDWIDTH = 400'000;       // bits/s: the best audio variant up to this (320 kbps plus TS overhead)
 inline constexpr unsigned MP3_SILENT_BYTES = 4096;     // MP3 read without a sound before a new decoder is opened (a frame is 1441 at most)
 inline constexpr int HLS_RESTART_FAILURES = 4;         // live HLS: failed tries in a row before starting over from the station's address
+inline constexpr int HLS_STALE_MS = 30000;              // live HLS: this long (or 4 target durations) without a new segment does too
 inline constexpr int HLS_LIVE_START_TARGETS = 3;       // live HLS starts this many target durations (by #EXTINF) behind the newest (RFC 8216 6.3.3)
 inline constexpr int SAVER_BUFFER_FULL_MS = 30000;   // the Art / VU savers' buffer bar on a stream is full at this much audio
 inline constexpr int HLS_LIVE_PREBUFFER_MS = 12000;   // live HLS plays (and replays after an underrun) once this much is buffered
@@ -253,6 +256,7 @@ inline constexpr int LYRICS_STATION_MAX_MS = 15000;    // a bigger correction is
 
 // ---------------------------------------------------------------- exchange rates (Ticker clock face, rates.h)
 inline constexpr int RATES_REFRESH_MIN = 30;
+inline constexpr int FETCH_RETRY_MIN = 5;  // news and rates, when nothing at all could be fetched
 inline constexpr char FRANKFURTER_URL[] = "https://api.frankfurter.dev/v1/";                         // + "2026-11-24..?base=EUR&symbols=USD"
 inline constexpr char DOLAR_API_URL[] = "https://dolarapi.com/v1/dolares/";                         // + "oficial" / "blue"
 inline constexpr char ARGENTINA_DATOS_URL[] = "https://api.argentinadatos.com/v1/cotizaciones/dolares/";  // + "blue/2026/12/03"
@@ -300,6 +304,7 @@ inline constexpr char STATIONS_FILE[] = "stations.json", PODCASTS_FILE[] = "podc
 inline constexpr const char *DATA_FILES[] = {STATIONS_FILE, PODCASTS_FILE, RESUME_FILE, QUEUE_FILE, PLAYLISTS_FILE, SONGS_FILE};
 inline constexpr int PLAYLISTS_MAX = 20, PLAYLIST_ITEMS_MAX = 100;  // named lists of streams and card files (playlists.json stays small)
 inline constexpr int STORAGE_POLL_S = 30;              // no card-detect pin: look for a card / check it is still there
+inline constexpr int64_t STORAGE_RETRY_S = 600;  // after a copy to internal flash failed
 
 // ---------------------------------------------------------------- web console / OTA
 inline constexpr uint16_t HTTP_PORT = 80;

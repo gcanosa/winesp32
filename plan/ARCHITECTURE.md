@@ -24,7 +24,7 @@ esp_http_client (HTTP/HTTPS, redirects, ICY) ─▶ PSRAM ring buffer ─▶ esp
 | Wi-Fi / lwIP (IDF) | 0 | IDF default | IDF | — |
 | `stream` | 0 | 8 | 8 KB | HTTP(S) reader → ring buffer, reconnect with backoff. TLS needs the 8 KB. |
 | `httpd` (IDF) | 0 | 5 | 8 KB | Web Console + REST API. OTA upload runs in its handler. |
-| `net` | 0 | 3 | 8 KB | One job queue for weather, geocoding, IP geolocation, podcast search and RSS. One at a time, so only one TLS session's memory is in use. |
+| `net` | 0 | 3 | 8 KB | One job queue for weather, geocoding, IP geolocation, podcast search and RSS. One at a time, so only one TLS session's memory is in use. Refreshes (`post_background`: news, one job per feed; weather; rates) run only when no user request (`post`) waits. |
 | `audio` | 1 | 10 | 8 KB | Decode + I2S write. Highest app priority, alone on core 1. |
 | `lvgl` (esp_lvgl_port) | 0 | 4 | 16 KB | UI rendering; reads player/weather state snapshots under a mutex. On core 1 its drawing starved the I2S DMA and cut the audio on every screen switch. |
 | `settings` | 0 | 1 | 6 KB | Debounced save: waits until there have been no changes for 2 s, then writes JSON to SD and NVS. |

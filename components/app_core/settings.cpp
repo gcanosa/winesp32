@@ -51,6 +51,10 @@ void write_nvs(const std::string &json)
 void save()
 {
     const std::string json = to_json(get());
+    if (json == "{}") {  // written over the saved ones, it would reset them all
+        ESP_LOGE(TAG, "out of memory: settings not saved");
+        return;
+    }
     write_nvs(json);
     const bool sd = storage::write_sd_only(SD_NAME, json);
     ESP_LOGI(TAG, "saved (%u bytes)%s", unsigned(json.size()), sd ? "" : ", NVS only");

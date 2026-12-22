@@ -53,6 +53,7 @@ std::set<std::string> s_offline;  // station URLs that failed to start this boot
 bool s_watching;                  // the picked station hasn't played yet
 int64_t s_picked_at;              // esp_timer us
 int s_skips;                      // offline stations skipped in a row
+int s_track_skips;                // the same for tracks that can't be played
 
 void save_now()
 {
@@ -108,7 +109,12 @@ void remember_position(const audio::Status &st)
         }
     } else {
         if (st.position_ms < 5000 || (it != s_db.positions.end() && it->second == st.position_ms)) return;
-        if (it == s_db.positions.end() && s_db.positions.size() >= MAX_POSITIONS) s_db.positions.erase(s_db.positions.begin());
+        if (it == s_db.positions.end() && s_db.positions.size() >= MAX_POSITIONS) {  // full: drop one not played lately
+            const auto old = std::find_if(s_db.positions.begin(), s_db.positions.end(), [](const auto &p) {
+                return std::none_of(s_db.history.begin(), s_db.history.end(), [&](const HistoryItem &h) { return h.url == p.first; });
+            });
+            s_db.positions.erase(old == s_db.positions.end() ? s_db.positions.begin() : old);
+        }
         s_db.positions[st.url] = st.position_ms;
         if (done != s_db.finished.end()) s_db.finished.erase(done);  // listened to again: no longer done
     }
@@ -181,14 +187,24 @@ void tick(void *)
     watch_song(st);
     // A track played to its end: settings.play_mode / shuffle (next, stop after the last, repeat the folder or the
     // track, random). Once only: a new play clears "ended" before the next tick (a repeated track included).
-    if (s_now.mode == Mode::Music && st.ended && st.url == track_url(s_now)) {
+    // One that can't be played is passed over the same way, unless it is the one to repeat or the card is gone.
+    if (s_now.mode == Mode::Music && playing) s_track_skips = 0;
+    const bool bad = st.state == audio::State::Error && st.error != audio::CARD_ERROR && s_track_skips < app::TRACK_SKIP_MAX;
+    if (s_now.mode == Mode::Music && (st.ended || bad) && st.url == track_url(s_now)) {
         const settings::Settings conf = settings::get();
         const int next = conf.shuffle && conf.play_mode != settings::PlayMode::Track
                              ? shuffle_pick(s_played, s_now.track, esp_random(), conf.play_mode == settings::PlayMode::Folder)
                              : track_after_end(conf.play_mode, s_now.track, int(s_tracks.size()));
         const std::string folder = s_now.folder, subtitle = s_now.subtitle;  // copies: play_track resets s_now
         const std::vector<std::string> files = s_tracks;
-        if (next >= 0) play_track(folder, files, next, subtitle);
+        const int skips = bad ? s_track_skips + 1 : 0;
+        if (bad) ESP_LOGW(TAG, "%s skipped (%s)", s_now.title.c_str(), st.error.c_str());
+        if (next >= 0 && !(bad && next == s_now.track)) {
+            play_track(folder, files, next, subtitle);
+            s_track_skips = skips;  // after it: a track picked by hand starts a new run of skips
+        } else if (bad) {
+            s_track_skips = app::TRACK_SKIP_MAX;  // nothing to go on to: leave the error on screen
+        }
     }
     // An episode played to its end: the next one in the list, nothing after the last. Once only: s_now moves to the new
     // url (until then the audio task still reports the old one, which no longer matches).
@@ -476,32 +492,27 @@ bool finished(const std::string &url)
     return std::find(s_db.finished.begin(), s_db.finished.end(), url_hash(url)) != s_db.finished.end();
 }
 
-std::vector<NewEpisode> new_episodes()
+bool new_episodes(const Podcast &show, std::vector<Episode> &out)
 {
-    std::vector<Podcast> shows = subscriptions();
-    if (shows.size() > app::PODCAST_MAX_CHECKED) shows.resize(app::PODCAST_MAX_CHECKED);
-    std::vector<NewEpisode> out;
-    for (const Podcast &show : shows) {
-        RssReader reader(app::PODCAST_NEW_PER_SHOW);  // newest first, just the top few
-        const net::Response r = net::get_chunks(
-            show.feed_url, [&](std::string_view piece) { piece.empty() ? reader.reset() : reader.push(piece); }, app::PODCAST_PEEK_BYTES,
-            {{"Range", "bytes=0-" + std::to_string(app::PODCAST_PEEK_BYTES - 1)}});
-        Feed feed;
-        const bool read = r.ok() && reader.finish(feed);
-        ESP_LOGI(TAG, "new episodes: %s: %s, %u read, subscribed since %d", show.title.c_str(), read ? "ok" : r.error.c_str(),
-                 unsigned(feed.episodes.size()), show.since);
-        if (!read) continue;  // a show that is down now is looked at again at the next check
-        if (show.since == 0) {  // subscribed before this existed: from today on
-            const int today = today_key();
-            std::lock_guard lock(s_mutex);
-            for (Podcast &p : s_podcasts)
-                if (p.feed_url == show.feed_url && p.since == 0 && today) p.since = today, mark(PODCASTS);
-            continue;
-        }
-        for (Episode &e : feed.episodes)
-            if (date_key(e.date) > show.since && !finished(e.url) && resume_ms(e.url) == 0) out.push_back({show, std::move(e)});
+    RssReader reader(app::PODCAST_NEW_PER_SHOW);  // newest first, just the top few
+    const net::Response r = net::get_chunks(
+        show.feed_url, [&](std::string_view piece) { piece.empty() ? reader.reset() : reader.push(piece); }, app::PODCAST_PEEK_BYTES,
+        {{"Range", "bytes=0-" + std::to_string(app::PODCAST_PEEK_BYTES - 1)}});
+    Feed feed;
+    const bool read = r.ok() && reader.finish(feed);
+    ESP_LOGI(TAG, "new episodes: %s: %s, %u read, subscribed since %d", show.title.c_str(), read ? "ok" : r.error.c_str(),
+             unsigned(feed.episodes.size()), show.since);
+    if (!read) return false;
+    if (show.since == 0) {  // subscribed before this existed: from today on
+        const int today = today_key();
+        std::lock_guard lock(s_mutex);
+        for (Podcast &p : s_podcasts)
+            if (p.feed_url == show.feed_url && p.since == 0 && today) p.since = today, mark(PODCASTS);
+        return true;
     }
-    return out;
+    for (Episode &e : feed.episodes)
+        if (date_key(e.date) > show.since && !finished(e.url) && resume_ms(e.url) == 0) out.push_back(std::move(e));
+    return true;
 }
 
 std::vector<Podcast> search(const std::string &query, Directory dir, std::string *error)
@@ -742,6 +753,7 @@ void play_track(const std::string &folder, const std::vector<std::string> &files
             s_played.assign(files.size(), false);
         }
         s_played[index] = true;
+        s_track_skips = 0;
         s_tracks = files;
         s_now = {};
         s_now.mode = Mode::Music;

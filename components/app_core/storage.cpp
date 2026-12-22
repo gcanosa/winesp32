@@ -29,6 +29,7 @@ std::recursive_mutex s_mutex;  // every file operation and the card state
 bool s_lfs, s_on_sd;
 std::string s_home;
 std::map<std::string, std::string> s_pending;  // not in internal flash yet: written to the card, or held while audio plays
+int64_t s_mirror_after_us;  // after a failed copy to internal flash (full?): not on every poll
 std::atomic<Question> s_question{Question::None};
 std::atomic<FormatState> s_format{FormatState::Idle};
 std::atomic<int64_t> s_format_end_us;  // esp_timer, when Done / Failed was set
@@ -111,9 +112,15 @@ std::string load_home()
 // The card's files written since the last copy, to internal flash. Caller holds the lock.
 void mirror()
 {
-    for (const auto &[name, text] : s_pending) write_file(lfs_path(name.c_str()), text);
-    if (!s_pending.empty()) ESP_LOGI(TAG, "%u file(s) copied to internal flash", unsigned(s_pending.size()));
-    s_pending.clear();
+    const size_t copied = std::erase_if(s_pending, [](const auto &p) { return write_file(lfs_path(p.first.c_str()), p.second); });
+    if (copied) ESP_LOGI(TAG, "%u file(s) copied to internal flash", unsigned(copied));
+    s_mirror_after_us = s_pending.empty() ? 0 : esp_timer_get_time() + app::STORAGE_RETRY_S * 1000000;
+}
+
+// Writes held back while audio played, once it is quiet; what didn't fit is kept in RAM and tried again now and then.
+void mirror_if_quiet()
+{
+    if (!s_pending.empty() && s_quiet && s_quiet() && esp_timer_get_time() >= s_mirror_after_us) mirror();
 }
 
 // The card went away while in use: internal flash from here on, with everything RAM wrote. Caller holds the lock.
@@ -173,7 +180,7 @@ void poll()
     std::lock_guard lock(s_mutex);
     if (bsp::sd_mounted()) {
         if (bsp::sd_present()) {
-            if (!s_pending.empty() && s_quiet && s_quiet()) mirror();
+            mirror_if_quiet();
         } else if (s_on_sd) {
             fail_over();
         } else {
@@ -185,7 +192,7 @@ void poll()
         }
         return;
     }
-    if (!s_pending.empty() && s_quiet && s_quiet()) mirror();  // writes held back while audio played
+    mirror_if_quiet();
     if (bsp::sd_mount()) card_found(false);
 }
 

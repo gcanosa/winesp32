@@ -19,6 +19,7 @@ $CXX -Icomponents/ui_retro components/ui_retro/test/logo_logic_test.cpp componen
 $CXX -Icomponents/app_core/include -Icomponents/ui_retro components/ui_retro/test/nasa_logic_test.cpp components/ui_retro/nasa_logic.cpp components/app_core/xml.cpp -o "$OUT/nasa"; "$OUT/nasa"
 $CXX -Icomponents/ui_retro components/ui_retro/test/radar_logic_test.cpp "$OUT/cJSON.o" -o "$OUT/radar"; "$OUT/radar"
 $CXX -Icomponents/web_server components/web_server/test/update_logic_test.cpp -o "$OUT/update"; "$OUT/update"
+$CXX -Icomponents/web_server components/web_server/test/origin_logic_test.cpp -o "$OUT/origin"; "$OUT/origin"
 $CXX -Icomponents/ui_retro components/ui_retro/test/i18n_test.cpp components/ui_retro/i18n.cpp components/ui_retro/countries.cpp -o "$OUT/i18n"; "$OUT/i18n"
 rm -rf "$OUT"
 echo "all host tests passed"

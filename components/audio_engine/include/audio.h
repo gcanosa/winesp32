@@ -15,6 +15,8 @@ namespace audio {
 
 enum class State : uint8_t { Stopped, Connecting, Buffering, Playing, Paused, Reconnecting, Error };
 
+inline constexpr char CARD_ERROR[] = "SD card read error";  // Status::error when the card failed, not the file
+
 struct Status {
     State state = State::Stopped;
     std::string url;

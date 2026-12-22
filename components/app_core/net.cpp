@@ -18,7 +18,8 @@ namespace {
 
 const char *TAG = "net";
 std::mutex s_mutex;
-std::deque<std::function<void()>> s_jobs;
+std::deque<std::function<void()>> s_jobs, s_background;  // the second only when the first is empty
+bool s_in_background;  // net task only: what kind of job runs now
 TaskHandle_t s_task;
 
 void net_task(void *)
@@ -29,9 +30,11 @@ void net_task(void *)
             std::function<void()> job;
             {
                 std::lock_guard lock(s_mutex);
-                if (s_jobs.empty()) break;
-                job = std::move(s_jobs.front());
-                s_jobs.pop_front();
+                s_in_background = s_jobs.empty();
+                std::deque<std::function<void()>> &from = s_in_background ? s_background : s_jobs;
+                if (from.empty()) break;
+                job = std::move(from.front());
+                from.pop_front();
             }
             job();
         }
@@ -160,6 +163,7 @@ Response fetch(const std::string &url, size_t max_bytes, const Headers &headers,
         if (sink.no_memory || !(transient(err, r.status) || (reused && err != ESP_OK))) break;
         // A host that let the connect time out won't answer the next try either: it only held the net task 8 s more.
         if (err == ESP_ERR_HTTP_CONNECT && esp_timer_get_time() - tried_at >= int64_t(app::STREAM_HTTP_TIMEOUT_MS) * 1000) break;
+        if (xTaskGetCurrentTaskHandle() == s_task && s_in_background && waiting()) break;  // someone waits for the network: no more tries now
     }
     if (sink.no_memory) {
         r.status = 0;
@@ -190,6 +194,21 @@ void post(std::function<void()> job)
         s_jobs.push_back(std::move(job));
     }
     if (s_task) xTaskNotifyGive(s_task);
+}
+
+void post_background(std::function<void()> job)
+{
+    {
+        std::lock_guard lock(s_mutex);
+        s_background.push_back(std::move(job));
+    }
+    if (s_task) xTaskNotifyGive(s_task);
+}
+
+bool waiting()
+{
+    std::lock_guard lock(s_mutex);
+    return !s_jobs.empty();
 }
 
 Response get(const std::string &url, size_t max_bytes, const Headers &headers, Keep *keep)

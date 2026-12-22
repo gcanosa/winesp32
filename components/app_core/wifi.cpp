@@ -50,6 +50,14 @@ std::string saved_ssid()
     return std::string(reinterpret_cast<const char *>(cfg.sta.ssid), strnlen(reinterpret_cast<const char *>(cfg.sta.ssid), sizeof cfg.sta.ssid));
 }
 
+// The strongest access point of the network (a mesh has several), not the first one heard. Looks at every channel, so
+// connecting takes a second or two longer.
+void pick_strongest(wifi_config_t &cfg)
+{
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+}
+
 void on_event(void *, esp_event_base_t base, int32_t id, void *data)
 {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -128,7 +136,13 @@ esp_err_t init()
         wifi_config_t cfg = {};
         strncpy(reinterpret_cast<char *>(cfg.sta.ssid), CONFIG_WINESP_WIFI_SSID, sizeof cfg.sta.ssid);
         strncpy(reinterpret_cast<char *>(cfg.sta.password), CONFIG_WINESP_WIFI_PASSWORD, sizeof cfg.sta.password);
+        pick_strongest(cfg);
         ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &cfg), TAG, "default STA config");
+    }
+    // A network saved by an older version: written once, only when it differs
+    if (wifi_config_t cfg = {}; esp_wifi_get_config(WIFI_IF_STA, &cfg) == ESP_OK && cfg.sta.ssid[0] && cfg.sta.scan_method != WIFI_ALL_CHANNEL_SCAN) {
+        pick_strongest(cfg);
+        if (const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg); err != ESP_OK) ESP_LOGW(TAG, "scan method: %s", esp_err_to_name(err));
     }
     ap_password();
     if (saved_ssid().empty()) ESP_RETURN_ON_ERROR(start_setup_ap(), TAG, "setup AP");
@@ -228,6 +242,7 @@ esp_err_t connect(const std::string &ssid, const std::string &password)
     if (ssid.empty() || ssid.size() > sizeof cfg.sta.ssid || password.size() >= sizeof cfg.sta.password) return ESP_ERR_INVALID_ARG;
     memcpy(cfg.sta.ssid, ssid.data(), ssid.size());
     memcpy(cfg.sta.password, password.data(), password.size());
+    pick_strongest(cfg);
     esp_timer_stop(s_retry_timer);
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     const bool busy = err == ESP_ERR_WIFI_STATE;  // refused while an attempt on the old network runs: stop that first

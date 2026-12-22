@@ -39,6 +39,7 @@
 #include "net.h"
 #include "news.h"
 #include "nvs.h"
+#include "origin_logic.h"
 #include "psa/crypto.h"
 #include "settings.h"
 #include "storage.h"
@@ -1336,8 +1337,19 @@ struct Route {
     Role need;
 };
 
+// A web page from another site must not drive the device through the visitor's browser: with no password set, anyone on
+// the network is the admin. Browsers send Origin with every POST and PUT; curl and scripts send none and still work.
+bool cross_site(httpd_req_t *req)
+{
+    if (req->method == HTTP_GET || !httpd_req_get_hdr_value_len(req, "Origin")) return false;
+    char origin[128], host[128];
+    return httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof origin) != ESP_OK ||
+           httpd_req_get_hdr_value_str(req, "Host", host, sizeof host) != ESP_OK || !same_origin(origin, host);
+}
+
 esp_err_t guarded(httpd_req_t *req)
 {
+    if (cross_site(req)) return fail(req, "403 Forbidden", "request from another site");
     const Route &r = *static_cast<const Route *>(req->user_ctx);
     const Role have = role_of(req);
     if (have < r.need) return have == Role::None ? fail(req, "401 Unauthorized", "login") : admin_only(req);

@@ -137,7 +137,13 @@ template <typename F> void edit_status(F f)
 }
 void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
 // Retrying: the screen says why ("cannot connect", "connection lost"), not only RECONNECTING.
-void set_reconnecting(const std::string &why) { edit_status([&](Status &s) { s.state = State::Reconnecting, s.error = why; }); }
+// A paused file stays Paused: it reconnects behind the scenes, and play has to find it paused to go on.
+void set_reconnecting(const std::string &why)
+{
+    edit_status([&](Status &s) {
+        if (!s_paused) s.state = State::Reconnecting, s.error = why;
+    });
+}
 
 // yield: the engine's own request, dropped when the user's is already waiting in the single slot.
 void request(Cmd cmd, const std::string &url = {}, uint32_t ms = 0, bool yield = false, int speed = 100)
@@ -237,6 +243,10 @@ esp_http_client_handle_t connect(std::string &url, uint32_t offset, Headers &h, 
     *permanent = false;
     const size_t free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     for (int hop = 0; hop <= app::STREAM_MAX_REDIRECTS; hop++) {
+        if (hop && s_has_request) {  // another station was picked meanwhile: don't wait for the rest of the chain
+            *error = "cancelled";
+            return nullptr;
+        }
         esp_http_client_config_t cfg = {};
         cfg.url = url.c_str();
         cfg.timeout_ms = app::STREAM_HTTP_TIMEOUT_MS;
@@ -463,6 +473,7 @@ void run_hls(std::string url, std::string body)
     std::string title;  // the last one queued
     bool titled = false;
     int backoff = app::STREAM_RECONNECT_MIN_MS, failures = 0;  // failures: in a row, without one good segment
+    TickType_t fed_at = xTaskGetTickCount();                   // the last good segment
     std::string error;
     for (;;) {
         if (master) {  // first pass only (and after errors before the media playlist loaded)
@@ -500,12 +511,18 @@ void run_hls(std::string url, std::string body)
                 if (s_has_request) return;
                 backoff = app::STREAM_RECONNECT_MIN_MS;
                 failures = 0;
+                fed_at = xTaskGetTickCount();
             }
             if (pl.endlist) {
                 if (started) s_eos = true;  // the audio task drains the buffer and reports the end
                 else fail("empty HLS playlist");
                 return;
             }
+        }
+        // The playlist still answers but nothing new comes (a stuck encoder, an expired session): from the station's address.
+        if (xTaskGetTickCount() - fed_at > pdMS_TO_TICKS(std::max(app::HLS_STALE_MS, 4000 * pl.target_duration))) {
+            ESP_LOGW(TAG, "HLS: no new segments, starting over");
+            return request(Cmd::Play, status().url, 0, true);
         }
         // Live: reload after half a target duration (RFC 8216 6.3.4), the ring buffer covers the gap.
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(std::max(1, pl.target_duration) * 500));
@@ -573,7 +590,7 @@ void run_file(const std::string &path, uint32_t offset)
         ESP_LOGE(TAG, "read error in %s", path.c_str());
         edit_status([](Status &s) {
             s.state = State::Error;
-            s.error = "SD card read error";
+            s.error = CARD_ERROR;
         });
     }
 }
@@ -1192,7 +1209,7 @@ void seek(uint32_t position_ms) { request(Cmd::Seek, {}, position_ms); }
 void pause()
 {
     const Status st = status();
-    if (st.state != State::Playing && st.state != State::Buffering) return;
+    if (st.state == State::Stopped || st.state == State::Paused || st.state == State::Error) return;
     if (!st.seekable && st.url.rfind("file:", 0) != 0) return stop();  // a card file just waits, in any format
     s_paused = true;
     set_state(State::Paused);

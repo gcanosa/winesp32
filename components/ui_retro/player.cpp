@@ -162,6 +162,13 @@ std::string time_text(uint32_t s, bool left)
     return buf;
 }
 
+// For the recolored line: '#' is LVGL's color mark, so "#1 Hits" lost its text.
+std::string no_marks(std::string s)
+{
+    std::erase(s, '#');
+    return s;
+}
+
 void refresh(lv_timer_t *)
 {
     audio::Status st = audio::status();
@@ -200,9 +207,10 @@ void refresh(lv_timer_t *)
     else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
     set_text(s_marquee, text.c_str());
     scroll_speed(s_marquee);  // after the text: the lap time follows its width (and the setting)
-    if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", n.subtitle.c_str(), st.station.empty() ? n.title.c_str() : st.station.c_str());
-    else if (st.duration_ms) snprintf(buf, sizeof buf, "#FFB000 %s# %s / %s", n.subtitle.c_str(), clock(st.position_ms).c_str(), clock(st.duration_ms).c_str());
-    else snprintf(buf, sizeof buf, "#FFB000 %s#", n.subtitle.c_str());
+    const std::string sub = no_marks(n.subtitle);
+    if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", sub.c_str(), no_marks(st.station.empty() ? n.title : st.station).c_str());
+    else if (st.duration_ms) snprintf(buf, sizeof buf, "#FFB000 %s# %s / %s", sub.c_str(), clock(st.position_ms).c_str(), clock(st.duration_ms).c_str());
+    else snprintf(buf, sizeof buf, "#FFB000 %s#", sub.c_str());
     set_text(s_station, buf);
     lv_obj_set_state(s_fav, LV_STATE_DISABLED, !radio);
     lv_obj_set_state(s_fav, LV_STATE_CHECKED, radio && n.favorite);
@@ -234,7 +242,8 @@ void refresh(lv_timer_t *)
 
     static uint32_t shown_rev = ~0u;
     static int shown_selected = -2;
-    if (shown_rev != media::revision() || shown_selected != s_selected) {
+    // Up to hundreds of rows: not while another card, a menu or a screensaver is on (drawn when it is back in view).
+    if (lv_obj_is_visible(s_preview) && (shown_rev != media::revision() || shown_selected != s_selected)) {
         shown_rev = media::revision();
         shown_selected = s_selected;
         fill_preview();

@@ -12,6 +12,9 @@ namespace net {
 
 void init();                              // starts the net task
 void post(std::function<void()> job);     // runs job on the net task, in order
+// For refreshes nobody waits for: runs once no post() job is left. A long one does a piece and posts the rest again.
+void post_background(std::function<void()> job);
+bool waiting();                           // a post() job is waiting its turn
 
 struct Response {
     int status = 0;     // HTTP status, 0 if the request failed

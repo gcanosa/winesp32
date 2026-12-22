@@ -64,8 +64,8 @@ void log_health(void *)
     // Where the CPU went since the last line: the busiest tasks, as % of one core, with the core they're pinned to
     // ("-" = either). Run time is in esp_timer microseconds, so u32 deltas over a minute are exact.
     constexpr int MAX = 40, SHOW = 8;
-    static TaskStatus_t now[MAX];
-    static struct { TaskHandle_t task; uint32_t run; } before[MAX];
+    EXT_RAM_BSS_ATTR static TaskStatus_t now[MAX];  // ~2 KB between them, once a minute: not internal RAM
+    EXT_RAM_BSS_ATTR static struct { TaskHandle_t task; uint32_t run; } before[MAX];
     static int before_n;
     static int64_t before_at;
     const int n = int(uxTaskGetSystemState(now, MAX, nullptr));

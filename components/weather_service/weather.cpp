@@ -105,7 +105,7 @@ void fetch_all()
 
 void queue_fetch()
 {
-    if (!s_queued.exchange(true)) net::post(fetch_all);
+    if (!s_queued.exchange(true)) net::post_background(fetch_all);
 }
 
 void tick(void *)

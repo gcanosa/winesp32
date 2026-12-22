@@ -144,13 +144,10 @@ void restore_history(const char *json);  // {"history": [...]} as saved in resum
 
 bool finished(const std::string &episode_url);  // played to the end (and not listened to again since)
 
-struct NewEpisode {
-    Podcast show;
-    Episode episode;
-};
-// Blocking, from a net job: peeks at the first 64 KB of every subscribed feed and returns the newest episodes published
-// after the day each show was subscribed that have not been played. A show seen for the first time only gets its start day.
-std::vector<NewEpisode> new_episodes();
+// Blocking, from a net job: peeks at the first 64 KB of a subscribed feed and adds the newest episodes published after
+// the day the show was subscribed that have not been played. A show seen for the first time only gets its start day.
+// False when the feed couldn't be read.
+bool new_episodes(const Podcast &show, std::vector<Episode> &out);
 void next();          // next station (radio) or next older episode (podcast)
 void prev();
 void play_pause();    // starts the current item if nothing is playing

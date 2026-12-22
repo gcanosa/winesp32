@@ -35,6 +35,7 @@ std::set<std::string> s_known;          // feeds fetched at least once: only the
 std::map<std::string, FeedState> s_state;  // by URL, last result since boot
 std::atomic<uint32_t> s_revision;
 std::atomic<bool> s_queued;
+std::atomic<bool> s_all_failed;  // the last fetch got no feed at all: try again soon
 int64_t s_last_fetch_us = -1;
 esp_timer_handle_t s_timer;
 
@@ -54,10 +55,12 @@ void save()
     if (storage::write_sd_only(CACHE, text)) saved_hash = h;
 }
 
-bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &error)
+// no_connection given: reports that and leaves the second try to the caller.
+bool fetch(const std::string &url, size_t max_items, Parsed &out, std::string &error, bool *no_connection = nullptr)
 {
     net::Response r = net::get(url, app::NEWS_FEED_MAX_BYTES, HEADERS);
-    if (r.status == 0) {  // no connection (busy TLS at boot, a Wi-Fi hiccup): one more try before reporting it
+    if (no_connection) *no_connection = r.status == 0;
+    else if (r.status == 0) {  // no connection (busy TLS at boot, a Wi-Fi hiccup): one more try before reporting it
         vTaskDelay(pdMS_TO_TICKS(3000));
         r = net::get(url, app::NEWS_FEED_MAX_BYTES, HEADERS);
     }
@@ -79,89 +82,141 @@ bool configured(const settings::Settings &conf, const std::string &url)
            media::subscribed(url);
 }
 
-// New episodes of the subscribed podcasts, as headlines (source = the show). Twice a day, not with every news refresh.
-std::vector<Item> new_episode_items()
-{
-    static int64_t last_us = -1;
-    if (last_us >= 0 && esp_timer_get_time() - last_us < app::PODCAST_CHECK_S * 1000000) return {};
-    last_us = esp_timer_get_time();
-    std::vector<Item> out;
-    for (media::NewEpisode &n : media::new_episodes()) {
-        Item it;
-        it.title = std::move(n.episode.title);
-        it.link = n.episode.url;
-        it.guid = n.episode.guid.empty() ? n.episode.url : std::move(n.episode.guid);
-        it.feed = n.show.feed_url;
-        it.source = n.show.title;
-        it.time = n.episode.published;
-        out.push_back(std::move(it));
-    }
-    return out;
-}
-
-void fetch_feeds()
-{
-    if (wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
-    const settings::Settings conf = settings::get();
-    const time_t now = time(nullptr);
+// One refresh. Every feed and podcast is a net job of its own, so a search waits for one download and not for all of them.
+struct Run {
+    bool on = false, asked = false, answered = false;
     std::vector<Item> next;
     std::set<std::string> known;
-    {
-        std::lock_guard lock(s_mutex);
-        for (const Item &it : s_items)
-            if (configured(conf, it.feed)) next.push_back(it);
-        known = s_known;
-    }
     std::vector<std::string> good;
-    for (const settings::NewsFeed &f : conf.news_feeds) {
-        if (!f.enabled) continue;
-        FeedState st{f.name, f.url, true, false, "", 0};
-        Parsed p;
-        if (fetch(f.url, size_t(conf.news_max_items), p, st.error)) {
-            st.ok = true;
-            st.items = int(p.items.size());
-            for (Item &it : p.items) {
-                it.feed = f.url;
-                it.source = f.name.empty() ? p.title : f.name;
-            }
-            // One feed at a time: at most 2 x news_max_items items in memory (small strings land in internal RAM).
-            next = merge(next, std::move(p.items), known, now, size_t(conf.news_max_items));
-            good.push_back(f.url);
-        } else {
-            ESP_LOGW(TAG, "%s: %s", f.url.c_str(), st.error.c_str());
+    std::map<std::string, int> tries;  // by feed URL; 1 = had no connection, once more after the others
+    std::set<std::string> shows;       // podcasts asked in this run
+};
+Run s_run;                    // net task only
+std::atomic<bool> s_cleared;  // clear() while a run is on: what it holds goes too
+
+void fetch_feed(const settings::Settings &conf, const settings::NewsFeed &f)
+{
+    FeedState st{f.name, f.url, true, false, "", 0};
+    Parsed p;
+    bool no_connection;
+    int &tries = s_run.tries[f.url];
+    s_run.asked = true;
+    if (fetch(f.url, size_t(conf.news_max_items), p, st.error, &no_connection)) {
+        st.ok = true;
+        st.items = int(p.items.size());
+        for (Item &it : p.items) {
+            it.feed = f.url;
+            it.source = f.name.empty() ? p.title : f.name;
         }
-        std::lock_guard lock(s_mutex);
-        s_state[f.url] = std::move(st);
+        // One feed at a time: at most 2 x news_max_items items in memory (small strings land in internal RAM).
+        s_run.next = merge(s_run.next, std::move(p.items), s_run.known, time(nullptr), size_t(conf.news_max_items));
+        s_run.good.push_back(f.url);
+        s_run.answered = true;
+    } else {
+        ESP_LOGW(TAG, "%s: %s", f.url.c_str(), st.error.c_str());
     }
-    std::vector<Item> episodes = new_episode_items();
-    if (!episodes.empty()) {
-        for (const Item &it : episodes) known.insert(it.feed), good.push_back(it.feed);  // only newer episodes get here: NEW, not a first import
-        next = merge(next, std::move(episodes), known, now, size_t(conf.news_max_items));
+    tries = no_connection ? tries + 1 : 2;
+    std::lock_guard lock(s_mutex);
+    s_state[f.url] = std::move(st);
+}
+
+// New episodes of a subscribed podcast, as headlines (source = the show). False when it was asked less than
+// PODCAST_CHECK_S ago; a feed that didn't answer is asked again at the next refresh.
+bool fetch_show(const settings::Settings &conf, const media::Podcast &show)
+{
+    static std::map<std::string, int64_t> checked;  // by feed URL, esp_timer us
+    const auto last = checked.find(show.feed_url);
+    if (last != checked.end() && esp_timer_get_time() - last->second < app::PODCAST_CHECK_S * 1000000) return false;
+    s_run.asked = true;
+    std::vector<media::Episode> episodes;
+    if (!media::new_episodes(show, episodes)) return true;
+    checked[show.feed_url] = esp_timer_get_time();
+    s_run.answered = true;
+    if (episodes.empty()) return true;
+    std::vector<Item> items;
+    for (media::Episode &e : episodes) {
+        Item it;
+        it.title = std::move(e.title);
+        it.link = e.url;
+        it.guid = e.guid.empty() ? e.url : std::move(e.guid);
+        it.feed = show.feed_url;
+        it.source = show.title;
+        it.time = e.published;
+        items.push_back(std::move(it));
     }
+    s_run.known.insert(show.feed_url), s_run.good.push_back(show.feed_url);  // only newer episodes get here: NEW, not a first import
+    s_run.next = merge(s_run.next, std::move(items), s_run.known, time(nullptr), size_t(conf.news_max_items));
+    return true;
+}
+
+// Fetches the next thing due. False when nothing is left. The settings are read every time: a feed added meanwhile is in.
+bool fetch_next()
+{
+    const settings::Settings conf = settings::get();
+    for (int pass = 0; pass < 2; pass++)
+        for (const settings::NewsFeed &f : conf.news_feeds) {
+            if (!f.enabled || s_run.tries[f.url] != pass) continue;
+            // No connection (busy TLS at boot, a Wi-Fi hiccup): give it a moment, but not while someone waits
+            for (int i = 0; pass && i < 30; i++) {
+                if (net::waiting()) return true;
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+            fetch_feed(conf, f);
+            return true;
+        }
+    std::vector<media::Podcast> shows = media::subscriptions();
+    if (shows.size() > app::PODCAST_MAX_CHECKED) shows.resize(app::PODCAST_MAX_CHECKED);
+    for (const media::Podcast &show : shows)
+        if (s_run.shows.insert(show.feed_url).second && fetch_show(conf, show)) return true;
+    return false;
+}
+
+void publish()
+{
     {
         const settings::Settings latest = settings::get();  // a feed removed meanwhile stays removed
-        std::erase_if(next, [&](const Item &it) { return !configured(latest, it.feed); });
+        std::erase_if(s_run.next, [&](const Item &it) { return !configured(latest, it.feed); });
         std::lock_guard lock(s_mutex);
-        s_items = std::move(next);
-        for (const std::string &u : good)
+        for (const Item &seen : s_items)  // read while this fetch ran: stays read
+            if (!seen.fresh)
+                for (Item &it : s_run.next)
+                    if (it.feed == seen.feed && it.title == seen.title) it.fresh = false;
+        s_items = std::move(s_run.next);
+        for (const std::string &u : s_run.good)
             if (configured(latest, u)) s_known.insert(u);
         s_revision++;
     }
     save();
-    s_last_fetch_us = esp_timer_get_time();
 }
 
-// Cleared when done, not when started: the minute tick would queue a second fetch while the first one runs.
 void fetch_all()
 {
-    fetch_feeds();
-    s_queued = false;
+    if (!s_run.on) {
+        if (wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) {
+            s_queued = false;
+            return;
+        }
+        const settings::Settings conf = settings::get();
+        s_run.on = true;
+        std::lock_guard lock(s_mutex);
+        s_cleared = false;
+        for (const Item &it : s_items)
+            if (configured(conf, it.feed)) s_run.next.push_back(it);
+        s_run.known = s_known;
+    }
+    if (s_cleared.exchange(false)) s_run.next.clear();
+    if (fetch_next()) return net::post_background(fetch_all);
+    s_all_failed = s_run.asked && !s_run.answered;
+    publish();
+    s_run = {};
+    s_last_fetch_us = esp_timer_get_time();
+    s_queued = false;  // when done, not when started: the tick would queue a second run while this one is on
 }
 
 void queue_fetch()
 {
     if (!settings::get().news_enabled) return;
-    if (!s_queued.exchange(true)) net::post(fetch_all);
+    if (!s_queued.exchange(true)) net::post_background(fetch_all);
 }
 
 void tick(void *)
@@ -169,7 +224,7 @@ void tick(void *)
     const settings::Settings conf = settings::get();
     const bool any_feed = std::any_of(conf.news_feeds.begin(), conf.news_feeds.end(), [](const settings::NewsFeed &f) { return f.enabled; });
     if (!conf.news_enabled || (!any_feed && media::subscriptions().empty()) || wifi::status().state != wifi::State::Connected || time(nullptr) < CLOCK_VALID) return;
-    const int64_t period_us = int64_t(conf.news_refresh_min) * 60 * 1000000;
+    const int64_t period_us = int64_t(s_all_failed ? std::min(conf.news_refresh_min, app::FETCH_RETRY_MIN) : conf.news_refresh_min) * 60 * 1000000;
     if (s_last_fetch_us < 0 || esp_timer_get_time() - s_last_fetch_us >= period_us) queue_fetch();
 }
 
@@ -288,6 +343,7 @@ void clear()
     {
         std::lock_guard lock(s_mutex);
         std::vector<Item>().swap(s_items);  // frees the memory, not just the count
+        s_cleared = true;
         s_revision++;
     }
     net::post(save);

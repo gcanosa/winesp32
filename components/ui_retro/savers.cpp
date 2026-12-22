@@ -615,7 +615,7 @@ void frame()
         return request();  // decoded while this one shows
     }
     if (s_failed && !s_any) return fall_back();
-    if (s_ready && (!s_any || now - s_shown_at >= uint32_t(settings::get().screensaver_cycle_s) * 1000)) {
+    if (s_ready && (!s_any || now - s_shown_at >= uint32_t(ui::conf().screensaver_cycle_s) * 1000)) {
         std::memcpy(s_from, s_px, W * H * 2);
         s_to = s_ready;
         s_ready = nullptr;
@@ -848,7 +848,7 @@ std::string clock_text()
         const time_t t = time(nullptr);
         tm now;
         localtime_r(&t, &now);
-        if (settings::get().clock_24h) snprintf(clock, sizeof clock, "%02d:%02d", now.tm_hour, now.tm_min);
+        if (ui::conf().clock_24h) snprintf(clock, sizeof clock, "%02d:%02d", now.tm_hour, now.tm_min);
         else snprintf(clock, sizeof clock, "%d:%02d %s", (now.tm_hour + 11) % 12 + 1, now.tm_min, now.tm_hour < 12 ? "AM" : "PM");
     }
     return clock;

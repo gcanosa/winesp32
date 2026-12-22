@@ -736,7 +736,7 @@ $('otaGo').onclick = () => {
   const x = new XMLHttpRequest();
   x.open('POST', '/api/ota');
   x.upload.onprogress = e => { $('otaProg').value = e.loaded * 100 / e.total; };
-  x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} $('otaMsg').textContent = j.error || t('Done, rebooting. Reload in ~20 s.'); };
+  x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} $('otaMsg').textContent = j.error || (x.status >= 300 ? 'HTTP ' + x.status : t('Done, rebooting. Reload in ~20 s.')); };
   x.onerror = () => { $('otaMsg').textContent = t('Upload failed'); };
   $('otaMsg').textContent = t('Uploading (playback stopped)...');
   x.send(f);

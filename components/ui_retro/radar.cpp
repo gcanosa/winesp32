@@ -261,6 +261,11 @@ void load(float lat, float lon)
     net::post([s = s_load] { fetch_list(s); });
 }
 
+void message(const std::string &text)  // setting a label redraws it, changed or not
+{
+    if (text != lv_label_get_text(s_msg)) lv_label_set_text(s_msg, text.c_str());
+}
+
 void tick(lv_timer_t *)
 {
     if (!s_load) return;
@@ -269,11 +274,11 @@ void tick(lv_timer_t *)
     if (n && lv_slider_get_max_value(s_bar) != n - 1) lv_slider_set_range(s_bar, 0, n - 1);
     if (!s_load->done) {  // loading: the newest stays on screen
         if (s_at < 0 && has(n - 1)) show(n - 1);
-        lv_label_set_text(s_msg, trf("LOADING %d/%d", s_load->fetched.load(), N).c_str());
+        message(trf("LOADING %d/%d", s_load->fetched.load(), N));
         return;
     }
     if (s_at < 0) step(-1);
-    lv_label_set_text(s_msg, s_at < 0 ? tr("NO RADAR DATA").c_str() : "");
+    message(s_at < 0 ? tr("NO RADAR DATA") : "");
     if (lv_screen_active() != s_scr) return;  // under a screensaver
     if (lv_tick_elaps(s_load->loaded_at) >= app::RADAR_RELOAD_MS) return load(s_load->lat, s_load->lon);
     if (!s_playing || s_at < 0) return;
