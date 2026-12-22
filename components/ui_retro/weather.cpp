@@ -87,12 +87,12 @@ void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
     for (int i = 0; i < n && n > 1; i++) dot(now, 470 - 4 - 7 - 6, top + i * 11, i == index);
 
     for (int d = 0; d < 4; d++) {
-        lv_obj_t *col = panel(tile, 5 + d * 119, 185, 113, 130, Bevel::Raised);
+        lv_obj_t *col = panel(tile, 5 + d * 119, 183, 113, 99, Bevel::Raised);
         const weather::Day &day = c.days[d];
         lv_obj_t *dow = label(col, c.valid ? day.dow : "---", LABEL, FONT_UI);
         lv_obj_set_style_text_letter_space(dow, 2, 0);
-        lv_obj_align(dow, LV_ALIGN_TOP_MID, 0, 10);
-        lv_obj_t *box = panel(col, (113 - 56) / 2, 32, 56, 56, Bevel::Sunken);
+        lv_obj_align(dow, LV_ALIGN_TOP_MID, 0, 5);
+        lv_obj_t *box = panel(col, (113 - 56) / 2, 22, 56, 56, Bevel::Sunken);
         lv_obj_center(sprite(box, 48, c.valid ? art::wmo(day.code, true).icon : art::Icon::Cloud));
         lv_obj_t *t = label(col, "", LABEL, FONT_UI);
         lv_label_set_recolor(t, true);
@@ -100,7 +100,7 @@ void build_city(lv_obj_t *tile, const Report &c, int index, bool f)
             lv_label_set_text_fmt(t, "#FFB000 %d\xC2\xB0#  %d\xC2\xB0", int(std::lround(to_unit(day.hi_c, f))),
                                   int(std::lround(to_unit(day.lo_c, f))));
         else lv_label_set_text(t, "--  --");
-        lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -10);
+        lv_obj_align(t, LV_ALIGN_BOTTOM_MID, 0, -4);
     }
 }
 
@@ -116,6 +116,7 @@ void rebuild()
     }
     const bool f = settings::get().fahrenheit;
     s_inner = lv_tileview_create(s_column);
+    lv_obj_move_to_index(s_inner, 0);  // under the mini player
     lv_obj_remove_style_all(s_inner);
     lv_obj_set_size(s_inner, 480, 320);
     lv_obj_set_scrollbar_mode(s_inner, LV_SCROLLBAR_MODE_OFF);
@@ -137,6 +138,7 @@ void weather_build(lv_obj_t *column)
 {
     s_column = column;
     rebuild();
+    mini_player(column);
     lv_timer_create([](lv_timer_t *) {
         if (weather::revision() != s_shown_rev) rebuild();
     }, 1000, nullptr);

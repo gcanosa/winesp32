@@ -24,6 +24,8 @@ LV_FONT_DECLARE(font_latin_24)
 LV_FONT_DECLARE(font_unscii_latin_8)
 LV_FONT_DECLARE(font_unscii_latin_16)
 LV_FONT_DECLARE(font_icons_14)
+LV_FONT_DECLARE(font_pixel_10)
+LV_FONT_DECLARE(font_pixel_12)
 }
 
 namespace ui {
@@ -229,7 +231,8 @@ lv_obj_t *mini(lv_obj_t *parent, int glyph_w, lv_event_cb_t draw)
 // that order (settings.visualizer keeps the enum value, so modes saved before a newer one was added stay the same).
 enum Vis { VIS_SPECTRUM, VIS_SCOPE, VIS_VU, VIS_OFF, VIS_SOLID, VIS_NEEDLE, VIS_COUNT };
 constexpr Vis VIS_ORDER[] = {VIS_SPECTRUM, VIS_SOLID, VIS_SCOPE, VIS_VU, VIS_NEEDLE, VIS_OFF};
-float s_lvl[16], s_peak[16], s_pv[16];
+constexpr int BARS = app::SPECTRUM_BANDS;
+float s_lvl[BARS], s_peak[BARS], s_pv[BARS];
 float s_vu[2], s_vu_peak[2], s_vu_pv[2];
 float s_needle[2], s_needle_v[2];  // needle position on the scale (0..1) and its speed
 int8_t s_wave[app::SCOPE_POINTS];
@@ -291,7 +294,7 @@ void spectrum_tick(lv_timer_t *)
     bool moving = false, wave = false, vu = false, needle = false;
     const float drawn[2] = {s_needle[0], s_needle[1]};
     for (int s = 0; s < steps; s++) {
-        for (int i = 0; i < 16; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
+        for (int i = 0; i < BARS; i++) moving |= settle(live ? lv.bands[i] / 255.0f : 0, s_lvl[i], s_peak[i], s_pv[i]);
         vu |= settle(live ? lv.vu_left / 255.0f : 0, s_vu[0], s_vu_peak[0], s_vu_pv[0]);
         vu |= settle(live ? lv.vu_right / 255.0f : 0, s_vu[1], s_vu_peak[1], s_vu_pv[1]);
         for (int ch = 0; ch < 2; ch++) needle |= swing(live ? needle_target(ch ? lv.vu_right : lv.vu_left) : 0, s_needle[ch], s_needle_v[ch]);
@@ -337,17 +340,25 @@ void meter_bar(lv_layer_t *L, int x, int bottom, int w, int h, int H)
     if (h > mid_h) grad_rect(L, x, bottom - h, w, h - mid_h, spectrum_color(float(h) / H), SPEC_MID);
 }
 
+// Thin bars in flat color steps, green to red. The steps are drawn once across the whole box and what isn't lit is
+// blanked over them: ~70 fills a frame instead of one per step and bar.
 void draw_bars(lv_layer_t *L, const lv_area_t &a, int W, int H)
 {
-    const int bar = (W + 2) / 16;  // 12 px pitch at 190 px: 10 px bar + 2 px gap
-    for (int i = 0; i < 16; i++) {
-        const int x = a.x1 + i * bar, h = int(s_lvl[i] * (H - 2));
-        meter_bar(L, x, a.y1 + H, bar - 2, h, H);
-        if (s_peak[i] > 0) fill(L, x, a.y1 + H - 2 - int(s_peak[i] * (H - 2)), bar - 2, 2, LABEL);
+    constexpr int STEPS = 16;
+    const int pitch = (W + 2) / BARS, x0 = a.x1 + (W - (BARS * pitch - 2)) / 2;
+    for (int s = 0; s < STEPS; s++) {
+        const int top = H - (s + 1) * H / STEPS, bottom = H - s * H / STEPS;
+        fill(L, x0, a.y1 + top, BARS * pitch - 2, bottom - top, spectrum_color(float(s) / (STEPS - 1)));
+    }
+    for (int i = 0; i < BARS; i++) {
+        const int x = x0 + i * pitch;
+        fill(L, x, a.y1, pitch - 2, H - int(s_lvl[i] * (H - 2)), LCD);
+        if (i) fill(L, x - 2, a.y1, 2, H, LCD);
+        if (s_peak[i] > 0) fill(L, x, a.y1 + H - 2 - int(s_peak[i] * (H - 2)), pitch - 2, 2, LABEL);
     }
 }
 
-// The classic continuous analyzer: 2 px columns with no gaps, the 16 bands smoothed across them, under the same fixed
+// The classic continuous analyzer: 2 px columns with no gaps, the bands smoothed across them, under the same fixed
 // gradient as the bars, with a peak dot on every column. Cheap to draw: one gradient for the whole box, then plain
 // fills blank each column above its level.
 void draw_solid(lv_layer_t *L, const lv_area_t &a, int W, int H)
@@ -355,12 +366,12 @@ void draw_solid(lv_layer_t *L, const lv_area_t &a, int W, int H)
     constexpr int COL = 2;
     meter_bar(L, a.x1, a.y1 + H, W, H, H);
     const auto at = [](const float *v, float p) {  // smoothstep between the two nearest band centers
-        const int i = std::clamp(int(std::floor(p)), 0, 15), j = std::min(i + 1, 15);
+        const int i = std::clamp(int(std::floor(p)), 0, BARS - 1), j = std::min(i + 1, BARS - 1);
         float f = std::clamp(p - float(i), 0.f, 1.f);
         f = f * f * (3 - 2 * f);
         return v[i] + (v[j] - v[i]) * f;
     };
-    const auto pos = [W](int x) { return (x + COL / 2.f) * 16 / W - 0.5f; };
+    const auto pos = [W](int x) { return (x + COL / 2.f) * BARS / W - 0.5f; };
     for (int x = 0; x < W; x += COL) fill(L, a.x1 + x, a.y1, std::min(COL, W - x), H - int(at(s_lvl, pos(x)) * (H - 2)), LCD);
     for (int y = H - 3; y > 0; y -= 3) fill(L, a.x1, a.y1 + y, W, 1, LCD);  // fine LED rows over the lit part
     for (int x = 0; x < W; x += COL)  // peaks last, so no row line hides them
@@ -561,7 +572,7 @@ void draw_spectrum(lv_event_t *e)
     lv_layer_t *L = lv_event_get_layer(e);
     const lv_area_t a = coords(e);
     const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
-    if (s_vis != VIS_VU && s_vis != VIS_SOLID && s_vis != VIS_NEEDLE)
+    if (s_vis != VIS_SPECTRUM && s_vis != VIS_VU && s_vis != VIS_SOLID && s_vis != VIS_NEEDLE)
         for (int y = H - 3; y > 0; y -= 6) fill(L, a.x1, a.y1 + y, W, 1, 0x14141F);
     if (s_vis == VIS_SPECTRUM) draw_bars(L, a, W, H);
     else if (s_vis == VIS_SOLID) draw_solid(L, a, W, H);
@@ -794,8 +805,15 @@ void init_fonts()
         dst = base;
         dst.fallback = &latin;
     };
-    with(font_ui, lv_font_montserrat_12, font_latin_12);
-    with(font_small, lv_font_montserrat_10, font_latin_10);
+    // Pixel labels, on the line metrics of the Montserrat they replaced (the layouts were made for it). Montserrat stays
+    // behind them for the LV_SYMBOL icons.
+    static lv_font_t symbols_12, symbols_10;
+    with(symbols_12, lv_font_montserrat_12, font_latin_12);
+    with(symbols_10, lv_font_montserrat_10, font_latin_10);
+    with(font_ui, font_pixel_12, symbols_12);
+    with(font_small, font_pixel_10, symbols_10);
+    font_ui.line_height = symbols_12.line_height, font_ui.base_line = symbols_12.base_line;
+    font_small.line_height = symbols_10.line_height, font_small.base_line = symbols_10.base_line;
     with(font_mono, lv_font_unscii_8, font_unscii_latin_8);  // pixel accents on the same grid (then font_latin_10)
     with(font_big, lv_font_unscii_16, font_unscii_latin_16);
     with(font_words, lv_font_montserrat_16, font_latin_16);
@@ -942,6 +960,60 @@ lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max)
     lv_obj_t *s = slider_base(parent, 10, h, min, max, draw_vslider);
     lv_obj_set_ext_click_area(s, 12);
     return s;
+}
+
+// Light steel keys with hard-edged dark shapes; sunken and green like the other buttons while pressed or lit.
+lv_obj_t *transport_button(lv_obj_t *parent, Control c, int w, int h)
+{
+    lv_obj_t *b = button(parent, nullptr, w, h);
+    lv_obj_set_style_bg_color(b, rgb(KEY_TOP), 0);
+    lv_obj_set_style_bg_grad_color(b, rgb(KEY_BOT), 0);
+    lv_obj_add_event_cb(b, [](lv_event_t *e) {  // after button()'s own bevel, so over it
+        lv_obj_t *o = lv_event_get_current_target_obj(e);
+        const lv_area_t a = coords(e);
+        lv_layer_t *L = lv_event_get_layer(e);
+        const int W = lv_area_get_width(&a), H = lv_area_get_height(&a);
+        const bool down = lv_obj_has_state(o, LV_STATE_PRESSED) || lv_obj_has_state(o, LV_STATE_CHECKED);
+        if (!down) {
+            fill(L, a.x1 + 1, a.y1 + 1, W - 2, 1, KEY_HI);
+            fill(L, a.x1 + 1, a.y1 + 1, 1, H - 2, KEY_HI);
+            fill(L, a.x1 + 1, a.y2 - 1, W - 2, 1, KEY_LO);
+            fill(L, a.x2 - 1, a.y1 + 1, 1, H - 2, KEY_LO);
+        }
+        const uint32_t col = down ? GREEN : KEY_INK;
+        const int s = H >= 30 ? 13 : 9, half = (s + 1) / 2, bar = s / 4;  // odd heights: the triangles end in one pixel
+        const int y = a.y1 + (H - s) / 2 + down;
+        const auto left = [&](int w) { return a.x1 + (W - w) / 2 + down; };
+        const auto triangle = [&](int x, bool right) {
+            for (int r = 0; r < s; r++) {
+                const int len = std::min(r, s - 1 - r) + 1;
+                fill(L, right ? x : x + half - len, y + r, len, 1, col);
+            }
+        };
+        switch (Control(uintptr_t(lv_event_get_user_data(e)))) {
+        case Control::Prev:
+            fill(L, left(bar + 1 + half), y, bar, s, col);
+            triangle(left(bar + 1 + half) + bar + 1, false);
+            break;
+        case Control::Next:
+            triangle(left(bar + 1 + half), true);
+            fill(L, left(bar + 1 + half) + half + 1, y, bar, s, col);
+            break;
+        case Control::Play: triangle(left(half), true); break;
+        case Control::Pause:
+            fill(L, left(3 * bar), y, bar, s, col);
+            fill(L, left(3 * bar) + 2 * bar, y, bar, s, col);
+            break;
+        case Control::Stop: fill(L, left(s - 2), y + 1, s - 2, s - 2, col); break;
+        case Control::Eject:
+            for (int r = 0; r < half; r++) fill(L, left(s) + half - 1 - r, y + r, 2 * r + 1, 1, col);
+            fill(L, left(s), y + half + 1, s, bar, col);
+            break;
+        }
+    }, LV_EVENT_DRAW_POST, reinterpret_cast<void *>(uintptr_t(c)));
+    lv_obj_add_event_cb(b, [](lv_event_t *e) { player_control(Control(uintptr_t(lv_event_get_user_data(e)))); }, LV_EVENT_CLICKED,
+                        reinterpret_cast<void *>(uintptr_t(c)));
+    return b;
 }
 
 lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h)

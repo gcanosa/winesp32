@@ -71,7 +71,7 @@ inline constexpr int HLS_STALE_MS = 30000;              // live HLS: this long (
 inline constexpr int HLS_LIVE_START_TARGETS = 3;       // live HLS starts this many target durations (by #EXTINF) behind the newest (RFC 8216 6.3.3)
 inline constexpr int SAVER_BUFFER_FULL_MS = 30000;   // the Art / VU savers' buffer bar on a stream is full at this much audio
 inline constexpr int HLS_LIVE_PREBUFFER_MS = 12000;   // live HLS plays (and replays after an underrun) once this much is buffered
-inline constexpr int SPECTRUM_BANDS = 16;
+inline constexpr int SPECTRUM_BANDS = 19;
 inline constexpr int SCOPE_POINTS = 64;
 // Needle VU meters: the level (dBFS of RMS x sqrt 2, a sine peak) that reads 0 VU. Raise it if loud stations pin the
 // needles in the red, lower it if quiet ones barely move them.

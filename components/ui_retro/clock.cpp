@@ -218,14 +218,14 @@ void build_card()
     if (s_title) lv_obj_delete(s_title);
     if (s_body) lv_obj_delete(s_body);
     s_title = titlebar(s_tile, "WINESP32 CLOCK", Page::Clock);
-    s_body = box(s_tile, 0, 24, 480, 296);
-    lv_obj_t *frame = panel(s_body, 5, 5, 470, 240, Bevel::Sunken, 2);
-    lv_obj_set_pos(clock_face(frame, 466, 236), 2, 2);
+    s_body = box(s_tile, 0, 24, 480, MINI_Y - 24);
+    lv_obj_t *frame = panel(s_body, 5, 5, 470, 224, Bevel::Sunken, 2);
+    lv_obj_set_pos(clock_face(frame, 466, 220), 2, 2);
     lv_obj_t *bar = hbox(s_body, 4);
-    lv_obj_set_pos(bar, 5, 252);
-    s_skin_btn = button(bar, "", 92, 24, FONT_SMALL);
+    lv_obj_set_pos(bar, 5, 233);
+    s_skin_btn = button(bar, "", 92, 22, FONT_SMALL);
     lv_obj_add_event_cb(s_skin_btn, [](lv_event_t *) { clock_encoder(1, false, false); }, LV_EVENT_CLICKED, nullptr);
-    lv_obj_add_event_cb(button(bar, LV_SYMBOL_BELL " Alarms", 92, 24, FONT_SMALL), [](lv_event_t *) { nav(Page::Alarms); },
+    lv_obj_add_event_cb(button(bar, LV_SYMBOL_BELL " Alarms", 92, 22, FONT_SMALL), [](lv_event_t *) { nav(Page::Alarms); },
                         LV_EVENT_CLICKED, nullptr);
     s_next = pill(bar, "NEXT");
     s_timer_pill = pill(bar, "TIMER");
@@ -239,6 +239,7 @@ void clock_build(lv_obj_t *tile)
 {
     s_tile = tile;
     build_card();
+    mini_player(tile);
     lv_timer_create(engine_tick, 1000, nullptr);
 }
 

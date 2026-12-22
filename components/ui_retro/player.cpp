@@ -1,5 +1,6 @@
 // Main Player card (spec §4.3.1), coordinates from web/mockup.html.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -14,8 +15,8 @@
 namespace ui {
 namespace {
 
-lv_obj_t *s_glyph, *s_timer, *s_state, *s_output, *s_marquee, *s_station, *s_kbps, *s_khz, *s_mono, *s_stereo, *s_codec;
-lv_obj_t *s_vol, *s_vol_val, *s_bri, *s_bri_val, *s_play, *s_pause, *s_seek[2], *s_mode, *s_seekbar, *s_preview, *s_fav, *s_eq;
+lv_obj_t *s_glyph, *s_timer, *s_state, *s_output, *s_marquee, *s_station, *s_kbps, *s_khz, *s_mono, *s_stereo, *s_codec, *s_bal, *s_shuffle, *s_repeat;
+lv_obj_t *s_vol, *s_vol_val, *s_play, *s_pause, *s_seek[2], *s_speed, *s_seekbar, *s_preview, *s_fav, *s_eq;
 // Status letters down the left of the LCD, lit while true: Radio, Podcast, Favorite, Equalizer, eXternal I2S output.
 constexpr char CLUTTER[] = "RPFEX";
 lv_obj_t *s_clutter[sizeof CLUTTER - 1];
@@ -30,38 +31,23 @@ int preview_count()
     }
 }
 
-// SD music, one button that cycles: 0 list = in order then stop, 1 loop = repeat the folder, 2 loop 1 = repeat the track,
-// 3 shuffle = random rounds. 1-3 are lit. (The Web Console can also set shuffle with a one-time round.)
-int play_state(const settings::Settings &s) { return s.shuffle ? 3 : int(s.play_mode); }
-
-// The same button during a podcast: its speed.
-std::string speed_text(int percent)
-{
-    char buf[16];
-    snprintf(buf, sizeof buf, "%gx", percent / 100.0);
-    return buf;
-}
-
+// SHUFFLE and REPEAT, for SD music (dimmed for the rest): REPEAT cycles off, the folder, "REPEAT 1" the track. And the
+// podcasts' speed button. Setting a text redraws it, changed or not.
 void show_play_mode()
 {
-    if (media::now().mode == media::Mode::Podcast) {
-        lv_obj_t *l = lv_obj_get_child(s_mode, 0);
-        if (const std::string t = speed_text(conf().podcast_speed); t != lv_label_get_text(l)) {
-            lv_label_set_text(l, t.c_str());
-            lv_obj_set_style_text_font(l, FONT_SMALL, 0);
-        }
-        lv_obj_set_state(s_mode, LV_STATE_CHECKED, conf().podcast_speed != 100);
-        return lv_obj_set_state(s_mode, LV_STATE_DISABLED, false);
-    }
-    static const char *const SYMBOL[] = {LV_SYMBOL_LIST, LV_SYMBOL_LOOP, LV_SYMBOL_LOOP "1", LV_SYMBOL_SHUFFLE};
-    const int state = play_state(conf());
-    lv_obj_t *l = lv_obj_get_child(s_mode, 0);
-    if (strcmp(lv_label_get_text(l), SYMBOL[state]) != 0) {  // setting it redraws, changed or not
-        lv_label_set_text(l, SYMBOL[state]);
-        lv_obj_set_style_text_font(l, FONT_UI, 0);
-    }
-    lv_obj_set_state(s_mode, LV_STATE_CHECKED, state != 0);
-    lv_obj_set_state(s_mode, LV_STATE_DISABLED, media::now().mode != media::Mode::Music);
+    const settings::Settings &c = conf();
+    const media::Mode mode = media::now().mode;
+    lv_obj_set_state(s_shuffle, LV_STATE_CHECKED, c.shuffle);
+    lv_obj_set_state(s_repeat, LV_STATE_CHECKED, c.play_mode != settings::PlayMode::Once);
+    const char *repeat = c.play_mode == settings::PlayMode::Track ? "REPEAT 1" : "REPEAT";
+    if (lv_obj_t *l = lv_obj_get_child(s_repeat, 1); strcmp(lv_label_get_text(l), repeat) != 0) lv_label_set_text(l, repeat);
+    for (lv_obj_t *b : {s_shuffle, s_repeat}) lv_obj_set_state(b, LV_STATE_DISABLED, mode != media::Mode::Music);
+
+    char speed[16];
+    snprintf(speed, sizeof speed, "%gx", c.podcast_speed / 100.0);
+    if (lv_obj_t *l = lv_obj_get_child(s_speed, 0); strcmp(lv_label_get_text(l), speed) != 0) lv_label_set_text(l, speed);
+    lv_obj_set_state(s_speed, LV_STATE_CHECKED, mode == media::Mode::Podcast && c.podcast_speed != 100);
+    lv_obj_set_state(s_speed, LV_STATE_DISABLED, mode != media::Mode::Podcast);
 }
 
 int current_index()
@@ -132,12 +118,11 @@ void fill_preview()
     if (sel >= 0 && sel < int(lv_obj_get_child_count(s_preview))) lv_obj_scroll_to_view(lv_obj_get_child(s_preview, sel), LV_ANIM_ON);
 }
 
-void set_slider_row(lv_obj_t *s, lv_obj_t *val, int v)
+constexpr int BAL_STEP = 10;  // coarse: a short slider, and its middle is easy to hit (CFG > Audio goes in steps of 5)
+
+void set_slider(lv_obj_t *s, int v)
 {
     if (!lv_obj_has_state(s, LV_STATE_PRESSED) && lv_slider_get_value(s) != v) lv_slider_set_value(s, v, LV_ANIM_OFF);
-    char buf[8];
-    snprintf(buf, sizeof buf, "%d", v);
-    if (strcmp(lv_label_get_text(val), buf) != 0) lv_label_set_text(val, buf);
 }
 
 void set_text(lv_obj_t *l, const char *text)
@@ -167,6 +152,20 @@ std::string no_marks(std::string s)
 {
     std::erase(s, '#');
     return s;
+}
+
+// What the title line says: "3. Station - song", the file or the episode, and an error after it.
+std::string title_text(const audio::Status &st, const media::Now &n)
+{
+    using S = audio::State;
+    const bool radio = n.mode == media::Mode::Radio;
+    // a card track: its ID3 "Artist - Title" when it has one, else the file name
+    std::string text = radio ? (n.station >= 0 ? std::to_string(n.station + 1) + ". " : "") + n.title
+                       : n.mode == media::Mode::Music && !st.title.empty() ? st.title : n.title;
+    if (st.state == S::Error) text += " - ERROR: " + st.error;
+    else if (st.state == S::Reconnecting && !st.error.empty()) text += " - " + st.error;
+    else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
+    return text;
 }
 
 void refresh(lv_timer_t *)
@@ -199,13 +198,7 @@ void refresh(lv_timer_t *)
     media::Now n = media::now();
     if (st.url.empty()) n = {}, n.mode = media::Mode::Music;
     const bool radio = n.mode == media::Mode::Radio;
-    // a card track: its ID3 "Artist - Title" when it has one, else the file name
-    std::string text = radio ? (n.station >= 0 ? std::to_string(n.station + 1) + ". " : "") + n.title
-                       : n.mode == media::Mode::Music && !st.title.empty() ? st.title : n.title;
-    if (st.state == S::Error) text += " - ERROR: " + st.error;
-    else if (st.state == S::Reconnecting && !st.error.empty()) text += " - " + st.error;
-    else if (radio) text += " - " + (st.title.empty() ? n.subtitle : st.title);
-    set_text(s_marquee, text.c_str());
+    set_text(s_marquee, title_text(st, n).c_str());
     scroll_speed(s_marquee);  // after the text: the lap time follows its width (and the setting)
     const std::string sub = no_marks(n.subtitle);
     if (radio) snprintf(buf, sizeof buf, "#FFB000 %s# %s", sub.c_str(), no_marks(st.station.empty() ? n.title : st.station).c_str());
@@ -228,8 +221,11 @@ void refresh(lv_timer_t *)
     set_lit(s_stereo, st.channels > 1 && !mono, BEV_HI);
     set_text(s_codec, *st.codec ? st.codec : "---");
 
-    set_slider_row(s_vol, s_vol_val, audio::volume());
-    set_slider_row(s_bri, s_bri_val, bsp::brightness());
+    set_slider(s_vol, audio::volume());
+    snprintf(buf, sizeof buf, "%d", audio::volume());
+    set_text(s_vol_val, buf);
+    set_slider(s_bal, int(std::lround(conf.balance / float(BAL_STEP))));
+    lv_obj_set_state(s_bal, LV_STATE_DISABLED, conf.audio_output != app::AudioOutput::ExternalI2S);  // the onboard speaker is mono
     lv_obj_set_state(s_play, LV_STATE_CHECKED, active);
     lv_obj_set_state(s_pause, LV_STATE_CHECKED, st.state == S::Paused);
     for (lv_obj_t *b : s_seek) lv_obj_set_state(b, LV_STATE_DISABLED, !st.seekable);
@@ -250,27 +246,6 @@ void refresh(lv_timer_t *)
     }
 }
 
-lv_obj_t *transport(lv_obj_t *parent, int x, const char *symbol, int w, lv_event_cb_t cb)
-{
-    lv_obj_t *b = button(parent, symbol, w, 32);
-    lv_obj_set_pos(b, x, 6);
-    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, nullptr);
-    return b;
-}
-
-lv_obj_t *slider_row(lv_obj_t *parent, int y, const char *name, int min, int max, lv_obj_t **value, lv_event_cb_t cb,
-                     int w, Track track)
-{
-    lv_obj_set_pos(label(parent, name, LABEL, FONT_SMALL), 5, y + 2);
-    lv_obj_t *s = slider(parent, w, min, max, track);
-    lv_obj_set_pos(s, 32, y + 4);
-    lv_obj_add_event_cb(s, cb, LV_EVENT_VALUE_CHANGED, nullptr);
-    lv_obj_t *p = lv_obj_get_parent(*value = pill(parent, nullptr));
-    lv_obj_set_pos(p, 32 + w + 8, y);
-    lv_obj_set_width(p, 36);
-    return s;
-}
-
 }  // namespace
 
 std::string time_text(uint32_t ms) { return clock(ms); }
@@ -289,7 +264,40 @@ void player_control(Control c)
         break;
     case Control::Stop: media::stop(); break;
     case Control::Next: s_selected = -1, media::next(); break;
+    case Control::Eject:
+        if (media::now().mode == media::Mode::Music) return pl_show_music();
+        nav(media::now().mode == media::Mode::Radio ? Page::PL : Page::POD);
+        break;
     }
+}
+
+// The Player folded into a strip, for the other cards; a tap on the title opens it.
+lv_obj_t *mini_player(lv_obj_t *tile)
+{
+    lv_obj_t *strip = panel(tile, 5, MINI_Y, 470, 29, Bevel::Raised);
+    lv_obj_t *time = label(panel(strip, 3, 3, 62, 23, Bevel::Sunken), "", GREEN, FONT_MONO);
+    lv_obj_center(time);
+    lv_obj_t *lcd = panel(strip, 68, 3, 267, 23, Bevel::Sunken);
+    lv_obj_set_clickable(lcd, true);
+    lv_obj_add_event_cb(lcd, [](lv_event_t *) { nav(Page::Player); }, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t *title = label(lcd, "", GREEN, FONT_UI);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    lv_obj_set_width(title, 257);
+    lv_obj_set_pos(title, 5, 4);
+    for (int i = 0; i < 5; i++) lv_obj_set_pos(transport_button(strip, Control(i), 25, 23), 338 + i * 26, 3);
+    lv_obj_set_user_data(strip, title);
+    lv_timer_create([](lv_timer_t *t) {  // the cards live as long as the UI: never deleted
+        lv_obj_t *time = static_cast<lv_obj_t *>(lv_timer_get_user_data(t));
+        if (screen_blank() || !lv_obj_is_visible(time)) return;
+        lv_obj_t *title = static_cast<lv_obj_t *>(lv_obj_get_user_data(lv_obj_get_parent(lv_obj_get_parent(time))));
+        const audio::Status st = audio::status();
+        const bool none = st.url.empty() || st.url == "mem:";
+        const bool on = !none && st.state != audio::State::Stopped && st.state != audio::State::Error;
+        set_text(time, on ? clock(st.position_ms).c_str() : "--:--");
+        set_text(title, none ? "WINESP32" : title_text(st, media::now()).c_str());
+        scroll_speed(title);
+    }, 250, time);
+    return strip;
 }
 
 void player_build(lv_obj_t *tile)
@@ -328,7 +336,7 @@ void player_build(lv_obj_t *tile)
     }
     spectrum(lcd, 18, 43, 182, 84);
 
-    // Right info box: marquee, station line, readouts, volume, brightness with the EQ / PL switches.
+    // Right info box: marquee, station line, readouts, volume and balance, the SHUFFLE / REPEAT / EQ / PL switches.
     lv_obj_t *info = panel(tile, 221, 29, 254, 135, Bevel::Raised);
     lv_obj_t *marq = panel(info, 5, 5, 244, 22, Bevel::Sunken);
     s_marquee = label(marq, "", GREEN, FONT_BIG);
@@ -355,24 +363,38 @@ void player_build(lv_obj_t *tile)
     s_stereo = label(row, "STEREO", BEV_HI, FONT_SMALL);
     s_codec = label(info, "---", AMBER, FONT_MONO);  // from the right edge: at the end of the row it ran out of the box
     lv_obj_align(s_codec, LV_ALIGN_TOP_RIGHT, -6, 55);
-    s_vol = slider_row(info, 78, "VOL", 0, app::MAX_VOLUME, &s_vol_val, [](lv_event_t *e) {
-        audio::set_volume(lv_slider_get_value(lv_event_get_target_obj(e)));
-    }, 168, Track::Level);
-    s_bri = slider_row(info, 104, "BRI", 5, 100, &s_bri_val, [](lv_event_t *e) {
-        const int v = lv_slider_get_value(lv_event_get_target_obj(e));
-        bsp::set_brightness(v);
-        settings::update([v](settings::Settings &s) { s.brightness = v; });
-    }, 84, Track::Green);
-    s_eq = led_button(info, "EQ", 38, 18);
-    lv_obj_set_pos(s_eq, 166, 103);
+    lv_obj_set_pos(label(info, "VOL", LABEL, FONT_SMALL), 5, 80);
+    s_vol = slider(info, 92, 0, app::MAX_VOLUME, Track::Level);
+    lv_obj_set_pos(s_vol, 26, 82);
+    lv_obj_add_event_cb(s_vol, [](lv_event_t *e) { audio::set_volume(lv_slider_get_value(lv_event_get_target_obj(e))); }, LV_EVENT_VALUE_CHANGED, nullptr);
+    s_vol_val = pill(info, nullptr);
+    lv_obj_set_pos(lv_obj_get_parent(s_vol_val), 123, 78);
+    lv_obj_set_width(lv_obj_get_parent(s_vol_val), 32);
+    lv_obj_set_pos(label(info, "BAL", LABEL, FONT_SMALL), 161, 80);
+    s_bal = slider(info, 66, -100 / BAL_STEP, 100 / BAL_STEP, Track::Balance);
+    lv_obj_set_pos(s_bal, 182, 82);
+    lv_obj_add_event_cb(s_bal, [](lv_event_t *e) { audio::set_balance(lv_slider_get_value(lv_event_get_target_obj(e)) * BAL_STEP); }, LV_EVENT_VALUE_CHANGED, nullptr);
+    s_shuffle = led_button(info, "SHUFFLE", 62, 20);  // the classic words, untranslated
+    lv_obj_set_pos(s_shuffle, 5, 106);
+    lv_obj_add_event_cb(s_shuffle, [](lv_event_t *) {
+        settings::update([](settings::Settings &s) { s.shuffle = !s.shuffle; });
+    }, LV_EVENT_CLICKED, nullptr);
+    s_repeat = led_button(info, "REPEAT", 64, 20);
+    lv_obj_set_pos(s_repeat, 70, 106);
+    lv_obj_add_event_cb(s_repeat, [](lv_event_t *) {
+        settings::update([](settings::Settings &s) { s.play_mode = settings::PlayMode((int(s.play_mode) + 1) % 3); });
+        show_play_mode();
+    }, LV_EVENT_CLICKED, nullptr);
+    s_eq = led_button(info, "EQ", 40, 20);
+    lv_obj_set_pos(s_eq, 165, 106);
     lv_obj_add_event_cb(s_eq, [](lv_event_t *e) {
         settings::Eq eq = audio::eq();
         eq.on = lv_obj_has_state(lv_event_get_target_obj(e), LV_STATE_CHECKED);
         audio::set_eq(eq);
     }, LV_EVENT_VALUE_CHANGED, nullptr);
-    lv_obj_t *pl = led_button(info, "PL", 38, 18);
+    lv_obj_t *pl = led_button(info, "PL", 40, 20);
     lv_obj_set_checkable(pl, false);
-    lv_obj_set_pos(pl, 208, 103);
+    lv_obj_set_pos(pl, 208, 106);
     lv_obj_add_event_cb(pl, [](lv_event_t *) { nav(Page::PL); }, LV_EVENT_CLICKED, nullptr);
 
     // Seek bar: podcast position, gold knob; empty for radio.
@@ -386,36 +408,28 @@ void player_build(lv_obj_t *tile)
 
     // Transport bar: square steel buttons, eject (opens the station list or the podcasts), favorite, logo (About).
     lv_obj_t *bar = panel(tile, 0, 187, 480, 44, Bevel::Raised);
-    transport(bar, 6, LV_SYMBOL_PREV, 36, [](lv_event_t *) { player_control(Control::Prev); });
-    s_play = transport(bar, 44, LV_SYMBOL_PLAY, 36, [](lv_event_t *) { player_control(Control::Play); });
-    s_pause = transport(bar, 82, LV_SYMBOL_PAUSE, 36, [](lv_event_t *) { player_control(Control::Pause); });
-    transport(bar, 120, LV_SYMBOL_STOP, 36, [](lv_event_t *) { player_control(Control::Stop); });
-    transport(bar, 158, LV_SYMBOL_NEXT, 36, [](lv_event_t *) { player_control(Control::Next); });
-    transport(bar, 202, LV_SYMBOL_EJECT, 36, [](lv_event_t *) {
-        const media::Mode m = media::now().mode;
-        if (m == media::Mode::Music) return pl_show_music();
-        nav(m == media::Mode::Radio ? Page::PL : Page::POD);
-    });
-    s_mode = transport(bar, 242, LV_SYMBOL_LIST, 34, [](lv_event_t *) {  // SD music: order / repeat folder / repeat track / shuffle
-        if (media::now().mode == media::Mode::Podcast) {
-            const auto *end = std::end(app::PODCAST_SPEEDS), *at = std::find(std::begin(app::PODCAST_SPEEDS), end, conf().podcast_speed);
-            media::set_podcast_speed(at == end || at + 1 == end ? app::PODCAST_SPEEDS[0] : at[1]);
-            return show_play_mode();
-        }
-        settings::update([](settings::Settings &s) {
-            const int next = (play_state(s) + 1) % 4;
-            s.shuffle = next == 3;
-            s.play_mode = next == 3 ? settings::PlayMode::Folder : settings::PlayMode(next);
-        });
+    const auto place = [](lv_obj_t *b, int x) { lv_obj_set_pos(b, x, 6); return b; };
+    place(transport_button(bar, Control::Prev, 36, 32), 6);
+    s_play = place(transport_button(bar, Control::Play, 36, 32), 44);
+    s_pause = place(transport_button(bar, Control::Pause, 36, 32), 82);
+    place(transport_button(bar, Control::Stop, 36, 32), 120);
+    place(transport_button(bar, Control::Next, 36, 32), 158);
+    place(transport_button(bar, Control::Eject, 36, 32), 202);
+    s_speed = place(button(bar, "1x", 34, 32, FONT_SMALL), 242);  // podcasts
+    lv_obj_add_event_cb(s_speed, [](lv_event_t *) {
+        const auto *end = std::end(app::PODCAST_SPEEDS), *at = std::find(std::begin(app::PODCAST_SPEEDS), end, conf().podcast_speed);
+        media::set_podcast_speed(at == end || at + 1 == end ? app::PODCAST_SPEEDS[0] : at[1]);
         show_play_mode();
-    });
-    s_seek[0] = transport(bar, 280, "<<15", 32, [](lv_event_t *) {
+    }, LV_EVENT_CLICKED, nullptr);
+    s_seek[0] = place(button(bar, "<<15", 32, 32, FONT_SMALL), 280);
+    lv_obj_add_event_cb(s_seek[0], [](lv_event_t *) {
         const audio::Status st = audio::status();
         audio::seek(st.position_ms > uint32_t(app::PODCAST_SEEK_SHORT_S) * 1000 ? st.position_ms - app::PODCAST_SEEK_SHORT_S * 1000 : 0);
-    });
-    s_seek[1] = transport(bar, 316, "30>>", 32, [](lv_event_t *) {
+    }, LV_EVENT_CLICKED, nullptr);
+    s_seek[1] = place(button(bar, "30>>", 32, 32, FONT_SMALL), 316);
+    lv_obj_add_event_cb(s_seek[1], [](lv_event_t *) {
         audio::seek(audio::status().position_ms + app::PODCAST_SEEK_LONG_S * 1000);
-    });
+    }, LV_EVENT_CLICKED, nullptr);
     s_fav = led_button(bar, nullptr, 38, 24);  // LED on the left, a heart instead of the FAV label
     icon(s_fav, ICON_HEART);
     lv_obj_set_pos(s_fav, 352, 10);

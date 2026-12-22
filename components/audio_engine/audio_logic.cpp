@@ -824,7 +824,7 @@ void analyze(const int16_t *pcm, size_t frames, int channels, int sample_rate, u
             s2 = s1;
             s1 = s0;
         }
-        // double: near coeff = 2 (lowest bands) the three terms almost cancel. 16 per call, cheap enough.
+        // double: near coeff = 2 (lowest bands) the three terms almost cancel. 19 per call, cheap enough.
         const double power = std::max(0.0, double(s1) * s1 + double(s2) * s2 - double(coeff) * s1 * s2);
         // A full-scale sine through a Hann window peaks at amplitude N/4.
         bands[b] = to_level(std::sqrt(power) / (SPECTRUM_WINDOW / 4.0) / 32768.0);

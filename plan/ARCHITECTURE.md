@@ -8,7 +8,7 @@ Board: ES3C40P (ESP32-S3-N16R8: 16 MB flash, 8 MB octal PSRAM). Pins in `include
 [stream task, core 0]                         [audio task, core 1]
 esp_http_client (HTTP/HTTPS, redirects, ICY) ─▶ PSRAM ring buffer ─▶ esp_audio_codec (MP3/AAC) ─▶ volume/downmix ─▶ i2s_channel_write
                      │                          512 KB default        decode buffers in internal RAM          │
-                     └─ ICY metadata ─▶ player state (mutex) ◀─ spectrum (16 bands) ───────────────────────────┘
+                     └─ ICY metadata ─▶ player state (mutex) ◀─ spectrum (19 bands) ───────────────────────────┘
                                                      │
                                          read by LVGL timer + web status
 ```

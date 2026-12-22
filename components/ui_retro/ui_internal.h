@@ -24,11 +24,12 @@ inline constexpr uint32_t CHASSIS = 0x29293D, CHASSIS_DK = 0x1E1E2E, LCD = 0x0A0
 // Window chrome (same as web/retro.css): black-edged steel buttons and knobs, gold title-bar ridges, LEDs.
 inline constexpr uint32_t EDGE = 0x06060A, BTN_HI = 0x7A7AA0, BTN_TOP = 0x4A4A66, BTN_BOT = 0x2A2A40, BTN_LO = 0x191926,
                           BTN_ON_BOT = 0x262638, TITLE_TOP = 0x34344E, GRIP_HI = 0xCFB573, GRIP_LO = 0x4D3B13,
+                          KEY_HI = 0xF2F4FA, KEY_TOP = 0xC2C8D6, KEY_BOT = 0x868CA2, KEY_LO = 0x565C72, KEY_INK = 0x20202E,  // transport keys
                           LED_OFF = 0x0E3018;
 inline lv_color_t rgb(uint32_t hex) { return lv_color_hex(hex); }
 
-// Fonts: Montserrat for labels and buttons, Unscii (a pixel font) for green LCD readouts. Each is a copy of the LVGL
-// built-in with a `fallback` font for accented letters and typographic punctuation (fonts/font_latin_*.c; the pixel
+// Fonts, all but the lyrics ones pixel fonts: Fusion Pixel 12 / 10 px for labels and buttons (LV_SYMBOL icons from
+// Montserrat behind it), Unscii for green LCD readouts. Each is a copy of the font with a `fallback` font for accented letters and typographic punctuation (fonts/font_latin_*.c; the pixel
 // readouts get font_unscii_latin_*.c, drawn on the same grid), so headlines and stream titles in any Latin-script
 // language render. init_fonts() fills them; call it before building any screen.
 extern lv_font_t font_ui, font_small, font_mono, font_big, font_words, font_line;  // the last two: lyrics, 16 and 24 px
@@ -122,8 +123,11 @@ lv_obj_t *main_screen();
 
 // ---------------------------------------------------------------------------------------------- screens
 void player_build(lv_obj_t *tile);
-enum class Control { Prev, Play, Pause, Stop, Next };
+enum class Control { Prev, Play, Pause, Stop, Next, Eject };  // Eject: the list what plays came from
 void player_control(Control c);  // the Player's transport buttons (also the playlist's mini ones)
+lv_obj_t *transport_button(lv_obj_t *parent, Control c, int w, int h);  // steel key with its pixel shape, wired to player_control()
+constexpr int MINI_Y = 286;      // the mini player's strip, to the bottom of the screen
+lv_obj_t *mini_player(lv_obj_t *tile);  // time, title and transport under the Weather, News and Clock cards
 std::string time_text(uint32_t ms);  // "m:ss", "h:mm:ss"
 void player_encoder(int steps, bool click, bool long_press);
 void weather_build(lv_obj_t *tile);

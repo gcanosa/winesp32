@@ -113,9 +113,12 @@ constexpr const char SONGS_VIEW[] = "songs:";  // what the radio played (media::
 constexpr const char PLAYLISTS_VIEW[] = "playlists:", PLAYLIST_VIEW[] = "playlist:";
 int s_open_list;  // the playlist PLAYLIST_VIEW shows
 
+// The playlist's rows are packed tight, 13 in view, like the classic one.
+lv_obj_t *pl_row(int number, const char *name, const char *meta, bool current) { return list_row(s_pl_list, number, name, meta, current, 17); }
+
 lv_obj_t *back_row(const std::string &text, std::function<void()> go)
 {
-    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + text).c_str(), "", false);
+    lv_obj_t *r = pl_row(0, (LV_SYMBOL_LEFT "  " + text).c_str(), "", false);
     lv_obj_set_style_text_color(r, rgb(AMBER), 0);
     auto *fn = new std::function<void()>(std::move(go));  // ponytail: one per rebuild, freed with the row
     lv_obj_add_event_cb(r, [](lv_event_t *e) { later(*static_cast<std::function<void()> *>(lv_event_get_user_data(e))); }, LV_EVENT_CLICKED, fn);
@@ -145,7 +148,7 @@ int queue_fill(lv_obj_t *&focus)
     if (!q.empty()) label(s_pl_list, "  Tap: play from here. Long press: remove.", LABEL, FONT_SMALL);
     for (int i = 0; i < int(q.size()); i++) {
         const std::string where = parent_name(q[i]);
-        lv_obj_t *r = list_row(s_pl_list, i + 1, media::display_name(q[i], false).c_str(), where.c_str(), q[i] == playing);
+        lv_obj_t *r = pl_row(i + 1, media::display_name(q[i], false).c_str(), where.c_str(), q[i] == playing);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
             media::play_queue(i);
@@ -159,13 +162,13 @@ int queue_fill(lv_obj_t *&focus)
     }
     if (q.empty()) label(s_pl_list, "  Long press a file in the Music list to queue it.", LABEL, FONT_SMALL);
     else {
-        lv_obj_t *keep = list_row(s_pl_list, 0, tr("Save as playlist").c_str(), "", false);
+        lv_obj_t *keep = pl_row(0, tr("Save as playlist").c_str(), "", false);
         lv_obj_set_style_text_color(keep, rgb(AMBER), 0);
         lv_obj_add_event_cb(keep, [](lv_event_t *) {
             const int made = media::playlist_from_queue();
             later([made] { music_open(made < 0 ? QUEUE_VIEW : PLAYLISTS_VIEW); });
         }, LV_EVENT_CLICKED, nullptr);
-        lv_obj_t *c = list_row(s_pl_list, 0, tr("Clear queue").c_str(), "", false);
+        lv_obj_t *c = pl_row(0, tr("Clear queue").c_str(), "", false);
         lv_obj_set_style_text_color(c, rgb(AMBER), 0);
         lv_obj_add_event_cb(c, [](lv_event_t *) {
             ask("Clear the queue?", "", "Clear", "Cancel", [] {
@@ -188,7 +191,7 @@ int playlists_fill(lv_obj_t *&focus)
     if (!all.empty()) label(s_pl_list, "  Tap: open. Long press: delete.", LABEL, FONT_SMALL);
     for (int i = 0; i < int(all.size()); i++) {
         const bool playing = now.mode == media::Mode::Music && now.subtitle == all[i].name;
-        lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + all[i].name).c_str(), std::to_string(all[i].items.size()).c_str(), playing);
+        lv_obj_t *r = pl_row(0, (LV_SYMBOL_LIST "  " + all[i].name).c_str(), std::to_string(all[i].items.size()).c_str(), playing);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
             later([i] { music_open(PLAYLIST_VIEW + std::to_string(i)); });
@@ -221,7 +224,7 @@ int playlist_fill(lv_obj_t *&focus, int index)
     for (int i = 0; i < int(list.items.size()); i++) {
         const media::PlaylistItem &it = list.items[i];
         const bool stream = is_stream(it.url);
-        lv_obj_t *r = list_row(s_pl_list, i + 1, stream ? it.name.c_str() : media::display_name(it.url, false).c_str(),
+        lv_obj_t *r = pl_row(i + 1, stream ? it.name.c_str() : media::display_name(it.url, false).c_str(),
                                stream ? "STREAM" : parent_name(it.url).c_str(), i == playing);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             media::play_playlist(s_open_list, int(uintptr_t(lv_event_get_user_data(e))));
@@ -256,7 +259,7 @@ int songs_fill(lv_obj_t *&focus)
         std::string from(s.station.substr(0, 18));  // the column is short: cut at a character
         while (from.size() < s.station.size() && !from.empty() && (uint8_t(s.station[from.size()]) & 0xC0) == 0x80) from.pop_back();
         snprintf(text, sizeof text, " %02d:%02d", t.tm_hour, t.tm_min);
-        lv_obj_t *r = list_row(s_pl_list, 0, std::string(s.song).c_str(), ((s.kept ? std::string(MONO_HEART) + " " : "") + from + text).c_str(), false);
+        lv_obj_t *r = pl_row(0, std::string(s.song).c_str(), ((s.kept ? std::string(MONO_HEART) + " " : "") + from + text).c_str(), false);
         if (s.kept) lv_obj_set_style_text_color(r, rgb(AMBER), 0);
         auto *id = new media::HeardSong{s.at, s.kept, {}, {}};
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
@@ -276,7 +279,7 @@ int songs_fill(lv_obj_t *&focus)
 
 lv_obj_t *songs_row()
 {
-    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_AUDIO "  " + tr("Songs heard")).c_str(), "", false);
+    lv_obj_t *r = pl_row(0, (LV_SYMBOL_AUDIO "  " + tr("Songs heard")).c_str(), "", false);
     lv_obj_set_style_text_color(r, rgb(AMBER), 0);
     lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(SONGS_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
     return r;
@@ -284,7 +287,7 @@ lv_obj_t *songs_row()
 
 lv_obj_t *playlists_row()
 {
-    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Playlists")).c_str(), std::to_string(media::playlists().size()).c_str(), false);
+    lv_obj_t *r = pl_row(0, (LV_SYMBOL_LIST "  " + tr("Playlists")).c_str(), std::to_string(media::playlists().size()).c_str(), false);
     lv_obj_set_style_text_color(r, rgb(AMBER), 0);
     lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(PLAYLISTS_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
     return r;
@@ -311,7 +314,7 @@ int music_fill(lv_obj_t *&focus)
         playlists_row();
         songs_row();
         if (const size_t queued = media::queue().size()) {
-            lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
+            lv_obj_t *r = pl_row(0, (LV_SYMBOL_LIST "  " + tr("Queue")).c_str(), std::to_string(queued).c_str(), false);
             lv_obj_set_style_text_color(r, rgb(AMBER), 0);
             lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { music_open(QUEUE_VIEW); }); }, LV_EVENT_CLICKED, nullptr);
         }
@@ -324,8 +327,8 @@ int music_fill(lv_obj_t *&focus)
     for (int i = 0; i < int(s_music.size()); i++) {
         const media::DirEntry &e = s_music[i];
         const bool current = !e.folder && e.name == playing;
-        lv_obj_t *r = e.folder ? list_row(s_pl_list, 0, (LV_SYMBOL_DIRECTORY "  " + media::display_name(e.name, true)).c_str(), "", false)
-                               : list_row(s_pl_list, ++number, media::display_name(e.name, false).c_str(),
+        lv_obj_t *r = e.folder ? pl_row(0, (LV_SYMBOL_DIRECTORY "  " + media::display_name(e.name, true)).c_str(), "", false)
+                               : pl_row(++number, media::display_name(e.name, false).c_str(),
                                           ((media::queued(s_music_dir, e.name) ? "+ " : "") + upper(e.name.substr(e.name.rfind('.') + 1))).c_str(), current);
         lv_obj_add_event_cb(r, [](lv_event_t *ev) {
             const int i = int(uintptr_t(lv_event_get_user_data(ev)));
@@ -438,7 +441,7 @@ lv_obj_t *button_grid(lv_obj_t *parent)
 
 lv_obj_t *back_row(const std::string &text)
 {
-    lv_obj_t *r = list_row(s_pl_list, 0, (LV_SYMBOL_LEFT "  " + tr(text)).c_str(), "", false);
+    lv_obj_t *r = pl_row(0, (LV_SYMBOL_LEFT "  " + tr(text)).c_str(), "", false);
     lv_obj_set_style_text_color(r, rgb(AMBER), 0);
     lv_obj_add_event_cb(r, [](lv_event_t *) { later([] { browse_show(BView::Home); }); }, LV_EVENT_CLICKED, nullptr);
     return r;
@@ -524,7 +527,7 @@ int browse_countries(lv_obj_t *&focus)
         const std::string name = any ? tr("Anywhere") : local_name(s_countries[i]) + (s_countries[i].code == home ? "  " + tr("(home)") : "");
         const std::string meta = any ? tr("all countries") : std::to_string(s_countries[i].stations);
         const bool current = any ? s_country.empty() : s_countries[i].code == s_country;
-        lv_obj_t *r = list_row(s_pl_list, 0, name.c_str(), meta.c_str(), current);
+        lv_obj_t *r = pl_row(0, name.c_str(), meta.c_str(), current);
         if (current) focus = r;
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(intptr_t(lv_event_get_user_data(e)));
@@ -555,7 +558,7 @@ int browse_results(lv_obj_t *&focus)
         std::string meta = st.genre;
         for (const std::string &part : {st.country, st.quality})
             if (!part.empty()) meta += (meta.empty() ? "" : " - ") + part;
-        lv_obj_t *r = list_row(s_pl_list, ++row, st.name.c_str(), meta.c_str(), false);
+        lv_obj_t *r = pl_row(++row, st.name.c_str(), meta.c_str(), false);
         lv_obj_add_event_cb(r, [](lv_event_t *e) {
             const int i = int(uintptr_t(lv_event_get_user_data(e)));
             if (i < int(s_found.size())) {  // pick = try it: on trial until FAV keeps it
@@ -766,7 +769,7 @@ void pl_fill(int tab)
     } else if (s_pl_tab == PODCASTS) {
         const std::vector<media::Podcast> pods = media::subscriptions();
         for (int i = 0; i < int(pods.size()); i++, count++) {
-            lv_obj_t *r = list_row(s_pl_list, i + 1, pods[i].title.c_str(), pods[i].author.c_str(),
+            lv_obj_t *r = pl_row(i + 1, pods[i].title.c_str(), pods[i].author.c_str(),
                                    now.mode == media::Mode::Podcast && now.podcast.feed_url == pods[i].feed_url);
             lv_obj_add_event_cb(r, [](lv_event_t *e) {
                 const int i = int(uintptr_t(lv_event_get_user_data(e)));
@@ -779,7 +782,7 @@ void pl_fill(int tab)
         for (int i = 0; i < int(list.size()); i++) {
             if (s_pl_tab == FAVORITES && !list[i].favorite) continue;
             const bool current = now.mode == media::Mode::Radio && now.station == i;
-            lv_obj_t *r = list_row(s_pl_list, i + 1, list[i].name.c_str(), list[i].genre.c_str(), current);
+            lv_obj_t *r = pl_row(i + 1, list[i].name.c_str(), list[i].genre.c_str(), current);
             if (media::station_offline(list[i].url)) lv_obj_set_style_text_color(r, rgb(RED), 0);  // failed to start
             lv_obj_add_event_cb(r, [](lv_event_t *e) {  // short: a long press asks to remove instead
                 media::play_station(int(uintptr_t(lv_event_get_user_data(e))));
@@ -1028,11 +1031,7 @@ lv_obj_t *pl_open()
     lv_obj_center(time);
     lv_obj_t *mini = hbox(scr, 2);
     lv_obj_set_pos(mini, 275, 290);
-    static const char *const SYMBOLS[] = {LV_SYMBOL_PREV, LV_SYMBOL_PLAY, LV_SYMBOL_PAUSE, LV_SYMBOL_STOP, LV_SYMBOL_NEXT};
-    for (int i = 0; i < 5; i++)
-        lv_obj_add_event_cb(button(mini, SYMBOLS[i], 22, 20, FONT_SMALL), [](lv_event_t *e) {
-            player_control(Control(uintptr_t(lv_event_get_user_data(e))));
-        }, LV_EVENT_CLICKED, reinterpret_cast<void *>(uintptr_t(i)));
+    for (int i = 0; i < 5; i++) transport_button(mini, Control(i), 22, 20);
     s_pl_count = corner_pill(scr, "ITEMS");
     lv_timer_t *tick = lv_timer_create([](lv_timer_t *t) {
         const audio::Status st = audio::status();

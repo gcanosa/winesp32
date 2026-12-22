@@ -2,6 +2,7 @@
 # Generates the fallback fonts for text beyond ASCII (accents, Latin Extended-A, typographic quotes, dashes, ellipsis,
 # euro). ui::init_fonts() attaches them to LVGL's built-in fonts as `fallback`, so ASCII and the LV_SYMBOL icons still
 # come from the built-ins. Needs node (npx); the output is committed, so normal builds don't.
+#   font_pixel_10/12: Fusion Pixel's Latin and Cyrillic (SIL OFL, fonts/fusion-pixel/), the UI's labels and buttons.
 #   font_latin_10/12/16/24: Montserrat-Medium (SIL OFL, fonts/OFL.txt), behind the Montserrat UI fonts
 #   font_unscii_latin_8/16: unscii-8 (public domain, viznut.fi/unscii), behind the Unscii readouts. Same source and
 #                           options LVGL used for lv_font_unscii_8/16 (16 is unscii-8 doubled), so the pixels match.
@@ -21,11 +22,12 @@ mkdir -p "$OUT"
 FPF_VER=2026.11.10
 CACHE=${TMPDIR:-/tmp}/winesp32_fonts
 CJK_FONT=$CACHE/fusion-pixel-12px-proportional-zh_hans.ttf.woff
-if [ ! -f "$CJK_FONT" ]; then
+for size in 10 12; do
+    [ -f "$CACHE/fusion-pixel-${size}px-proportional-latin.ttf.woff" ] && continue
     mkdir -p "$CACHE"
-    curl -sL -o "$CACHE/fpf.zip" "https://github.com/TakWolf/fusion-pixel-font/releases/download/$FPF_VER/fusion-pixel-font-12px-proportional-ttf.woff-v$FPF_VER.zip"
+    curl -sfL -o "$CACHE/fpf.zip" "https://github.com/TakWolf/fusion-pixel-font/releases/download/$FPF_VER/fusion-pixel-font-${size}px-proportional-ttf.woff-v$FPF_VER.zip"
     unzip -o -q "$CACHE/fpf.zip" -d "$CACHE"
-fi
+done
 CJK_CHARS=$(python3 -c '
 s = set()
 for enc, rows, cols in [("gb2312", (0xB0, 0xF7), (0xA1, 0xFE)), ("big5", (0xA4, 0xC6), (0x40, 0xFE)),
@@ -38,6 +40,11 @@ for lo, hi in [(0x21, 0x7E), (0x3000, 0x303F), (0x3040, 0x30FF), (0x3131, 0x318E
     s.update(map(chr, range(lo, hi + 1)))
 print("".join(sorted(c for c in s if len(c) == 1 and c.isprintable())), end="")')
 conv() { npx --yes lv_font_conv@1.5.3 --format lvgl --lv-include lvgl.h --no-compress "$@"; }
+# No euro sign or single guillemets in it, and the converter stops at a range with nothing in it.
+for size in 10 12; do
+    conv --font "$CACHE/fusion-pixel-${size}px-proportional-latin.ttf.woff" -r "0x20-0x7E,$(echo "$LATIN" | sed 's/,0x20AC//'),0x400-0x4FF" \
+        --size "$size" --bpp 1 --no-prefilter --lv-font-name "font_pixel_$size" -o "$OUT/font_pixel_$size.c"
+done
 for size in 10 12 16 24; do
     conv --font fonts/Montserrat-Medium.ttf -r "$LATIN,0x2039-0x203A,0x400-0x4FF" --size "$size" --bpp 4 \
         --lv-fallback font_cjk_12 --lv-font-name "font_latin_$size" -o "$OUT/font_latin_$size.c"

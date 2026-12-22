@@ -186,7 +186,7 @@ static void test_spectrum()
         if (lv.bands[b] > lv.bands[peak]) peak = b;
     const double f = 50.0 * std::pow(16000.0 / 50.0, double(peak) / (app::SPECTRUM_BANDS - 1));
     assert(f > 700 && f < 1400);                     // the 1 kHz band (mono mix is half amplitude)
-    assert(lv.bands[0] < 60 && lv.bands[15] < 60);   // far bands stay low
+    assert(lv.bands[0] < 60 && lv.bands[app::SPECTRUM_BANDS - 1] < 60);   // far bands stay low
     assert(lv.vu_left > 240 && lv.vu_right == 0);
 
     Levels quiet{};

@@ -170,18 +170,18 @@ void slide_to(int index)
 
 void slides_build(lv_obj_t *tile)
 {
-    s_slides = panel(tile, 5, 29, SLIDE_W, 260, Bevel::Sunken, 2);
+    s_slides = panel(tile, 5, 29, SLIDE_W, 231, Bevel::Sunken, 2);
     lv_obj_set_clickable(s_slides, true);
     lv_obj_add_event_cb(s_slides, [](lv_event_t *) {
         if (s_items.empty()) return;
         select(s_slide, false);
         story_open(s_slide);
     }, LV_EVENT_CLICKED, nullptr);
-    s_slide_body = box(s_slides, 10, 8, SLIDE_W - 20, 222);
+    s_slide_body = box(s_slides, 10, 8, SLIDE_W - 20, 194);
     lv_obj_set_flex_flow(s_slide_body, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_slide_body, 8, 0);
     lv_obj_set_clickable(s_slide_body, false);  // taps go to the panel
-    lv_obj_t *track = box(s_slides, 10, 240, SLIDE_BAR_W, 4);  // time left on this headline
+    lv_obj_t *track = box(s_slides, 10, 212, SLIDE_BAR_W, 4);  // time left on this headline
     lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(track, rgb(0x14141F), 0);
     s_slide_bar = box(track, 0, 0, 0, 4);
@@ -352,13 +352,14 @@ void news_build(lv_obj_t *tile)
 {
     s_tile = tile;
     s_title = titlebar(tile, "WINESP32 NEWS", Page::News);
-    s_list = list(tile, 5, 29, 470, 260);
+    s_list = list(tile, 5, 29, 470, 231);
     lv_obj_set_style_pad_all(s_list, 2, 0);
     s_slides_on = settings::get().news_slides;
     slides_build(tile);
     s_footer = hbox(tile, 4);
-    lv_obj_set_pos(s_footer, 5, 294);
+    lv_obj_set_pos(s_footer, 5, 263);
     lv_obj_set_width(s_footer, 470);
+    mini_player(tile);
     rebuild();
     lv_timer_create([](lv_timer_t *) {
         const Page p = page();
