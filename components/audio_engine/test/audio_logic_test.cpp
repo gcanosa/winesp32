@@ -527,6 +527,9 @@ void test_icy_elapsed()
     const std::string head = "StreamTitle='Ramble On~Led Zeppelin~~1969~~243~2026-12-14T18:56:39~2026-12-14T18:57:11~Virgin Radio Classic Rock~", tail = "~3829';StreamUrl='';";
     assert(icy_elapsed_ms(head + "32.20" + tail) == 32200 && icy_elapsed_ms(head + ".63" + tail) == 630);
     assert(icy_elapsed_ms(head + tail) == -1 && icy_elapsed_ms(head + "x" + tail) == -1);
+    const std::string heart = "StreamTitle='Starship - Nothing's Gonna Stop Us Now';StreamUrl='';inf='LZEQX';track_info='k4Smc3RhdHVzoUihQNJrKj4hpHR5cGWhVKJpZKYxMTQwODKEpnN0YXR1c6FDoUDSayo/B6R0eXBloVSiaWSmMTcwNTQzhKZzdGF0dXOhQ6FA0msqP9WkdHlwZaFUomlkpjExMjEwMA==';UTC='";
+    assert(icy_elapsed_ms(heart + "20261222T091127.897';") == 158897 && icy_elapsed_ms(heart + "20261222T090000.000';") == -1);
+    assert(icy_elapsed_ms(heart) == -1 && icy_elapsed_ms("track_info='!';UTC='20261222T091127.897';") == -1);
     assert(icy_elapsed_ms("StreamTitle='Led Zeppelin - Ramble On';") == -1 && icy_elapsed_ms("") == -1);
 }
 

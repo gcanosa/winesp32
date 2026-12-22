@@ -34,6 +34,7 @@ struct Status {
     bool seekable = false;     // a file (Content-Length known) in MP3 or AAC: seek() and resume positions work
     int32_t title_ms = 0;      // live streams: position_ms when `title` began to be heard (< 0: before we tuned in)...
     bool title_joined = true;  // ...or, when true, the song was already on when the stream was joined (its start isn't known)
+    int64_t joined_at = 0;     // live streams: the clock (epoch ms) when the audio at position 0 came in; 0 = not known, or a gap since
     bool ended = false;        // stopped because a file played to its end (for auto-next / marking played)
 };
 

@@ -178,7 +178,7 @@ struct Karaoke {
     uint32_t lit = 0, unlit = 0;
     int shown = -2, chars = -1;
     bool words = false;  // settings.lyrics_words
-    const void *text = nullptr;
+    std::shared_ptr<const lyrics::Text> text;  // held: by its address alone, the next song's looked the same when it got that address
     std::string rows;  // the current line, broken into rows
 };
 void karaoke_build(Karaoke &k, lv_obj_t *parent, int x, int y, int w, bool taps);  // taps: a line touched is the one being sung

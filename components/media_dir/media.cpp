@@ -297,7 +297,7 @@ void set_stations(std::vector<Station> list)
                                     ? s_stations[s_now.station].url : "";
     for (Station &s : list)  // the Web Console doesn't send it back
         for (const Station &old : s_stations)
-            if (old.url == s.url) s.lyrics_ms = old.lyrics_ms;
+            if (old.url == s.url) s.lyrics_ms = old.lyrics_ms, s.cue_ms = old.cue_ms;
     s_stations = std::move(list);
     for (Station &s : s_stations) s.logo = detail::clean_logo(std::move(s.logo));  // from the Web Console: not trusted
     if (s_now.mode == Mode::Radio) {  // keep pointing at the same station after a reorder
@@ -817,6 +817,13 @@ void set_lyrics_offset(const std::string &stream_url, int ms)
         if (s.url == stream_url && s.lyrics_ms != ms) s.lyrics_ms = ms, mark(STATIONS, false);
 }
 
+void set_cue_lag(const std::string &stream_url, int ms)
+{
+    std::lock_guard lock(s_mutex);
+    for (Station &s : s_stations)
+        if (s.url == stream_url && std::abs(s.cue_ms - ms) > 1000) s.cue_ms = ms, mark(STATIONS, false);
+}
+
 void set_podcast_speed(int percent)
 {
     if (std::find(std::begin(app::PODCAST_SPEEDS), std::end(app::PODCAST_SPEEDS), percent) == std::end(app::PODCAST_SPEEDS)) return;
@@ -1038,26 +1045,38 @@ namespace lyrics {
 namespace {
 
 using namespace detail;
-std::mutex s_mutex;  // guards the result of the lookup: s_text, s_state, s_key, s_asked_at
+std::mutex s_mutex;  // guards the result of the lookup: s_text, s_state, s_key, s_asked_at, s_began
 std::shared_ptr<const Text> s_text;
 State s_state = State::None;
 std::string s_key;       // "artist\nsong" the text is for
 int64_t s_asked_at;      // esp_timer us; a failed lookup is tried again
 bool s_failed;
+int64_t s_began;         // when the station says the song began, epoch ms; 0 = it doesn't say
 
 std::mutex s_view_mutex;  // the rest: view() and the corrections, from the screen and from the Web Console. Taken before s_mutex.
 std::string s_artist, s_song, s_url, s_file_title;
 bool s_radio;
+int s_start;             // position_ms where the song begins
 int s_base;              // ms into the song were it not for the offset
 int s_offset;            // this song's correction
 bool s_known;            // where the song is is known
 bool s_start_seen;       // radio: from its title change (so a correction is the station's)
 constexpr int32_t NO_TITLE = INT32_MIN;
-int32_t s_title_ms = NO_TITLE;
+int32_t s_title_ms = NO_TITLE, s_learned = NO_TITLE;  // s_learned: the one learn_lag() had
+bool s_cue_tried;
 uint32_t s_last_pos;
 
-void fetch(std::string key, std::string artist, std::string song, uint32_t duration_s)
+void fetch(std::string key, std::string artist, std::string song, uint32_t duration_s, std::string mount)
 {
+    if (!mount.empty()) {
+        const net::Response r = net::get(triton_url(mount), 16 * 1024);
+        int64_t began = 0;
+        if (r.ok() && parse_triton(r.body, song, began, duration_s)) {
+            ESP_LOGI("lyrics", "%s: %s began at %lld, %lu s", mount.c_str(), song.c_str(), (long long)began, (unsigned long)duration_s);
+            std::lock_guard lock(s_mutex);
+            if (key == s_key) s_began = began;
+        }
+    }
     auto text = std::make_shared<Text>();
     bool found = false, answered = false;
     const auto ask = [&](const std::string &url, Text &to) {
@@ -1065,10 +1084,12 @@ void fetch(std::string key, std::string artist, std::string song, uint32_t durat
         answered |= r.ok() || r.status == 404;
         return r.ok() && parse_lrclib(r.body.c_str(), artist, duration_s, to);
     };
-    found = ask(get_url(artist, song, duration_s), *text);
-    if ((!found || !text->synced) && answered) {  // not under that exact name, or only the words: any version of the song
+    // By the exact name and length first; a radio's length isn't known, and then the search tells which version is the usual one.
+    const std::string urls[] = {get_url(artist, song, duration_s), search_url(artist, song)};
+    found = ask(urls[duration_s ? 0 : 1], *text);
+    if ((!found || !text->synced) && answered) {  // nothing, or only the words
         Text other;
-        if (ask(search_url(artist, song), other) && (other.synced || !found)) *text = std::move(other), found = true;
+        if (ask(urls[duration_s ? 1 : 0], other) && (other.synced || !found)) *text = std::move(other), found = true;
     }
     ESP_LOGI("lyrics", "%s - %s: %s", artist.c_str(), song.c_str(), !found ? (answered ? "none" : "no answer") : text->synced ? "timed" : "words only");
     std::lock_guard lock(s_mutex);
@@ -1085,6 +1106,22 @@ int station_offset(const std::string &url)
         if (s.url == url && s.lyrics_ms) return s.lyrics_ms;
     for (const app::LateTitles &l : app::LYRICS_LATE)
         if (url.find(l.url) != std::string::npos) return l.ms;
+    return 0;
+}
+
+// Under s_mutex. The song's title was (or would have been) heard at `start`: how late the station is against s_began, for
+// the next time it is tuned in mid-song.
+void learn_lag(int start, int64_t joined_at)
+{
+    if (!s_began || !joined_at) return;
+    const int64_t lag = start - (s_began - joined_at);
+    if (lag > 0 && lag < app::LYRICS_CUE_LAG_MAX_MS) media::set_cue_lag(s_url, int(lag));
+}
+
+int cue_lag(const std::string &url)
+{
+    for (const media::Station &s : media::stations())
+        if (s.url == url) return s.cue_ms;
     return 0;
 }
 
@@ -1129,9 +1166,10 @@ View view()
             s_offset = s_start_seen ? station_offset(st.url) : 0;
         }
         s_title_ms = st.title_ms;
+        s_start = file ? 0 : int(st.title_ms) - app::LYRICS_TITLE_LATE_MS;
     }
     s_last_pos = st.position_ms;
-    s_base = int(st.position_ms) - (file ? 0 : int(st.title_ms) - app::LYRICS_TITLE_LATE_MS);
+    s_base = int(st.position_ms) - s_start;
     if (s_artist.empty() || s_song.empty()) return v;
 
     if (file && !st.duration_ms && st.state != S::Playing) {  // its length, for the lookup, is known in a moment
@@ -1145,7 +1183,25 @@ View view()
         s_state = State::Loading;
         s_text = nullptr;
         s_failed = false;
-        net::post([key, artist = s_artist, song = s_song, d = file ? st.duration_ms / 1000 : 0] { fetch(key, artist, song, d); });
+        s_began = 0;
+        s_cue_tried = false;
+        net::post([key, artist = s_artist, song = s_song, d = file ? st.duration_ms / 1000 : 0, mount = file ? "" : triton_mount(st.url)] {
+            fetch(key, artist, song, d, mount);
+        });
+    }
+    if (s_radio && s_began && st.joined_at) {
+        if (s_start_seen && s_learned != s_title_ms) {
+            s_learned = s_title_ms;
+            learn_lag(s_start, st.joined_at);
+        } else if (!s_known && !s_cue_tried) {  // tuned in mid-song: the network's clock tells where it is
+            s_cue_tried = true;
+            if (const int lag = cue_lag(st.url)) {
+                s_start = int(s_began - st.joined_at) + lag;
+                s_base = int(st.position_ms) - s_start;
+                s_offset = station_offset(st.url);
+                s_known = s_base > 0;
+            }
+        }
     }
     v.state = s_state;
     v.artist = s_artist;
@@ -1165,6 +1221,7 @@ void sync_to(int line)
         std::lock_guard lock(s_mutex);
         if (!s_text || !s_text->synced || line < 0 || line >= s_text->count()) return;
         s_offset = int(s_text->lines[size_t(line)].ms) + app::LYRICS_TAP_LATE_MS - s_base;
+        if (s_radio && !s_start_seen) learn_lag(s_start - s_offset + station_offset(s_url), audio::status().joined_at);
     }
     s_known = true;
     moved();

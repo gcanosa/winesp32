@@ -25,6 +25,7 @@ struct Station {
     std::string logo = {};  // URL of its picture (radio-browser's favicon), "" = none known
     std::string quality = {};  // "AAC 320": directory results only, as listed there; not saved
     int lyrics_ms = 0;  // how far its title changes are from the songs' real start (lyrics.h), as the user corrected it
+    int cue_ms = 0;     // how late its audio is against the song starts its network publishes, measured (lyrics.h); 0 = not yet
     bool operator==(const Station &) const = default;
 };
 
@@ -183,6 +184,7 @@ template <typename F> void each_song(std::string_view log, F fn)
 std::string songs_csv();  // local time, artist, song, station, kept
 
 void set_lyrics_offset(const std::string &stream_url, int ms);  // Station::lyrics_ms
+void set_cue_lag(const std::string &stream_url, int ms);        // Station::cue_ms
 
 // ---- podcast speed: settings.podcast_speed, one of app::PODCAST_SPEEDS
 void set_podcast_speed(int percent);  // saved, and heard at once when an episode plays

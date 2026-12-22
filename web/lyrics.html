@@ -28,15 +28,18 @@
   #bg.stars i:nth-child(3) { display: none; }
   @keyframes up { to { transform: translateY(-100vh); } }
   #bg.grid { opacity: .35; perspective: 40vh; -webkit-mask-image: linear-gradient(transparent 52%, #000); mask-image: linear-gradient(transparent 52%, #000); }
-  #bg.grid i:first-child { display: block; left: -100%; right: -100%; top: 50%; height: 200%; transform-origin: top; animation: road 3s linear infinite;
-    background-image: linear-gradient(var(--p) 2px, transparent 2px), linear-gradient(90deg, var(--p) 2px, transparent 2px); background-size: 10vh 10vh; }
-  @keyframes road { from { transform: rotateX(72deg) translateY(-10vh); } to { transform: rotateX(72deg) translateY(0); } }
+  /* The floor ends just below the screen, short of the eye (34vh x sin 72 < 40vh): a plane that passes behind it leaves
+     stray lines over the words and the logo on some graphics chips. So the floor stays put and the lines slide inside it. */
+  #bg.grid i:first-child { display: block; left: 0; right: 0; top: 50%; height: 34vh; overflow: hidden; transform-origin: top; transform: rotateX(72deg); }
+  #bg.grid i:first-child::before { content: ""; position: absolute; left: 0; right: 0; top: -10vh; height: 44vh; animation: road 3s linear infinite;
+    background-image: linear-gradient(var(--p) 2px, transparent 2px), linear-gradient(90deg, var(--p) 2px, transparent 2px); background-size: 10vh 10vh; background-position: 0 0, 50% 0; }
+  @keyframes road { to { transform: translateY(10vh); } }
   #bg.glow { opacity: .28; }
   #bg.glow i { display: block; width: 90vmax; height: 90vmax; left: -30vmax; top: -40vmax; background: radial-gradient(closest-side, var(--p), transparent); animation: drift 38s ease-in-out infinite alternate; }
   #bg.glow i:nth-child(2) { left: 45vw; top: 10vh; background: radial-gradient(closest-side, var(--a), transparent); animation-duration: 47s; animation-direction: alternate-reverse; }
   #bg.glow i:nth-child(3) { left: 10vw; top: 40vh; background: radial-gradient(closest-side, var(--lit), transparent); animation-duration: 61s; }
   @keyframes drift { from { transform: translate(-12vw, -8vh); } to { transform: translate(28vw, 24vh) scale(1.2); } }
-  @media (prefers-reduced-motion: reduce) { #bg i { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { #bg i, #bg i::before { animation: none !important; } }
   #what { flex: 1; min-width: 0; }
   #tuned { text-align: right; color: var(--s); max-width: 34vw; font-size: .85em; }
   #tuned small { display: block; color: var(--dim); font-size: .65em; letter-spacing: .12em; }
@@ -53,7 +56,9 @@
   #words p { margin: 0; padding: 1.1vh 0; min-height: 1em; line-height: 1.2; font-size: calc(14px + 2.6vw); color: var(--dim); cursor: pointer;
     transform: scale(.72); transition: transform .35s ease-out, color .25s, opacity .35s; opacity: .6; }
   #words p.next { opacity: 1; }
-  #words p.on { color: var(--lit); transform: scale(1.12); opacity: 1; font-weight: bold; }
+  #words p.on { color: var(--lit); transform: scale(1.12); opacity: 1; -webkit-text-stroke: .035em currentColor; }  /* not bold: wider letters broke the line anew as it lit up */
+  /* By word: one gradient along the whole line, over its rows, up to --k. */
+  .words p.on span { color: transparent; -webkit-text-stroke: 0; background-image: linear-gradient(90deg, var(--lit) var(--k, 0%), var(--dim) var(--k, 0%)); -webkit-background-clip: text; background-clip: text; }
   /* The intro, and beside the note of a break: a dot goes out with each of the last ten seconds; before those they breathe. */
   .dots { display: none; height: 1.5em; color: var(--lit); }
   .on .dots { height: auto; margin-left: .4em; }
@@ -68,6 +73,10 @@
   #back { font-size: 14px; padding: 6px 12px; opacity: .25; transition: opacity .3s; text-decoration: none; white-space: nowrap; }
   body:hover footer, footer:focus-within, body:hover #back, #back:focus { opacity: 1; }
   footer .btn { font-size: 14px; padding: 6px 12px; }
+  @media (hover: hover) {  /* the mouse at rest: only the words */
+    body.idle, .idle * { cursor: none !important; }
+    body.idle footer, body.idle:hover footer, body.idle #back { opacity: 0; }
+  }
   #off { color: var(--s); min-width: 4.5em; text-align: center; font-family: var(--mono); }
   /* Phones and tablets. dvh: the height left by the browser's own bars; env(): clear of the notch. */
   html { height: var(--h, 100%); }
@@ -103,14 +112,14 @@
 <header><a class="btn" id="back" href="/" aria-label="Player">&#9664;&#xFE0E;<span> Player</span></a><div id="what"><span id="artist"></span><span id="song"></span><span id="hint"></span></div>
   <div id="tuned"></div><img id="logo" src="logo.png" alt="WinESP32"></header>
 <div id="words"></div><div id="msg"></div>
-<footer><button class="btn" id="play">&#9654;&#xFE0E; / &#10074;&#10074;</button><button class="btn" id="look"></button><button class="btn" id="move"></button><span style="flex:1"></span>
+<footer><button class="btn" id="play">&#9654;&#xFE0E; / &#10074;&#10074;</button><button class="btn" id="look"></button><button class="btn" id="move"></button><button class="btn" id="fill"></button><span style="flex:1"></span>
   <button class="btn" id="less">&minus;</button><span id="off">--</span><button class="btn" id="more">+</button>
   <button class="btn" id="full">&#9974;</button></footer>
 <script>
 var $ = function (id) { return document.getElementById(id); }, ES = {
   'Tap the line you hear': 'Toca la línea que suena', 'Out of time? Tap the line you hear': '¿Desfasada? Toca la línea que suena',
   'Nothing with lyrics is playing.': 'No suena nada que tenga letra.', 'Looking for the lyrics...': 'Buscando la letra...',
-  'Colors': 'Colores', 'Pattern': 'Fondo', 'Amber': 'Ámbar', 'Cover': 'Tapa', 'Neon': 'Neón', 'Blue': 'Azul', 'Paper': 'Papel', 'None': 'Ninguno', 'Random': 'Al azar', 'Stars': 'Estrellas', 'Grid': 'Rejilla', 'Glow': 'Luces', 'TUNED TO': 'SINTONIZANDO',
+  'Colors': 'Colores', 'Pattern': 'Fondo', 'Amber': 'Ámbar', 'Cover': 'Tapa', 'Neon': 'Neón', 'Blue': 'Azul', 'Paper': 'Papel', 'None': 'Ninguno', 'Random': 'Al azar', 'By line': 'Por línea', 'By word': 'Por palabra', 'Stars': 'Estrellas', 'Grid': 'Rejilla', 'Glow': 'Luces', 'TUNED TO': 'SINTONIZANDO',
   'No lyrics for this one.': 'No hay letra para esta.', 'No connection to the device': 'Sin conexión con el equipo' }, es = false;
 function t(s) { return es && ES[s] || s; }
 function api(path, body) {
@@ -125,7 +134,7 @@ function build(text) {
   lines = text; cur = -2;
   var w = $('words'); w.textContent = ''; w.scrollTop = 0;
   lines.forEach(function (l, i) {
-    var p = document.createElement('p'); p.textContent = l[1] || (v.synced ? '♪' : '');
+    var p = document.createElement('p'); p.appendChild(document.createElement('span')).textContent = l[1] || (v.synced ? '♪' : '');
     p.onclick = function () { if (v.synced) api('/api/lyrics', { cmd: 'sync', line: i }).then(function () { handsOff = 0; poll(); }); };
     w.appendChild(p);
   });
@@ -147,12 +156,18 @@ function count(i, ms) {
     b.opacity = left > 10000 ? '' : on; b.transform = 'scale(' + (.4 + .6 * on) + ')';
   }
 }
+// How much of line i is sung, a guess: only lines are timed (as lyrics::detail::line_progress).
+function sung(i, ms) {
+  var from = lines[i][0], next = i + 1 < lines.length ? lines[i + 1][0] : from + 5000, len = Math.min((next - from) * .85, 1500 + 120 * lines[i][1].length);
+  return !lines[i][1].trim() || len <= 0 ? 100 : Math.max(0, Math.min(100, (ms - from) * 100 / len));
+}
 function draw() {
   if (!lines.length) return;
   if (!v.timed) { dots.style.display = 'none'; return; }
   var ms = now(), i = -1;
   while (i + 1 < lines.length && lines[i + 1][0] <= ms) i++;
   count(i, ms);
+  if (byWord && i >= 0) $('words').children[i].getElementsByTagName('span')[0].style.setProperty('--k', sung(i, ms).toFixed(1) + '%');
   if (i === cur) return;
   cur = i;
   var ps = $('words').children;
@@ -161,8 +176,8 @@ function draw() {
   if (performance.now() > handsOff) w.scrollTo({ top: p.offsetTop - (w.clientHeight - p.offsetHeight) / 2, behavior: 'smooth' });
 }
 // Colors and pattern: this browser's own, kept in it.
-var LOOKS = ['LCD', 'Amber', 'Cover', 'Neon', 'Blue', 'Paper', 'Random'], MOVES = ['None', 'Stars', 'Grid', 'Glow', 'Random'], look = 0, move = 0, dice = [0, 1], rolled = '', tint = null, covered = '';
-try { look = LOOKS.indexOf(localStorage.look); move = MOVES.indexOf(localStorage.move); } catch (e) {}
+var LOOKS = ['LCD', 'Amber', 'Cover', 'Neon', 'Blue', 'Paper', 'Random'], MOVES = ['None', 'Stars', 'Grid', 'Glow', 'Random'], look = 0, move = 0, dice = [0, 1], rolled = '', tint = null, covered = '', byWord = false;
+try { byWord = localStorage.fill === 'word'; look = LOOKS.indexOf(localStorage.look); move = MOVES.indexOf(localStorage.move); } catch (e) {}
 look = Math.max(look, 0); move = Math.max(move, 0);
 // Random: another one with each song (never "None").
 function roll() {
@@ -181,7 +196,8 @@ function dress() {
   set('--bg', c && mix(c.avg, [0, 0, 0], .75)); set('--lit', c && mix(c.hue, [255, 255, 255], .7)); set('--dim', c && mix(c.hue, c.avg, .4));
   set('--a', c && mix(c.hue, [255, 255, 255], .2)); set('--s', c && mix(c.hue, [255, 255, 255], .5)); set('--p', c && mix(c.hue, c.hue, 0));
   $('look').textContent = t('Colors') + ': ' + t(LOOKS[look]); $('move').textContent = t('Pattern') + ': ' + t(MOVES[move]);
-  try { localStorage.look = LOOKS[look]; localStorage.move = MOVES[move]; } catch (e) {}
+  $('fill').textContent = t(byWord ? 'By word' : 'By line'); document.body.classList.toggle('words', byWord);
+  try { localStorage.fill = byWord ? 'word' : 'line'; localStorage.look = LOOKS[look]; localStorage.move = MOVES[move]; } catch (e) {}
 }
 function mix(a, b, k) { return 'rgb(' + a.map(function (x, i) { return Math.round(x + (b[i] - x) * k); }).join(',') + ')'; }
 // The song's cover, found by this browser (iTunes), so the device has nothing to do. None: the LCD colors.
@@ -242,7 +258,7 @@ function poll() {
     if (k === key) return;
     if (r.state !== 'ready') { key = k; build([]); return; }
     return api('/api/lyrics?text=1').then(function (x) { if (x.artist === r.artist && x.song === r.song && x.text) { key = k; build(x.text); } });
-  }).catch(function () { $('msg').textContent = t('No connection to the device'); }).then(function () { busy = false; draw(); });
+  }).catch(function () { $(lines.length ? 'hint' : 'msg').textContent = t('No connection to the device'); }).then(function () { busy = false; draw(); });
 }
 // Somebody looks for a line by hand: don't pull the page back for a while.
 ['wheel', 'touchmove'].forEach(function (e) { $('words').addEventListener(e, function () { handsOff = performance.now() + 6000; cur = -2; }, { passive: true }); });
@@ -250,12 +266,13 @@ function nudge(ms) { api('/api/lyrics', { cmd: 'nudge', ms: ms }).then(poll); }
 $('less').onclick = function () { nudge(-500); }; $('more').onclick = function () { nudge(500); };
 $('play').onclick = function () { api('/api/player', { cmd: 'play_pause' }).then(poll); };
 $('look').onclick = function () { look = (look + 1) % LOOKS.length; dress(); covered = ''; cover(); };
+$('fill').onclick = function () { byWord = !byWord; dress(); };
 $('move').onclick = function () { move = (move + 1) % MOVES.length; dress(); };
 if (!document.documentElement.requestFullscreen) $('full').style.display = 'none';  // iPhone
 $('full').onclick = function () { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); };
 document.onkeydown = function (e) {  // a TV remote or a keyboard
   if (/^(BUTTON|A)$/.test(e.target.tagName) && (e.key === 'Enter' || e.key === ' ')) return;
-  var f = { ArrowLeft: $('less'), ArrowRight: $('more'), ' ': $('play'), f: $('full'), c: $('look'), p: $('move') }[e.key];
+  var f = { ArrowLeft: $('less'), ArrowRight: $('more'), ' ': $('play'), f: $('full'), c: $('look'), p: $('move'), w: $('fill') }[e.key];
   if (f) { f.onclick(); e.preventDefault(); }
 };
 api('/api/settings').then(function (s) { es = s.language === 'es'; dress(); }).catch(function () {});
@@ -266,7 +283,12 @@ function fit() {
   root.style.removeProperty('--h');
   if (navigator.standalone && innerWidth === w && gap > 0 && gap <= 64) root.style.setProperty('--h', h + 'px');
 }
-fit(); window.addEventListener('resize', fit);
+fit(); window.addEventListener('resize', function () { fit(); cur = -2; });  // and the line back to the middle
+document.addEventListener('visibilitychange', poll);
+(function () {
+  var timer, wake = function () { document.body.classList.remove('idle'); clearTimeout(timer); timer = setTimeout(function () { document.body.classList.add('idle'); }, 3000); };
+  ['mousemove', 'mousedown', 'keydown', 'touchstart'].forEach(function (e) { document.addEventListener(e, wake, { passive: true }); }); wake();
+})();
 dress(); poll(); setInterval(poll, 1000); setInterval(draw, 50);
 </script>
 </body>

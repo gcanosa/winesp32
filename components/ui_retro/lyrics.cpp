@@ -121,10 +121,10 @@ void karaoke_show(Karaoke &k, const View &v)
 {
     const lyrics::Text &t = *v.text;
     const int i = lyrics::detail::line_at(t, v.ms), cur = std::max(i, 0);
-    if (i != k.shown || v.text.get() != k.text) {
-        if (i > 0 && i == k.shown + 1 && v.text.get() == k.text) karaoke_glide(k);
+    if (i != k.shown || v.text != k.text) {
+        if (i > 0 && i == k.shown + 1 && v.text == k.text) karaoke_glide(k);
         k.shown = i;
-        k.text = v.text.get();
+        k.text = v.text;
         k.chars = -1;
         for (int s = 0; s < 6; s++) {
             const int at = cur + s - CUR;
@@ -163,8 +163,8 @@ namespace {
 
 lv_obj_t *s_scr, *s_body, *s_page, *s_msg, *s_artist, *s_song, *s_src, *s_hint, *s_play, *s_time, *s_fill, *s_off, *s_keys[2];
 Karaoke s_k;
-const void *s_page_text;  // what the page shows
-const void *s_pick;       // the text whose page is open to pick the line by hand, while timed
+std::shared_ptr<const lyrics::Text> s_page_text;  // what the page shows
+std::shared_ptr<const lyrics::Text> s_pick;       // the text whose page is open to pick the line by hand, while timed
 constexpr int LCD_Y = 27, LCD_H = 252, BAR_W = 60;
 
 constexpr const char *THEMES[] = {"LCD", "AMBER", "COVER", "NEON", "BLUE", "PAPER", "RANDOM"};  // order = settings::LyricsTheme
@@ -225,16 +225,17 @@ void update(lv_timer_t *)
         s_dice = (s_dice + 1 + int(lv_rand(0, std::size(COLORS) - 2))) % int(std::size(COLORS));  // never the same twice
     }
     paint();
-    const bool page = v.state == State::Ready && (!v.timed || s_pick == v.text.get());
+    const bool page = v.state == State::Ready && (!v.timed || s_pick == v.text);
     lv_obj_set_hidden(s_k.box, !v.timed || page);
     lv_obj_set_hidden(s_page, !page);
     lv_obj_set_hidden(s_msg, v.state == State::Ready);
     // Many stations send a title seconds off the sound. A tap on the right line is kept for the station.
     set(s_hint, page && v.text->synced ? tr("Tap the line you hear") : v.timed && v.radio && !v.offset_ms ? tr("Out of time? Tap the line you hear") : "");
     set(s_artist, v.artist);
+    scroll_speed(s_artist);
     set(s_song, v.song);
     if (v.timed && !page) karaoke_show(s_k, v);
-    else if (page && s_page_text != v.text.get()) s_page_text = v.text.get(), fill_page(*v.text);
+    else if (page && s_page_text != v.text) s_page_text = v.text, fill_page(*v.text);
     if (v.state != State::Ready)
         set(s_msg, v.state == State::None ? tr("Nothing with lyrics is playing.") : tr(v.state == State::Loading ? "Looking for the lyrics..." : "No lyrics for this one."));
 
@@ -263,7 +264,7 @@ lv_obj_t *lyrics_open()
     s_artist = label(s_body, "", AMBER, FONT_BIG);
     s_song = label(s_body, "", LABEL, FONT_UI);
     for (auto [l, y, w, h] : {std::tuple{s_artist, 5, 268, 17}, std::tuple{s_song, 23, 250, 15}}) {
-        lv_label_set_long_mode(l, LV_LABEL_LONG_MODE_DOTS);
+        lv_label_set_long_mode(l, l == s_artist ? LV_LABEL_LONG_MODE_SCROLL_CIRCULAR : LV_LABEL_LONG_MODE_DOTS);  // 16 letters fit
         lv_obj_set_size(l, w, h);
         lv_obj_set_pos(l, 8, y);
     }
@@ -327,7 +328,7 @@ lv_obj_t *lyrics_open()
     lv_obj_add_event_cb(box, [](lv_event_t *) {
         const View v = lyrics::view();
         if (!v.timed) return;
-        s_pick = s_pick ? nullptr : v.text.get();
+        s_pick = s_pick ? nullptr : v.text;
         update(nullptr);
         if (!s_pick) return;
         lv_obj_update_layout(s_page);
@@ -335,7 +336,10 @@ lv_obj_t *lyrics_open()
     }, LV_EVENT_CLICKED, nullptr);
 
     lv_timer_t *timer = lv_timer_create(update, 100, nullptr);
-    lv_obj_add_event_cb(s_scr, [](lv_event_t *e) { lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e))); }, LV_EVENT_DELETE, timer);
+    lv_obj_add_event_cb(s_scr, [](lv_event_t *e) {
+        lv_timer_delete(static_cast<lv_timer_t *>(lv_event_get_user_data(e)));
+        s_page_text = s_pick = s_k.text = nullptr;
+    }, LV_EVENT_DELETE, timer);
     update(nullptr);
     submenu_opened(s_scr, lv_group_create());
     return s_scr;

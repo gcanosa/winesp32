@@ -52,8 +52,13 @@ std::pair<std::string, std::string> file_song(std::string_view name);
 std::string get_url(const std::string &artist, const std::string &song, uint32_t duration_s);
 std::string search_url(const std::string &artist, const std::string &song);
 // The best entry of a get (one object) or a search (a list): the artist must match, timed lyrics first, then the nearest
-// length (duration_s 0 = not known). False when there is none.
+// length (duration_s 0 = not known: the length most versions have). False when there is none.
 bool parse_lrclib(const char *json, const std::string &artist, uint32_t duration_s, Text &out);
+// StreamTheWorld stations: Triton's list of what a mount played. The name in a stream's address, "" for other hosts.
+std::string triton_mount(std::string_view url);
+std::string triton_url(const std::string &mount);
+// When (epoch ms) `song` began, and its length; false when it isn't in the list.
+bool parse_triton(std::string_view xml, const std::string &song, int64_t &start_ms, uint32_t &duration_s);
 int line_at(const Text &t, int ms);               // -1 before the first one
 float line_progress(const Text &t, int i, int ms);  // 0..1 of line i sung by then: a guess, only lines are timed
 }  // namespace detail

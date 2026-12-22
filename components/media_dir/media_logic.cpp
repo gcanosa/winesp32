@@ -289,6 +289,7 @@ std::string stations_to_json(const std::vector<Station> &list)
         if (s.temp) cJSON_AddBoolToObject(o, "temp", true);
         if (!s.logo.empty()) cJSON_AddStringToObject(o, "logo", s.logo.c_str());
         if (s.lyrics_ms) cJSON_AddNumberToObject(o, "lyrics_ms", s.lyrics_ms);
+        if (s.cue_ms) cJSON_AddNumberToObject(o, "cue_ms", s.cue_ms);
         cJSON_AddItemToArray(arr, o);
     }
     return print(root);
@@ -309,6 +310,8 @@ std::vector<Station> stations_from_json(const char *json)
         if (s.name.empty()) s.name = s.url;
         if (const cJSON *ms = cJSON_GetObjectItemCaseSensitive(o, "lyrics_ms"); cJSON_IsNumber(ms))
             s.lyrics_ms = std::clamp(ms->valueint, -app::LYRICS_STATION_MAX_MS, app::LYRICS_STATION_MAX_MS);
+        if (const cJSON *ms = cJSON_GetObjectItemCaseSensitive(o, "cue_ms"); cJSON_IsNumber(ms))
+            s.cue_ms = std::clamp(ms->valueint, 0, app::LYRICS_CUE_LAG_MAX_MS);
         out.push_back(std::move(s));
     }
     return out;
@@ -1308,6 +1311,20 @@ bool parse_lrclib(const char *json, const std::string &artist, uint32_t duration
 {
     out = {};
     int best = -1;
+    const std::string_view body = json ? json : "";
+    const size_t start = body.find_first_not_of(" \r\n\t");
+    const bool list = start != std::string_view::npos && body[start] == '[';
+    if (!duration_s && list) {  // a radio: most likely the usual version, not the live or the extended one
+        std::vector<int> all;
+        each_result(body, nullptr, [&](const cJSON *o) {
+            const cJSON *d = cJSON_GetObjectItemCaseSensitive(o, "duration");
+            if (cJSON_IsNumber(d) && d->valueint > 0 && !str(o, "syncedLyrics").empty() && alike(str(o, "artistName"), plain_name(artist))) all.push_back(d->valueint);
+            return false;
+        });
+        const auto near = [&](int d) { return std::count_if(all.begin(), all.end(), [d](int x) { return std::abs(x - d) <= 3; }); };
+        const auto usual = std::max_element(all.begin(), all.end(), [&](int a, int b) { return near(a) < near(b); });
+        if (usual != all.end() && near(*usual) > 1) duration_s = uint32_t(*usual);
+    }
     const auto consider = [&](const cJSON *o) {
         if (!alike(str(o, "artistName"), plain_name(artist))) return false;
         Text t;
@@ -1318,11 +1335,41 @@ bool parse_lrclib(const char *json, const std::string &artist, uint32_t duration
         if (const int score = (synced ? 1000 : 0) + 100 - off; score > best) best = score, out = std::move(t);
         return false;
     };
-    const std::string_view body = json ? json : "";
-    const size_t start = body.find_first_not_of(" \r\n\t");
-    if (start != std::string_view::npos && body[start] == '[') each_result(body, nullptr, consider);
+    if (list) each_result(body, nullptr, consider);
     else consider(parse(json).get());
     return best >= 0;
+}
+
+std::string triton_mount(std::string_view url)
+{
+    if (url.find("streamtheworld.com") == url.npos) return "";
+    url = url.substr(0, url.find('?'));
+    url.remove_prefix(std::min(url.rfind('/') + 1, url.size()));
+    for (const std::string_view end : {".aac", ".mp3", "_SC"})
+        if (url.ends_with(end)) url.remove_suffix(end.size());
+    return std::string(url);
+}
+
+std::string triton_url(const std::string &mount) { return std::string(app::TRITON_URL) + "?eventType=track&numberToFetch=3&mountName=" + encode(mount); }
+
+bool parse_triton(std::string_view xml, const std::string &song, int64_t &start_ms, uint32_t &duration_s)
+{
+    while (!xml.empty()) {
+        const size_t end = std::min(xml.find("</nowplaying-info>"), xml.size());
+        const std::string_view one = xml.substr(0, end);
+        xml.remove_prefix(std::min(end + 1, xml.size()));
+        const auto value = [&](std::string_view name) {
+            size_t at = one.find("name=\"" + std::string(name) + "\"><![CDATA[");
+            if (at == one.npos) return std::string();
+            at = one.find("[CDATA[", at) + 7;
+            return std::string(one.substr(at, one.find("]]>", at) - at));
+        };
+        if (!alike(plain_name(value("cue_title")), plain_name(song))) continue;
+        start_ms = strtoll(value("cue_time_start").c_str(), nullptr, 10);
+        duration_s = uint32_t(strtoul(value("cue_time_duration").c_str(), nullptr, 10) / 1000);
+        return start_ms > 0;
+    }
+    return false;
 }
 
 int line_at(const Text &t, int ms)
@@ -1337,7 +1384,9 @@ float line_progress(const Text &t, int i, int ms)
     if (i < 0 || i >= t.count()) return 0;
     const int from = int(t.lines[size_t(i)].ms), next = i + 1 < t.count() ? int(t.lines[size_t(i + 1)].ms) : from + 5000;
     // Most of the time to the next line, but a short line before a long break isn't stretched over it.
-    const int sung = std::min((next - from) * 85 / 100, 1500 + 120 * int(strlen(t.line(i))));
+    const std::string_view text = t.line(i);  // its characters, not bytes: Cyrillic has two each
+    const int chars = int(std::count_if(text.begin(), text.end(), [](char c) { return (uint8_t(c) & 0xC0) != 0x80; }));
+    const int sung = std::min((next - from) * 85 / 100, 1500 + 120 * chars);
     return sung <= 0 ? 1 : std::clamp(float(ms - from) / float(sung), 0.f, 1.f);
 }
 

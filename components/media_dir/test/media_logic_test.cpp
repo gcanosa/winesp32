@@ -13,7 +13,8 @@ using namespace media::detail;
 
 void test_json()
 {
-    const std::vector<Station> st = {{"Groove \"Salad\"", "http://a/1", "Downtempo", "US", true}, {"B", "http://b", "", "", false, true}};  // the trial flag round-trips
+    std::vector<Station> st = {{"Groove \"Salad\"", "http://a/1", "Downtempo", "US", true}, {"B", "http://b", "", "", false, true}};  // the trial flag round-trips
+    st[0].lyrics_ms = -500, st[0].cue_ms = 41000;
     assert(stations_from_json(stations_to_json(st).c_str()) == st);
     const auto odd = [](int i) { return i % 2 == 1; };
     assert(next_working(0, 5, odd) == 2 && next_working(4, 5, odd) == 0 && next_working(3, 5, odd) == 4 && next_working(2, 3, odd) == 0);
@@ -353,6 +354,9 @@ static void test_lyrics()
     assert(t.lines[2].ms == 15000 && !*t.line(2) && t.line(3) == std::string("Again") && t.lines[3].ms == 20000);
     assert(t.lines[4].ms == 62345 && t.line(4) == std::string("By word"));
     assert(line_at(t, -100) == -1 && line_at(t, 5499) == -1 && line_at(t, 5500) == 0 && line_at(t, 99999) == 4);
+    Text ru, en;
+    assert(parse_lrc("[00:00.00]\xD0\xB4\xD0\xB0\n[01:00.00]x", ru) && parse_lrc("[00:00.00]da\n[01:00.00]x", en));
+    assert(line_progress(ru, 0, 900) == line_progress(en, 0, 900));  // as long to sing, twice the bytes
     assert(line_progress(t, 0, 5500) == 0 && line_progress(t, 0, 9900) == 1 && line_progress(t, 0, 7000) > 0.3f);
     assert(!parse_lrc("just words", t) && !parse_lrc("", t));
     assert(parse_plain("One\n\nTwo\n\n", t) && t.count() == 3 && !t.synced);
@@ -373,6 +377,17 @@ static void test_lyrics()
     assert(parse_lrclib(list, "BAND", 100, t) && t.line(0) == std::string("near"));
     assert(parse_lrclib(list, "Band feat. Guest", 0, t) && t.line(0) == std::string("far"));
     assert(!parse_lrclib(list, "Nobody", 0, t) && !parse_lrclib("", "x", 0, t) && !parse_lrclib(nullptr, "x", 0, t));
+    const char *versions = R"([{"artistName":"The Band","syncedLyrics":"[00:01.00]live","duration":376},
+        {"artistName":"The Band","syncedLyrics":"[00:01.00]usual","duration":262},{"artistName":"The Band","syncedLyrics":"[00:01.00]too","duration":261}])";
+    assert(parse_lrclib(versions, "The Band", 0, t) && t.line(0) == std::string("usual"));
+    assert(triton_mount("http://29318.live.streamtheworld.com/977_80_SC") == "977_80" && triton_mount("http://x.com/977_80_SC").empty());
+    assert(triton_mount("https://playerservices.streamtheworld.com/api/livestream-redirect/ABC_FMAAC.aac?a=/b") == "ABC_FMAAC");
+    const char *cues = R"(<l><nowplaying-info><property name="cue_time_duration"><![CDATA[1000]]></property><property name="cue_time_start"><![CDATA[5]]></property><property name="cue_title"><![CDATA[Next]]></property></nowplaying-info>
+        <nowplaying-info><property name="cue_time_duration"><![CDATA[260571]]></property><property name="cue_time_start"><![CDATA[1797930401710]]></property><property name="cue_title"><![CDATA[Jessie's Girl]]></property></nowplaying-info></l>)";
+    int64_t began = 0;
+    uint32_t length = 0;
+    assert(parse_triton(cues, "Jessie's Girl (Remastered)", began, length) && began == 1797930401710 && length == 260);
+    assert(!parse_triton(cues, "Other", began, length) && !parse_triton("", "Next", began, length));
     assert(parse_lrclib(R"({"artistName":"The Band","plainLyrics":"a\nb","syncedLyrics":null})", "The Band", 0, t) && !t.synced && t.count() == 2);
 }
 

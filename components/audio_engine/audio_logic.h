@@ -92,7 +92,7 @@ std::pair<size_t, size_t> id3v2_picture(const uint8_t *p, size_t n);
 // Portugal's XML, Hotmix, rbb) become "Artist - Song", "" for ads, jingles and junk; other text stays as it is.
 std::string clean_title(std::string_view title);
 std::string icy_stream_title(std::string_view meta);
-// How far into the song its title was sent, where the station says so (United Radio web channels); -1 = it doesn't.
+// How far into the song its title was sent, where the station says so (United Radio web channels, Global's); -1 = it doesn't.
 int icy_elapsed_ms(std::string_view meta);
 
 // Removes ICY metadata blocks from a Shoutcast/Icecast stream. After every `metaint` audio bytes the server

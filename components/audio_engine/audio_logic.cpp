@@ -635,8 +635,42 @@ std::string_view raw_title(std::string_view meta)
 
 std::string icy_stream_title(std::string_view meta) { return clean_title(raw_title(meta)); }
 
+// Global's radios (Heart, Capital, Smooth, Classic FM...): track_info='<base64 MessagePack list: status, "@" = a time, type,
+// id>' and UTC='20261222T091127.897', the moment of the record. Status H is what is on, with its start.
+int global_elapsed_ms(std::string_view meta)
+{
+    const auto field = [&](std::string_view key) {
+        const size_t at = meta.find(key);
+        if (at == meta.npos) return std::string_view();
+        const std::string_view v = meta.substr(at + key.size());
+        return v.substr(0, v.find('\''));
+    };
+    const std::string_view info = field("track_info='"), utc = field("UTC='");
+    if (info.empty() || utc.size() < 19 || utc[8] != 'T') return -1;
+    std::string raw;
+    uint32_t bits = 0;
+    int have = 0;
+    for (const char c : info) {
+        const char *abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", *p = c ? strchr(abc, c) : nullptr;
+        if (!p) break;
+        bits = bits << 6 | uint32_t(p - abc), have += 6;
+        if (have >= 8) have -= 8, raw += char(bits >> have);
+    }
+    constexpr std::string_view on("\xA6status\xA1H\xA1@\xD2", 12);  // then the start, 32 bits, epoch seconds
+    const size_t at = raw.find(on);
+    if (at == raw.npos || at + on.size() + 4 > raw.size()) return -1;
+    uint32_t start = 0;
+    for (size_t i = 0; i < 4; i++) start = start << 8 | uint8_t(raw[at + on.size() + i]);
+    const auto num = [&](size_t from, size_t n) { return atoi(std::string(utc.substr(from, n)).c_str()); };
+    const int y = num(0, 4) - (num(4, 2) <= 2), m = num(4, 2), d = num(6, 2);  // days since 1970 (Hinnant's civil calendar)
+    const int64_t days = 365LL * y + y / 4 - y / 100 + y / 400 + (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1 - 719468;
+    const int64_t ms = ((days * 24 + num(9, 2)) * 60 + num(11, 2)) * 60000 + num(13, 2) * 1000 + num(16, 3) - int64_t(start) * 1000;
+    return ms >= 0 && ms < 3600000 ? int(ms) : -1;
+}
+
 int icy_elapsed_ms(std::string_view meta)
 {
+    if (const int ms = global_elapsed_ms(meta); ms >= 0) return ms;
     const std::vector<std::string_view> f = tilde_fields(raw_title(meta));
     if (f.size() != 11 || f[9].empty() || f[9].find_first_not_of("0123456789.") != std::string_view::npos) return -1;
     const double s = strtod(std::string(f[9]).c_str(), nullptr);  // "63.82", ".63"

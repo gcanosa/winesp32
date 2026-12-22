@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <sys/time.h>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -141,6 +142,7 @@ void set_state(State st) { edit_status([st](Status &s) { s.state = st; }); }
 void set_reconnecting(const std::string &why)
 {
     edit_status([&](Status &s) {
+        s.joined_at = 0;
         if (!s_paused) s.state = State::Reconnecting, s.error = why;
     });
 }
@@ -613,6 +615,7 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
         s.position_ms = base_ms;
         s.title_ms = 0;
         s.title_joined = true;
+        s.joined_at = 0;
     });
     if (url.rfind("file:", 0) == 0) return run_file(url.substr(5), offset);
     if (url == "mem:") {  // no network: the whole clip into the ring, then the end
@@ -730,6 +733,11 @@ void run_session(std::string url, uint32_t offset, uint32_t base_ms)
                 }
                 for (size_t sent = 0; sent < out_len && !s_has_request;) {
                     const size_t k = xStreamBufferSend(s_ring, out + sent, out_len - sent, pdMS_TO_TICKS(100));
+                    if (k && s_sent == 0) {
+                        timeval now;
+                        gettimeofday(&now, nullptr);
+                        if (now.tv_sec > 1700000000) edit_status([&](Status &s) { s.joined_at = int64_t(now.tv_sec) * 1000 + now.tv_usec / 1000; });
+                    }
                     sent += k, s_sent += uint32_t(k);
                 }
                 offset += len;
