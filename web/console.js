@@ -338,7 +338,7 @@ $('songs').onclick = async e => {
 $('songsKept').onclick = () => { songsKept = !songsKept; $('songsKept').classList.toggle('on', songsKept); drawSongs(); };
 $('songsClear').onclick = async () => { if (confirm(t('Clear the list? Kept songs stay.'))) { await api('/api/songs', { cmd: 'clear' }); loadSongs(); } };
 $('speed').onchange = e => { player({ cmd: 'speed', value: +e.target.value }); e.target.blur(); };
-setInterval(() => tab === 'player' && !document.hidden && loadSongs(), 30000);
+setInterval(() => tab === 'player' && !document.hidden && $('login').hidden && loadSongs(), 30000);
 
 let quickEpisodes = [], quickPodcast = null, favOnly = localStorage.favOnly === '1';
 $('quickFav').classList.toggle('on', favOnly);
@@ -883,10 +883,11 @@ $('lang').onchange = e => settingsPost({ language: e.target.value }).then(() => 
   loadEq();
   loadSongs();
   // One at a time (an upload keeps the device's only server task busy, and the waiting polls used up its connections),
-  // and none from a tab nobody sees. 10 s: a request that never came back doesn't stop them for good.
+  // and none from a tab nobody sees or behind the login box (logging in reloads the page).
+  // 10 s: a request that never came back doesn't stop them for good.
   let until = 0;
   setInterval(() => {
-    if (document.hidden || Date.now() < until) return;
+    if (document.hidden || !$('login').hidden || Date.now() < until) return;
     until = Date.now() + 10000;
     poll().finally(() => { until = 0; });
   }, 1000);
