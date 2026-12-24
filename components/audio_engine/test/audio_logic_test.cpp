@@ -316,6 +316,31 @@ static void test_eq()
     assert(peak == 32767 || peak == 32768);
 }
 
+// Error of a quiet 1 kHz tone at `gain`, averaged over 8 samples (what is left of it at the low, audible end), in dB below it.
+static double quiet_snr(float gain, bool shaped)
+{
+    double sum = 0, sig = 0, avg = 0;
+    float carry = 0;
+    for (int i = 0; i < 44100; i++) {
+        const float v = std::round(3277 * std::sin(2 * M_PI * 997 * i / 44100)) * gain;
+        const double err = (shaped ? to_pcm16(v, carry) : int16_t(v)) - v;
+        avg += (err - avg) / 8;
+        sum += avg * avg, sig += v * v;
+    }
+    return 10 * std::log10(sig / sum);
+}
+
+static void test_pcm16()
+{
+    float carry = 0;
+    for (int v : {-32768, -32767, -1, 0, 1, 12345, 32767}) assert(to_pcm16(float(v), carry) == v && carry == 0);  // full volume: untouched
+    assert(to_pcm16(40000, carry) == 32767 && carry == 0 && to_pcm16(-40000, carry) == -32768 && carry == 0);     // clipping isn't owed later
+    assert(to_pcm16(0.5f, carry) == 1);
+    for (int i = 0; i < 100; i++) assert(to_pcm16(0, carry) == 0);  // silence stays silent
+    const float gain = volume_gain_q15(28) / 32768.f;
+    assert(quiet_snr(gain, true) > quiet_snr(gain, false) + 6);
+}
+
 static void test_alarm()
 {
     using app::AlarmTone;
@@ -547,6 +572,7 @@ int main()
     test_demux();
     test_spectrum();
     test_eq();
+    test_pcm16();
     test_alarm();
     puts("audio_logic: OK");
 }

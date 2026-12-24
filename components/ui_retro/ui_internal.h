@@ -64,6 +64,7 @@ lv_obj_t *pill(lv_obj_t *parent, const char *key);  // sunken readout; returns t
 // Seek: empty groove, gold knob, hidden while disabled.
 enum class Track : uint8_t { Fill, Level, Green, Seek, Balance };
 lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track = Track::Fill);
+void follow_finger(lv_obj_t *slider);  // moves from the first touch; not for sliders in a list that scrolls
 inline constexpr int VSLIDER_KNOB_H = 16;
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max);  // EQ band: slot colored by the value, silver knob
 lv_obj_t *led_button(lv_obj_t *parent, const char *text, int w, int h);  // toggle with an LED, lit while CHECKED; text may be null

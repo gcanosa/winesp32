@@ -62,7 +62,7 @@ int main()
     const Settings rem = from_json((R"({"alarms": [{"label": ")" + text + R"(", "tone": "none"}]})").c_str());
     assert(rem.alarms[0].label == text.substr(0, size_t(app::REMINDER_MAX_LEN) - 1) && rem.alarms[0].tone == app::AlarmTone::None);
     assert(al.alarms.size() == 1 && al.alarms[0].hour == 23 && al.alarms[0].minute == 0 && al.alarms[0].days == 127 && al.alarms[0].on);
-    assert(c.volume == app::MAX_VOLUME && c.brightness == 5 && c.audio_output == d.audio_output);
+    assert(c.volume == app::MAX_VOLUME && c.brightness == 0 && c.audio_output == d.audio_output);
     assert(c.cities.size() == 4 && c.cities[1].name == "b" && c.cities[1].lat == 90 && c.cities[3].name == "d");
     const Settings n = from_json(R"({"news_refresh_min": 1, "news_max_items": 999, "news_feeds": [{"name": "no url"},
         {"url": "u1"}, {"url": "u2"}, {"url": "u3"}, {"url": "u4"}, {"url": "u5"}, {"url": "u6"}, {"url": "u7"}, {"url": "u8"}, {"url": "u9"}]})");

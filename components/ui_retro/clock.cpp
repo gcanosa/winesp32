@@ -296,7 +296,7 @@ int sleep_left()
 void clock_sleep_now(bool chime)
 {
     if (chime && settings::get().boot_chime) {
-        bsp::set_brightness(0);
+        bsp::set_backlight(0);
         // packed by tools/gen_boot_chime.py; unpacked into PSRAM and never freed, as sleep follows
         const uint8_t *z = off_chime_start;
         const size_t len = z[0] | z[1] << 8 | z[2] << 16 | size_t(z[3]) << 24;

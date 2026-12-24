@@ -56,8 +56,8 @@ esp_err_t open_es8311()
     cfg.codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC;
     cfg.pa_pin = -1;  // the amp enable pin is driven here, so it also works for external amps
     cfg.use_mclk = true;
-    cfg.hw_gain.pa_voltage = 5.0;
-    cfg.hw_gain.codec_dac_voltage = 3.3;
+    // Equal, so "0 dB" below is 0 dB: the amp's real 5 V made the driver add 3.6 dB in the DAC, which clipped loud music.
+    cfg.hw_gain.pa_voltage = cfg.hw_gain.codec_dac_voltage = 3.3;
     s_es8311 = ctrl ? es8311_codec_new(&cfg) : nullptr;
     if (!s_es8311) {
         ESP_LOGE(TAG, "ES8311 not answering at 0x%02x", board::ES8311_I2C_ADDR);

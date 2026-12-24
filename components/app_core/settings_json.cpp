@@ -196,7 +196,7 @@ Settings from_json(const char *json)
         }
         s.eq_presets.push_back(std::move(c));
     }
-    s.brightness = get_int(r, "brightness", d.brightness, 5, 100);
+    s.brightness = get_int(r, "brightness", d.brightness, 0, 100);
     s.encoder_dial = get_enum(r, "encoder_dial", d.encoder_dial, DIAL_NAMES);
     const std::string lang = get_str(r, "language", d.language);
     for (const app::Language &l : app::LANGUAGES)

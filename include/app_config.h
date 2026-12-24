@@ -104,6 +104,7 @@ inline constexpr int RESUME_SAVE_INTERVAL_S = 15;      // how often the playback
 
 // ---------------------------------------------------------------- display / UI
 inline constexpr int DEFAULT_BRIGHTNESS = 80;          // 0..100
+inline constexpr int MIN_BACKLIGHT = 5;                // % of backlight at brightness 0: dim, but the screen can still be read
 inline constexpr int LVGL_DRAW_BUF_LINES = 20;         // 2 buffers x 480 x 20 x 2 B, internal DMA RAM (40 left too little internal RAM)
 inline constexpr int ENCODER_LONG_PRESS_MS = 600;
 inline constexpr int DEFAULT_SCREENSAVER_MIN = 5;      // 0 = disabled

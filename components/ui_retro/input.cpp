@@ -115,7 +115,7 @@ void wake_tap()
     if (pin_open() || pin_blocked()) return;  // three wrong PINs: taps do nothing for a while
     pin_ask(wake, [] {
         if (!s_blank) return;
-        bsp::set_brightness(0);
+        bsp::set_backlight(0);
         draw_frames(false);
     });
     if (!s_blank) return;
@@ -128,7 +128,7 @@ void start_saver(bool blank)
     s_saver = true;
     s_blank = blank;
     s_saver_cycled_at = lv_tick_get();
-    if (blank) bsp::set_brightness(0);  // not saved: settings keep the brightness to come back to
+    if (blank) bsp::set_backlight(0);  // not saved: settings keep the brightness to come back to
     s_saver_catcher = catcher();
     if (blank) draw_frames(false);
 }
@@ -282,7 +282,7 @@ void idle_tick(lv_timer_t *)
     if (const int dim = conf().dim_min;
         dim > 0 && !s_dim && !s_blank && idle >= uint32_t(dim) * 60000 && !busy_with_setup() && (s_saver || !reading_lyrics()) && !clock_ringing()) {
         s_dim = true;
-        bsp::set_brightness(app::DIM_BRIGHTNESS);  // not saved, like the blank saver
+        bsp::set_backlight(app::DIM_BRIGHTNESS);  // not saved, like the blank saver
         s_dim_catcher = catcher();
     }
     if (s_saver) {

@@ -2,6 +2,7 @@
 // Pure stream/analysis logic, kept free of ESP-IDF headers so it can be tested on the host
 // (test/audio_logic_test.cpp).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -181,6 +182,17 @@ inline int32_t volume_gain_q15(int percent)
 {
     percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
     return int32_t(percent) * percent * 32768 / 10000;
+}
+
+// The last step to 16 bits, after the volume: rounds, and carries what that lost into the same channel's next sample
+// (first-order noise shaping). Cutting the fraction off left the music 46 to 61 dB above its own distortion at volume
+// 15 to 28; this is some 16 dB better below 6 kHz, and full volume or silence passes through untouched.
+inline int16_t to_pcm16(float v, float &carry)
+{
+    v = std::clamp(v + carry, -32768.f, 32767.f);
+    const int q = int(v + 32768.5f) - 32768;  // floor(v + 0.5), so a carry of one half dies out in silence
+    carry = v - float(q);
+    return int16_t(q);
 }
 
 // Balance: -100 (left only) .. 100 (right only) -> one channel's gain, 0..1 (0 = left, 1 = right). It only turns the far

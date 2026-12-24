@@ -167,23 +167,34 @@ let dev = {}, shownRev = -1;
 const player = body => api('/api/player', body).then(poll);
 document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => player({ cmd: b.dataset.cmd }));
 document.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => player({ cmd: 'skip', value: +b.dataset.skip }));
-let volTimer;
+// For sliders that act while they are dragged: the newest value goes out at once, then one request at a time (the device
+// has a single server task), at most ten a second. held(): the page's value is newer than what a poll brings. Focus
+// doesn't tell: Safari gives a touched slider none, Chrome leaves it there after the drag.
+const latest = send => {
+  let next, running = false, until = 0;
+  const push = async v => {
+    next = v; if (running) return;
+    running = true;
+    while (next !== undefined) { const x = next; next = undefined; await Promise.allSettled([send(x), new Promise(r => setTimeout(r, 100))]); }
+    running = false; until = Date.now() + 1500;
+  };
+  push.held = () => running || Date.now() < until;
+  return push;
+};
+const sendVol = latest(value => api('/api/player', { cmd: 'volume', value })), sendBal = latest(balance => settingsPost({ balance }));
 $('vol').oninput = e => {
   $('volv').textContent = e.target.value;
   e.target.style.setProperty('--p', e.target.value + '%');
-  clearTimeout(volTimer);
-  volTimer = setTimeout(() => player({ cmd: 'volume', value: +e.target.value }), 150);
+  sendVol(+e.target.value);
 };
 // Balance: -100 left .. 100 right. The color follows how far off center it is.
-let balTimer;
 const drawBal = v => {
   $('bal').value = v; $('bal').style.setProperty('--p', Math.abs(v) + '%');
   $('balv').textContent = v ? (v < 0 ? 'L' : 'R') + Math.abs(v) : 'C';
 };
 $('bal').oninput = e => {
-  drawBal(+e.target.value);
-  clearTimeout(balTimer);
-  balTimer = setTimeout(() => { balTimer = 0; settingsPost({ balance: +$('bal').value }); }, 150);
+  const v = Math.abs(e.target.value) <= 5 ? 0 : +e.target.value;  // a step to either side is still the center, as on the device: a finger finds it
+  drawBal(v); sendBal(v);
 };
 $('bal').ondblclick = e => { e.target.value = 0; e.target.oninput(e); };
 $('time').onclick = () => { showLeft = !showLeft; localStorage.setItem('timeLeft', showLeft ? '1' : '0'); poll(); };
@@ -196,7 +207,7 @@ const EQP = { Flat: [0, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]], Rock: [-3, [5, 3, -2, -
   Jazz: [-2, [3, 2, 0, 2, -1, -1, 0, 2, 3, 3]], Classical: [0, [0, 0, 0, 0, 0, 0, -4, -4, -4, -6]], Dance: [-4, [7, 5, 2, 0, 0, -3, -4, -4, 0, 0]],
   Bass: [-5, [8, 7, 5, 2, 0, 0, 0, 0, 0, 0]], Treble: [-5, [-6, -6, -6, -2, 1, 5, 8, 9, 9, 9]], Speech: [-1, [-6, -4, 0, 3, 4, 4, 2, 0, -2, -4]],
   Loudness: [-5, [6, 4, 0, 0, -2, 0, -1, 4, 6, 6]] };
-let eq = { on: false, preamp: 0, bands: Array(10).fill(0) }, eqTimer;
+let eq = { on: false, preamp: 0, bands: Array(10).fill(0) };
 $('eqGrid').innerHTML = ['PREAMP', ...EQF].map((f, i) => `<div class="col eqdash ${i ? i === 10 ? 'ends' : '' : 'pre ends'}"><input type="range" class="eq-range" min="-12" max="12" data-eq="${i - 1}"><span>${f}</span></div>` +
   (i ? '' : '<div class="eqscale"><span>+12db</span><span>+0db</span><span>-12db</span></div>')).join('');
 // Custom presets live in settings (eq_presets, up to 8): the dropdown lists them first, as "u:<name>".
@@ -221,7 +232,7 @@ function drawEq() {
   $('eqCurve').innerHTML = eq.bands.map((_, i) => line(i * 20, 0, i * 20, 24, '#565569')).join('') +
     eq.bands.slice(1).map((b, i) => line(i * 20, 12 - eq.bands[i] * .9, i * 20 + 20, 12 - b * .9, color((b + eq.bands[i]) / 2))).join('');
 }
-const saveEq = () => { clearTimeout(eqTimer); eqTimer = setTimeout(() => settingsPost({ eq_on: eq.on, eq_preamp: eq.preamp, eq_bands: eq.bands }), 120); };
+const sendEq = latest(body => settingsPost(body)), saveEq = () => sendEq({ eq_on: eq.on, eq_preamp: eq.preamp, eq_bands: eq.bands });
 $('eqGrid').oninput = e => { const i = +e.target.dataset.eq; if (i < 0) eq.preamp = +e.target.value; else eq.bands[i] = +e.target.value; drawEq(); saveEq(); };
 $('eqOn').onclick = () => { eq.on = !eq.on; drawEq(); saveEq(); };
 $('eqFlat').onclick = () => { eq.preamp = 0; eq.bands = Array(10).fill(0); drawEq(); saveEq(); };
@@ -274,10 +285,10 @@ async function poll() {
   $('fav').classList.toggle('on', radio && n.favorite);
   $('fav').classList.toggle('dis', !radio);
   document.querySelectorAll('.seek').forEach(b => b.classList.toggle('dis', !a.seekable));
-  if (document.activeElement !== $('vol')) {
+  if (!sendVol.held()) {
     $('vol').value = a.volume; $('vol').style.setProperty('--p', a.volume + '%'); $('volv').textContent = a.volume;
   }
-  if (document.activeElement !== $('bal') && !balTimer) drawBal(a.balance || 0);
+  if (!sendBal.held()) drawBal(a.balance || 0);
   $('bal').disabled = !a.external; $('balNote').hidden = a.external; $('bal').title = t(a.external ? 'Double click: center' : 'needs the external stereo output');  // the onboard speaker is mono
   $('wifiMini').textContent = w.state === 'connected' ? `WIFI ${w.rssi}dBm` : t(w.state.toUpperCase());
   $('verMini').textContent = s.version;
@@ -685,7 +696,8 @@ document.querySelectorAll('[data-set]').forEach(el => el.onchange = () => {
   settingsPost({ [el.dataset.set]: v });
   if (el.dataset.set === 'scroll_speed') { scrollSpeed = v; marqueeSpeed(); }
 });
-document.querySelector('[data-set=brightness]').oninput = e => e.target.style.setProperty('--p', e.target.value + '%');
+const sendBright = latest(brightness => settingsPost({ brightness }));
+document.querySelector('[data-set=brightness]').oninput = e => { e.target.style.setProperty('--p', e.target.value + '%'); sendBright(+e.target.value); };
 $('wScan').onclick = async () => {
   $('wList').innerHTML = `<div class="row">${t('Scanning...')}</div>`;
   const r = await api('/api/wifi/scan');

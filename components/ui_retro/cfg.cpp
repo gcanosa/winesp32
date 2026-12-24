@@ -243,7 +243,7 @@ constexpr int SCROLL_SPEEDS[] = {15, 25, 40};  // px/s; 40 is LVGL's own default
 
 void tab_display(const settings::Settings &s)
 {
-    range(row("BRIGHTNESS"), 5, 100, bsp::brightness(), [](int v) {
+    range(row("BRIGHTNESS"), 0, 100, settings::get().brightness, [](int v) {
         bsp::set_brightness(v);
         set([v](settings::Settings &s) { s.brightness = v; });
     });

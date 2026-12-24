@@ -1134,7 +1134,7 @@ lv_obj_t *diag_open()
         lv_obj_align(b, LV_ALIGN_RIGHT_MID, -10, -50 + i * 44);
         lv_obj_add_event_cb(b, btns[i].cb, LV_EVENT_CLICKED, nullptr);
     }
-    lv_obj_t *s = slider(scr, 360, 5, 100);
+    lv_obj_t *s = slider(scr, 360, 0, 100);
     lv_obj_align(s, LV_ALIGN_BOTTOM_MID, 0, -32);
     lv_slider_set_value(s, settings::get().brightness, LV_ANIM_OFF);  // opened at boot, before main restores the backlight
     lv_obj_add_event_cb(s, [](lv_event_t *e) {
@@ -1162,7 +1162,7 @@ lv_obj_t *diag_open()
                               states[int(a.state)], a.codec, a.bitrate_kbps, a.sample_rate, a.buffer_percent, lv.vu_left,
                               lv.vu_right, a.state == audio::State::Error ? a.error.c_str() : a.title.c_str(),
                               wstate, w.ssid.c_str(), w.ip.c_str(), w.rssi,
-                              int(p.x), int(p.y), pressed ? "PRESSED" : "released", bsp::brightness(),
+                              int(p.x), int(p.y), pressed ? "PRESSED" : "released", settings::get().brightness,
                               bsp::sd_mounted() ? "mounted at /sdcard" : "not mounted",
                               pw.source == bsp::PowerSource::External5V ? "EXT 5V" : "BATTERY", double(pw.battery_voltage),
                               unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),

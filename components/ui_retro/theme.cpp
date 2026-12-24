@@ -612,6 +612,7 @@ float slider_frac(lv_obj_t *o)
 }
 
 constexpr int HKNOB_W = 14, HKNOB_H = 16, VKNOB_W = 16, VKNOB_H = VSLIDER_KNOB_H;
+constexpr int hknob_w(Track t) { return t == Track::Seek ? 30 : t == Track::Fill ? HKNOB_W : 22; }
 
 // Knob with three grip ridges (Track::Level / Green).
 void ridged_knob(lv_layer_t *L, int x, int y, int w, int h)
@@ -650,7 +651,7 @@ void draw_tinted(lv_event_t *e, lv_obj_t *o, Track t)
         grad_rect(L, a.x1 + 1, a.y1 + 1, W - 2, H - 2, lerp(c, WHITE, 0.3f), lerp(c, 0x000000, 0.4f));
         if (t == Track::Balance) fill(L, a.x1 + W / 2 - 1, a.y1 + 1, 2, H - 2, EDGE);
     }
-    const int kw = t == Track::Seek ? 30 : 22, kh = H + 4;
+    const int kw = hknob_w(t), kh = H + 4;
     const int kx = a.x1 + int(slider_frac(o) * (W - kw) + 0.5f);
     if (t == Track::Seek) gold_knob(L, kx, a.y1 - 2, kw, kh);
     else ridged_knob(L, kx, a.y1 - 2, kw, kh);
@@ -950,8 +951,29 @@ lv_obj_t *slider(lv_obj_t *parent, int w, int min, int max, Track track)
     init_styles();
     lv_obj_t *s = slider_base(parent, w, 10, min, max, draw_hslider);
     lv_obj_set_user_data(s, reinterpret_cast<void *>(uintptr_t(track)));
-    lv_obj_set_ext_click_area(s, 8);
+    lv_obj_set_style_pad_hor(s, hknob_w(track) / 2, 0);  // LVGL's value for a touch = where the knob's middle is drawn
+    lv_obj_set_ext_click_area(s, 12);
     return s;
+}
+
+// LVGL moves a slider only after 10 px of drag (or on release), so a list can be scrolled from on top of one. Where
+// nothing scrolls, and the slider is short, the knob goes to the finger at once.
+void follow_finger(lv_obj_t *slider)
+{
+    lv_obj_add_event_cb(slider, [](lv_event_t *e) {
+        lv_obj_t *s = lv_event_get_target_obj(e);
+        lv_point_t p;
+        lv_indev_get_point(lv_event_get_indev(e), &p);
+        lv_area_t a;
+        lv_obj_get_coords(s, &a);
+        const int pad = lv_obj_get_style_pad_left(s, LV_PART_MAIN), w = lv_area_get_width(&a) - 2 * pad;
+        const int min = lv_slider_get_min_value(s), max = lv_slider_get_max_value(s);
+        // rounded as LVGL does, or the two would take turns on every read
+        const int v = std::clamp(min + ((int(p.x) - int(a.x1) - pad) * (max - min) + w / 2) / w, min, max);
+        if (v == lv_slider_get_value(s)) return;
+        lv_slider_set_value(s, v, LV_ANIM_OFF);
+        lv_obj_send_event(s, LV_EVENT_VALUE_CHANGED, nullptr);
+    }, LV_EVENT_PRESSING, nullptr);
 }
 
 lv_obj_t *vslider(lv_obj_t *parent, int h, int min, int max)

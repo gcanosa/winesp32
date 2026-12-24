@@ -97,6 +97,7 @@ struct {
     float duck = 1;        // music gain under the tone, gliding
     float fade = 1;        // set_fade(), gliding
     float side[2] = {1, 1};  // balance, left and right, gliding
+    float carry[2] = {};     // to_pcm16()
     uint32_t bye = 0;      // frames since farewell()
 } s_mix;
 
@@ -831,7 +832,7 @@ void mix(int16_t *stereo, size_t frames, uint32_t rate)
         }
         for (int c = 0; c < 2; c++) {
             s_mix.side[c] += std::clamp(side_to[c] - s_mix.side[c], -side_step, side_step);
-            stereo[2 * i + c] = int16_t(std::clamp(stereo[2 * i + c] * g * s_mix.side[c] + add, -32768.f, 32767.f));
+            stereo[2 * i + c] = to_pcm16(stereo[2 * i + c] * g * s_mix.side[c] + add, s_mix.carry[c]);
         }
     }
 }

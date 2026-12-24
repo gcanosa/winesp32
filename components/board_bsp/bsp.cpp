@@ -31,7 +31,7 @@ i2c_master_bus_handle_t s_i2c;
 lv_display_t *s_disp;
 lv_indev_t *s_touch;
 lv_indev_t *s_encoder;
-int s_brightness;
+int s_backlight;
 
 constexpr ledc_mode_t BL_MODE = LEDC_LOW_SPEED_MODE;
 esp_lcd_panel_handle_t s_panel;
@@ -308,13 +308,14 @@ esp_err_t save_touch_map()
 
 bool boot_key() { return gpio_get_level(board::BOOT_KEY_PIN) == 0; }
 
-void set_brightness(int percent)
+void set_backlight(int percent)
 {
-    s_brightness = percent < 0 ? 0 : percent > 100 ? 100 : percent;
-    ledc_set_duty(BL_MODE, BL_CHANNEL, s_brightness * BL_MAX_DUTY / 100);
+    s_backlight = std::clamp(percent, 0, 100);
+    ledc_set_duty(BL_MODE, BL_CHANNEL, s_backlight * BL_MAX_DUTY / 100);
     ledc_update_duty(BL_MODE, BL_CHANNEL);
 }
-int brightness() { return s_brightness; }
+void set_brightness(int level) { set_backlight(app::MIN_BACKLIGHT + std::clamp(level, 0, 100) * (100 - app::MIN_BACKLIGHT) / 100); }
+int backlight() { return s_backlight; }
 
 bool lock(uint32_t timeout_ms) { return lvgl_port_lock(timeout_ms); }
 void unlock() { lvgl_port_unlock(); }

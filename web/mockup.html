@@ -611,7 +611,7 @@ function renderCFG() {
     audio: () => crow('OUTPUT', seg('out', ['ONBOARD', 'MAX98357A', 'PCM5102A'])) + crow('CHANNELS', seg('chan', ['STEREO', 'MONO'])) +
       crow('AMP MUTE PIN', chk('ampMute')) + crow('ENCODER DIAL', seg('encMode', ['VOLUME', 'STATION'])) +
       crow('RING BUFFER', seg('buf', ['256K', '512K', '1M'])) + crow('VOLUME', rng('vol', 0, 100)),
-    disp: () => crow('BRIGHTNESS', rng('bri', 5, 100)) + crow('POWER SOURCE', pill('SRC', bat ? 'BATTERY' : 'EXT 5V') + powerIcon()) +
+    disp: () => crow('BRIGHTNESS', rng('bri', 0, 100)) + crow('POWER SOURCE', pill('SRC', bat ? 'BATTERY' : 'EXT 5V') + powerIcon()) +
       crow('BATTERY', bat ? pill('V', (3.3 + +p.slice(3) / 100 * .9).toFixed(2)) + pill('LEVEL', p.slice(3) + '%') : '<span class="label">NO CELL DETECTED</span>') +
       crow('CHARGER', pill('STATE', p.startsWith('CHG') ? 'CHARGING' : bat ? 'DISCHARGING' : 'IDLE')),
     wth: () => crow('UNITS', seg('units', [['C', '°C'], ['F', '°F']])) + crow('REFRESH', seg('refresh', [[30, '30 MIN'], [60, '60 MIN']])) +

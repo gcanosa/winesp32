@@ -486,7 +486,7 @@ esp_err_t get_status(httpd_req_t *req)
     cJSON_AddBoolToObject(sys, "login", login_enabled());
     cJSON_AddBoolToObject(sys, "user_login", !s_hash[USER_PW].empty());
     cJSON_AddBoolToObject(sys, "data_on_sd", storage::on_sd());
-    cJSON_AddNumberToObject(sys, "brightness", bsp::brightness());
+    cJSON_AddNumberToObject(sys, "brightness", bsp::backlight());
     const bsp::PowerStatus p = bsp::power_status();
     cJSON_AddStringToObject(sys, "power", p.source == bsp::PowerSource::Battery ? "battery" : "5v");
     cJSON_AddNumberToObject(sys, "battery_percent", p.battery_percent);

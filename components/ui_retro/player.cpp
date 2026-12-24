@@ -118,7 +118,7 @@ void fill_preview()
     if (sel >= 0 && sel < int(lv_obj_get_child_count(s_preview))) lv_obj_scroll_to_view(lv_obj_get_child(s_preview, sel), LV_ANIM_ON);
 }
 
-constexpr int BAL_STEP = 10;  // coarse: a short slider, and its middle is easy to hit (CFG > Audio goes in steps of 5)
+constexpr int BAL_STEP = 10;  // coarse: a short slider (CFG > Audio goes in steps of 5)
 
 void set_slider(lv_obj_t *s, int v)
 {
@@ -366,6 +366,7 @@ void player_build(lv_obj_t *tile)
     lv_obj_set_pos(label(info, "VOL", LABEL, FONT_SMALL), 5, 80);
     s_vol = slider(info, 92, 0, app::MAX_VOLUME, Track::Level);
     lv_obj_set_pos(s_vol, 26, 82);
+    follow_finger(s_vol);
     lv_obj_add_event_cb(s_vol, [](lv_event_t *e) { audio::set_volume(lv_slider_get_value(lv_event_get_target_obj(e))); }, LV_EVENT_VALUE_CHANGED, nullptr);
     s_vol_val = pill(info, nullptr);
     lv_obj_set_pos(lv_obj_get_parent(s_vol_val), 123, 78);
@@ -373,7 +374,11 @@ void player_build(lv_obj_t *tile)
     lv_obj_set_pos(label(info, "BAL", LABEL, FONT_SMALL), 161, 80);
     s_bal = slider(info, 66, -100 / BAL_STEP, 100 / BAL_STEP, Track::Balance);
     lv_obj_set_pos(s_bal, 182, 82);
-    lv_obj_add_event_cb(s_bal, [](lv_event_t *e) { audio::set_balance(lv_slider_get_value(lv_event_get_target_obj(e)) * BAL_STEP); }, LV_EVENT_VALUE_CHANGED, nullptr);
+    follow_finger(s_bal);
+    lv_obj_add_event_cb(s_bal, [](lv_event_t *e) {
+        const int v = lv_slider_get_value(lv_event_get_target_obj(e));
+        audio::set_balance(std::abs(v) <= 1 ? 0 : v * BAL_STEP);  // a step to either side is still the center: easy to hit
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
     s_shuffle = led_button(info, "SHUFFLE", 62, 20);  // the classic words, untranslated
     lv_obj_set_pos(s_shuffle, 5, 106);
     lv_obj_add_event_cb(s_shuffle, [](lv_event_t *) {

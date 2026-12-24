@@ -36,8 +36,9 @@ lv_indev_t *encoder();               // LV_INDEV_TYPE_ENCODER: attach a group wi
 using EncoderFilter = void (*)(int &steps, bool &pressed);
 void set_encoder_filter(EncoderFilter filter);
 
-void set_brightness(int percent);    // 0..100
-int brightness();
+void set_brightness(int level);      // the user's 0..100; 0 is app::MIN_BACKLIGHT, never dark
+void set_backlight(int percent);     // as is: 0 = off
+int backlight();
 
 // "Power off": panel, backlight and amp off (held), then deep sleep (a few tens of uA for the chip) until the knob is
 // pressed, the BOOT key is pressed or the screen is tapped. Wake = a normal boot. Callers stop audio and save first.
