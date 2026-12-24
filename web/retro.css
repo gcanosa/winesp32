@@ -195,11 +195,19 @@ input[type=range].eq-range {
 }
 input[type=range].eq-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; transform: translateX(1px); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath fill='%230D1421' d='M0 0h16v16h-16z'/%3E%3Cpath fill='%23465261' d='M1 1h14v14h-14z'/%3E%3Cpath fill='%23D5E1E6' d='M1 1h13v13h-13z'/%3E%3Cpath fill='%237B899A' d='M2 2h12v12h-12z'/%3E%3Cpath fill='%23C6D6DF' d='M2 2h11v11h-11z'/%3E%3Cpath fill='%239EAEB8' d='M4 4h8v8h-8z'/%3E%3Cpath fill='%234B515A' d='M6 5h4v6h-4z'/%3E%3C/svg%3E"); }
 input[type=range].eq-range::-moz-range-thumb { width: 16px; height: 16px; transform: translateX(1px); border: 0; border-radius: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'%3E%3Cpath fill='%230D1421' d='M0 0h16v16h-16z'/%3E%3Cpath fill='%23465261' d='M1 1h14v14h-14z'/%3E%3Cpath fill='%23D5E1E6' d='M1 1h13v13h-13z'/%3E%3Cpath fill='%237B899A' d='M2 2h12v12h-12z'/%3E%3Cpath fill='%23C6D6DF' d='M2 2h11v11h-11z'/%3E%3Cpath fill='%239EAEB8' d='M4 4h8v8h-8z'/%3E%3Cpath fill='%234B515A' d='M6 5h4v6h-4z'/%3E%3C/svg%3E"); }
-/* a finger: knobs it can hit (Safari on a phone only drags from the knob itself). The EQ ones look the same, in a bigger box */
+/* a finger: the knobs look the same size, in a bigger box that can be hit (Safari on a phone only drags from the knob itself).
+   Here the box is a clear border around the knob, so its black edge and bevel are all inner shadows */
 @media (pointer: coarse) {
-  input[type=range].wa-range { height: 20px; margin: 8px 0; }
-  input[type=range].wa-range.lit::-webkit-slider-thumb { width: 36px; height: 34px; background-position: center, 0 0; background-size: 20px 100%, auto; background-repeat: no-repeat; }
-  input[type=range].wa-range.lit::-moz-range-thumb { width: 34px; height: 32px; }
+  input[type=range].wa-range { height: 14px; margin: 8px 0; }
+  input[type=range].wa-range.lit::-webkit-slider-thumb {
+    box-sizing: border-box; width: 30px; height: 36px; border: solid transparent; border-width: 9px 4px; background-clip: padding-box;
+    background-position: center, 0 0; background-size: 20px 100%, auto; background-repeat: no-repeat;
+    box-shadow: inset 0 0 0 1px var(--edge), inset 2px 2px 0 var(--btn-hi), inset -2px -2px 0 var(--btn-lo);
+  }
+  input[type=range].wa-range.lit::-moz-range-thumb {
+    box-sizing: border-box; width: 30px; height: 36px; border: solid transparent; border-width: 9px 4px; background-clip: padding-box;
+    background-position: center, 0 0; background-size: 12px 100%, auto; background-repeat: no-repeat; box-shadow: inset 0 0 0 1px var(--edge);
+  }
   input[type=range].eq-range::-webkit-slider-thumb { width: 28px; height: 28px; background-size: 16px; background-position: center; background-repeat: no-repeat; }
   input[type=range].eq-range::-moz-range-thumb { width: 28px; height: 28px; background-size: 16px; background-position: center; background-color: transparent; background-repeat: no-repeat; }
   .eqgrid { --k: 13px; }
